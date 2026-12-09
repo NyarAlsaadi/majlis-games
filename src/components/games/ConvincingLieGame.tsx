@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, PenLine, Sparkles } from 'lucide-react';
+import type { ConvincingLieClientState, RoomClientSnapshot } from '../../shared/types';
+import { soundFX } from '../../utils/sound';
+import { triggerHaptic } from '../../utils/haptics';
+
+interface Props {
+  room: RoomClientSnapshot;
+  state: ConvincingLieClientState;
+  onSubmitLie: (text: string) => Promise<{ ok: boolean; error?: string }>;
+  onVote: (choiceId: string) => void;
+}
+
+export function ConvincingLieGame({ room, state, onSubmitLie, onVote }: Props) {
+  const [text, setText] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setSubmitting(false);
+    setErr(null);
+    if (state.phase === 'bluff' && !state.myLie) {
+      setText('');
+    }
+  }, [state.phase, room.currentRound, state.myVoteChoiceId]);
+
+  const handleBluff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (submitting || !trimmed) return;
+    setErr(null);
+    setSubmitting(true);
+    const res = await onSubmitLie(trimmed);
+    setSubmitting(false);
+    if (!res.ok) {
+      setErr(res.error || 'حاول كتابة كذبة أخرى');
+      soundFX.playAlert();
+    } else {
+      soundFX.playSuccess();
+      triggerHaptic(35);
+    }
+  };
+
+  if (state.phase === 'bluff') {
+    const alreadySubmitted = Boolean(state.myLie);
+    return (
+      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="rounded-2xl bg-slate-950 p-5">
+          <span className="text-xs font-bold text-emerald-400">{state.category}</span>
+          <h2 className="mt-2 text-xl font-extrabold leading-relaxed text-white sm:text-2xl">
+            {state.prompt}
+          </h2>
+        </div>
+
+        {alreadySubmitted ? (
+          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center font-bold text-emerald-300">
+            تم إرسال كذبتك: &quot;{state.myLie}&quot; — بانتظار البقية...
+          </div>
+        ) : (
+          <form onSubmit={handleBluff} className="space-y-4">
+            <label htmlFor="lie-input" className="block text-sm font-bold text-slate-200">
+              اكتب كذبة ذكية تكمل الفراغ وتقنع الجميع:
+            </label>
+            <input
+              id="lie-input"
+              type="text"
+              enterKeyHint="send"
+              maxLength={80}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (err) setErr(null);
+              }}
+              placeholder="اكتب إجابة مخادعة..."
+              className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+              required
+            />
+            {err && (
+              <div role="alert" className="rounded-xl border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-sm font-bold text-amber-200">
+                {err}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={submitting || !text.trim()}
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <PenLine className="h-5 w-5" />
+              <span>{submitting ? 'جاري الإرسال...' : 'إرسال الكذبة'}</span>
+            </button>
+          </form>
+        )}
+      </div>
+    );
+  }
+
+  if (state.phase === 'vote') {
+    return (
+      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="rounded-2xl bg-slate-950 p-4">
+          <p className="text-xs font-bold text-emerald-400">ابحث عن الإجابة الصحيحة</p>
+          <h2 className="mt-1 text-lg font-extrabold text-white">{state.prompt}</h2>
+        </div>
+
+        <div className="space-y-2.5">
+          {(state.choices ?? []).map((choice) => {
+            const selected = state.myVoteChoiceId === choice.id;
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                disabled={choice.isMine || submitting || selected}
+                onClick={() => {
+                  if (choice.isMine || submitting || selected) return;
+                  setSubmitting(true);
+                  soundFX.playTick();
+                  triggerHaptic(35);
+                  onVote(choice.id);
+                }}
+                className={`flex min-h-[54px] w-full items-center justify-between rounded-2xl border px-4 py-3 text-right font-bold transition-colors ${
+                  choice.isMine
+                    ? 'cursor-not-allowed border-slate-800 bg-slate-950/50 text-slate-500'
+                    : selected
+                      ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                      : 'border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-400/50'
+                }`}
+              >
+                <span>{choice.text}</span>
+                {choice.isMine && <span className="text-xs text-slate-500">(كذبتك)</span>}
+                {selected && <CheckCircle2 className="h-5 w-5 text-emerald-400" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (state.phase === 'round_result' && state.roundResult) {
+    return (
+      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="text-center">
+          <Sparkles className="mx-auto mb-2 h-7 w-7 text-emerald-400" />
+          <h2 className="text-2xl font-extrabold text-white">كشف الأكاذيب والحقيقة</h2>
+        </div>
+
+        <div className="space-y-3">
+          {state.roundResult.entries.map((e) => (
+            <div
+              key={e.id}
+              className={`animate-pop-in rounded-2xl border p-4 ${
+                e.isTruth
+                  ? 'border-emerald-400 bg-emerald-500/15'
+                  : 'border-slate-800 bg-slate-950'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base font-extrabold text-white">{e.text}</span>
+                <span
+                  className={`text-xs font-extrabold ${
+                    e.isTruth ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                >
+                  {e.isTruth ? 'الحقيقة ✓' : `كذبة ${e.authorName ?? ''}`}
+                </span>
+              </div>
+              {e.voterNames.length > 0 && (
+                <p className="mt-2 text-xs text-slate-300">
+                  صدّقها: {e.voterNames.join('، ')}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}

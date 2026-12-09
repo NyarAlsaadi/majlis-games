@@ -1,0 +1,32 @@
+import type { MarketItemDef } from '../types.ts';
+
+export const MARKET_ITEMS_POOL: MarketItemDef[] = [
+  { id: 'dallah', name: 'دلة نحاس', emoji: '🫖', subtitle: 'أثرية وتلمع من بعيد' },
+  { id: 'ps1_disc', name: 'شريط سوني ١', emoji: '💿', subtitle: 'كراش ودوري ياباني أصلي' },
+  { id: 'desert_ac', name: 'مكيف صحراوي', emoji: '❄️', subtitle: 'يبرد الحوش بس يبلل الجدار' },
+  { id: 'fake_rolex', name: 'ساعة رولكس تقليد', emoji: '⌚', subtitle: 'تشتغل بالبطارية وتلمع بالظلام' },
+  { id: 'camel_majaheem', name: 'ناقة مجاهيم', emoji: '🐪', subtitle: 'مزاين درجة أولى على الذمة' },
+  { id: 'nokia_3310', name: 'جوال نوكيا العنيد', emoji: '📱', subtitle: 'يكسر البلاط ولا ينكسر' },
+  { id: 'bisht_hasawi', name: 'بشت حساوي', emoji: '🧥', subtitle: 'زري ملكي للمناسبات الثقيلة' },
+  { id: 'banshee_quad', name: 'دباب بانشي', emoji: '🏍️', subtitle: 'مفحط فيه بالنفود مرتين' },
+  { id: 'cassette_tape', name: 'شريط كاسيت نادر', emoji: '📼', subtitle: 'جلسة طربية ما تنزل يوتيوب' },
+  { id: 'oud_wood', name: 'كسرة عود كمبودي', emoji: '🪵', subtitle: 'تعبق بالمجلس ثلاث أيام' },
+  { id: 'saffron_box', name: 'علبة زعفران أصلي', emoji: '🌺', subtitle: 'جاي تهريب خاص للقهوة' },
+  { id: 'carpet_persian', name: 'زولية كاشان', emoji: '🧶', subtitle: 'تفرش الديوانية وتعيش مية سنة' },
+  { id: 'coffee_beans', name: 'خيشة هيل أمريكي', emoji: '🫘', subtitle: 'درجة أولى ريحته تشق الراس' },
+  { id: 'classic_car_key', name: 'ددسن ٨٥ نظيف', emoji: '🛻', subtitle: 'مكينة وكالة وبدي مرشوش' },
+  { id: 'falcon_hood', name: 'برقع صقر مطرز', emoji: '🦅', subtitle: 'جلد طبيعي شغل يدوي' },
+  { id: 'dates_box', name: 'كرتون سكري فاخر', emoji: '🌴', subtitle: 'مكبس باليد من مزارع القصيم' },
+  { id: 'gold_ring', name: 'خاتم عقيق يماني', emoji: '💍', subtitle: 'يقولون يجلب الحظ بالتجارة' },
+  { id: 'tent_bait', name: 'بيت شعر كامل', emoji: '⛺', subtitle: 'عامودين وشراع ضد المطر' },
+  { id: 'tea_samovar', name: 'سماور شاي روسي', emoji: '☕', subtitle: 'يغلي الجمر طول السهرة' },
+  { id: 'radio_vintage', name: 'راديو ناشيونال قديم', emoji: '📻', subtitle: 'يجيب إذاعة لندن بوضوح' },
+  { id: 'honey_jar', name: 'تنكة عسل سدر', emoji: '🍯', subtitle: 'مضمون على المختبر والعين' },
+  { id: 'sandals_sharqi', name: 'نعال شرقي مطرز', emoji: '🩴', subtitle: 'جلد طبيعي ما يتزحلق' },
+  { id: 'lamp_kerosene', name: 'فانوس كاز أثري', emoji: '🏮', subtitle: 'ينفع للكشتات وانقطاع الكهرباء' },
+  { id: 'perfume_bottle', name: 'تولة دهن عود معتق', emoji: '🧴', subtitle: 'معتقة عشرين سنة بقبو' },
+  { id: 'board_baloot', name: 'طاولة بلوت فاخرة', emoji: '🃏', subtitle: 'مبطنة مخمل أخضر وكراسي' },
+  { id: 'teapot_silver', name: 'إبريق غضار أصلي', emoji: '🍵', subtitle: 'ما يطعم فيه الشاي إلا فيه' },
+  { id: 'camera_film', name: 'كاميرا كوداك قديمة', emoji: '📷', subtitle: 'معها فيلم لسه ما تحمض' },
+  { id: 'generator_small', name: 'ماطور كهرباء كاتم', emoji: '⚡', subtitle: 'يشغل المخيم كله بهدوء' }
+];

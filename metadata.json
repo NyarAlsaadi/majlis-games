@@ -1,0 +1,6 @@
+{
+  "name": "مجلس الألعاب",
+  "description": "تطبيق ألعاب جماعية مباشر باللغة العربية يضم 7 ألعاب تفاعلية للجلسات والعائلة والأصدقاء على الجوال.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
