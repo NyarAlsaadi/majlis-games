@@ -13,6 +13,7 @@ interface Props {
   onCorrect: () => void;
   onSkip: () => void;
   onBuzz: () => Promise<{ ok: boolean; error?: string }>;
+  onNextPhase: () => void;
 }
 
 export function TabooGame({
@@ -23,7 +24,8 @@ export function TabooGame({
   onStartRound,
   onCorrect,
   onSkip,
-  onBuzz
+  onBuzz,
+  onNextPhase
 }: Props) {
   const isHost = room.hostId === room.myPlayerId;
   const [swapError, setSwapError] = useState<string | null>(null);
@@ -319,6 +321,15 @@ export function TabooGame({
             <p className="mt-1 text-2xl font-extrabold text-amber-400">{t.pointsEarned}</p>
           </div>
         </div>
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-cyan-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-cyan-400"
+          >
+            التالي ➡️
+          </button>
+        )}
       </div>
     );
   }
@@ -344,6 +355,17 @@ export function TabooGame({
             <p className="mt-1 text-3xl font-extrabold text-white">{r.teamScores.wolves}</p>
           </div>
         </div>
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }

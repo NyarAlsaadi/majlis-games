@@ -10,9 +10,11 @@ interface Props {
   state: WhisperChainClientState;
   onSubmitRumor: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenFlash: () => void;
+  onCloseFlash: () => void;
   onSubmitRewrite: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onNextChain: () => void;
   onVoteAwards: (distortedChainId?: string, memoryPlayerId?: string) => void;
+  onNextPhase: () => void;
 }
 
 export function WhisperChainGame({
@@ -20,9 +22,11 @@ export function WhisperChainGame({
   state,
   onSubmitRumor,
   onOpenFlash,
+  onCloseFlash,
   onSubmitRewrite,
   onNextChain,
-  onVoteAwards
+  onVoteAwards,
+  onNextPhase
 }: Props) {
   const isHost = room.hostId === room.myPlayerId;
   const [rumorInput, setRumorInput] = useState('');
@@ -91,7 +95,7 @@ export function WhisperChainGame({
           <MessageSquareQuote className="mx-auto mb-2 h-8 w-8 text-indigo-400" />
           <h2 className="text-2xl font-extrabold text-white">أطلق إشاعة المجلس الأولى 🗣️</h2>
           <p className="mt-1 text-sm text-slate-300">
-            اكتب جملة مفصلة ومضحكة — ستنتقل بين اللاعبين بلمحة ٧ ثوانٍ لنرى كيف ستتحرّف!
+            اكتب جملة مفصلة ومضحكة — ستنتقل بين اللاعبين بلمحة ١٤ ثانية لنرى كيف ستتحرّف!
           </p>
         </div>
 
@@ -182,7 +186,7 @@ export function WhisperChainGame({
           <span>
             محطة النقل {state.currentStep} من {Math.max(1, state.totalSteps - 1)}
           </span>
-          <span>ذاكرة ٧ ثوانٍ ⚡</span>
+          <span>ذاكرة ١٤ ثانية ⚡</span>
         </div>
 
         {state.myStepSubmitted ? (
@@ -192,7 +196,7 @@ export function WhisperChainGame({
         ) : !hasOpenedFlash ? (
           <div className="space-y-4 py-4 text-center">
             <p className="text-sm font-bold text-slate-300">
-              عند الضغط ستظهر لك الإشاعة لمدة <strong className="text-amber-300">٧ ثوانٍ فقط</strong> ثم تختفي للأبد!
+              عند الضغط ستظهر لك الإشاعة لمدة <strong className="text-amber-300">١٤ ثانية فقط</strong> ثم تختفي لتكتبها من ذاكرتك براحتك!
             </p>
             <button
               type="button"
@@ -218,16 +222,26 @@ export function WhisperChainGame({
                 <div className="h-2 overflow-hidden rounded-full bg-slate-800">
                   <div
                     className="h-full bg-amber-400 transition-all duration-200"
-                    style={{ width: `${Math.min(100, (flashSecLeft / 7) * 100)}%` }}
+                    style={{ width: `${Math.min(100, (flashSecLeft / 14) * 100)}%` }}
                   />
                 </div>
                 <p className="pt-1 text-lg font-extrabold leading-relaxed text-white sm:text-xl">
                   &quot;{state.incomingText}&quot;
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFX.playTick();
+                    onCloseFlash();
+                  }}
+                  className="mt-2 inline-flex min-h-[40px] items-center justify-center rounded-xl border border-indigo-400/50 bg-indigo-500/20 px-4 text-xs font-extrabold text-indigo-200 hover:bg-indigo-500/30"
+                >
+                  قرأتها، ابدأ الكتابة ✍️
+                </button>
               </div>
             ) : (
               <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-center text-xs font-extrabold text-rose-300">
-                انتهت الـ ٧ ثوانٍ واختفت الإشاعة! اكتب ما تتذكره الآن ✍️
+                انتهى العرض الخاطف واختفت الإشاعة! اكتب ما تتذكره بهدوء الآن ✍️
               </div>
             )}
 
@@ -446,6 +460,17 @@ export function WhisperChainGame({
             )}
           </div>
         </div>
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }

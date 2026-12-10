@@ -12,6 +12,7 @@ interface Props {
   onUploadPhoto: (dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
   onSubmitStory: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onVote: (targetId: string) => void;
+  onNextPhase: () => void;
 }
 
 const STORY_PROMPTS: string[] = [
@@ -28,8 +29,10 @@ export function PhotographerGame({
   state,
   onUploadPhoto,
   onSubmitStory,
-  onVote
+  onVote,
+  onNextPhase
 }: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -345,6 +348,15 @@ export function PhotographerGame({
               </p>
             </SecretRoleReveal>
           )}
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="mt-2 flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-sky-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
+            >
+              بدء التصويت 🗳️
+            </button>
+          )}
         </div>
       )}
 
@@ -443,6 +455,19 @@ export function PhotographerGame({
               </div>
             ))}
           </div>
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="mt-2 flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              {room.currentRound >= room.totalRounds &&
+              state.currentPhotoIndex + 1 >= state.totalPhotos
+                ? 'عرض النتائج النهائية 🏆'
+                : 'التالي ➡️'}
+            </button>
+          )}
         </div>
       )}
     </div>

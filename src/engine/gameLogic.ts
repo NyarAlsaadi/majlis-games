@@ -7,11 +7,7 @@ import {
   type ForensicTaggedEntry
 } from '../shared/datasets/crimeScene.ts';
 import { MARKET_ITEMS_POOL } from '../shared/datasets/tradingMarket.ts';
-import {
-  COURT_CHARGES,
-  COURT_COMPENSATIONS,
-  COURT_EVIDENCE_BOMBS
-} from '../shared/datasets/alHadhbCourt.ts';
+import { COURT_CASES_POOL, type CourtCaseDef } from '../shared/datasets/alHadhbCourt.ts';
 import {
   advanceRoleRound,
   buildNoStreakTurnQueue,
@@ -24,6 +20,8 @@ import {
 import type {
   CodenamesCardColor,
   CodenamesTeam,
+  CourtExhibitItem,
+  CourtSide,
   MarketItemDef,
   SuspectProfile,
   TabooTeam
@@ -767,156 +765,194 @@ export function scoreTradingMarketRound(params: {
   return computed;
 }
 
+export function getCourtTeamSize(playerCount: number): number {
+  if (playerCount <= 5) return 1;
+  if (playerCount <= 11) return 2;
+  return 3;
+}
+
 export function generateCourtCase(
   players: Array<{ id: string; name: string }>,
   roleHistory: Record<string, string[]>,
-  usedChargeIdsOrRand: string[] | (() => number) = [],
+  usedCaseIdsOrRand: string[] | (() => number) = [],
   maybeRandomFn: () => number = Math.random
 ): {
   judgeId: string;
-  plaintiffId: string;
-  defendantId: string;
-  lawyerWitnessIds: string[];
-  lawyerSides: Record<string, 'prosecution' | 'defense'>;
-  chargeId: string;
-  resetChargePool: boolean;
-  chargeText: string;
-  compensationText: string;
-  evidenceByPlayer: Record<string, Array<{ id: string; text: string; thrown: boolean }>>;
+  prosecutionIds: string[];
+  defenseIds: string[];
+  jurorIds: string[];
+  legalCase: CourtCaseDef;
+  resetCasePool: boolean;
+  prosecutionExhibits: CourtExhibitItem[];
+  defenseExhibits: CourtExhibitItem[];
 } {
-  const usedChargeIds = Array.isArray(usedChargeIdsOrRand) ? usedChargeIdsOrRand : [];
+  const usedCaseIds = Array.isArray(usedCaseIdsOrRand) ? usedCaseIdsOrRand : [];
   const randomFn =
-    typeof usedChargeIdsOrRand === 'function' ? usedChargeIdsOrRand : maybeRandomFn;
+    typeof usedCaseIdsOrRand === 'function' ? usedCaseIdsOrRand : maybeRandomFn;
 
   advanceRoleRound(roleHistory);
   const ids = players.map((p) => p.id);
-  const nameById = new Map(players.map((p) => [p.id, p.name]));
+  const picked = new Set<string>();
 
   const judgeId = pickBalancedRolePlayer(ids, 'judge', roleHistory, [], randomFn);
   saveRoleAssignment(roleHistory, 'judge', judgeId);
+  picked.add(judgeId);
 
-  const plaintiffId = pickBalancedRolePlayer(ids, 'plaintiff', roleHistory, [judgeId], randomFn);
-  saveRoleAssignment(roleHistory, 'plaintiff', plaintiffId);
+  const teamSize = getCourtTeamSize(ids.length);
+  const prosecutionIds: string[] = [];
+  for (let i = 0; i < teamSize; i++) {
+    const pid = pickBalancedRolePlayer(
+      ids,
+      'prosecution',
+      roleHistory,
+      Array.from(picked),
+      randomFn
+    );
+    saveRoleAssignment(roleHistory, 'prosecution', pid);
+    prosecutionIds.push(pid);
+    picked.add(pid);
+  }
 
-  const defendantId = pickBalancedRolePlayer(
-    ids,
-    'defendant',
-    roleHistory,
-    [judgeId, plaintiffId],
-    randomFn
+  const defenseIds: string[] = [];
+  for (let i = 0; i < teamSize; i++) {
+    const did = pickBalancedRolePlayer(
+      ids,
+      'defense',
+      roleHistory,
+      Array.from(picked),
+      randomFn
+    );
+    saveRoleAssignment(roleHistory, 'defense', did);
+    defenseIds.push(did);
+    picked.add(did);
+  }
+
+  const jurorIds = ids.filter((id) => !picked.has(id));
+  for (const jid of jurorIds) {
+    saveRoleAssignment(roleHistory, 'juror', jid);
+  }
+
+  const drawnCase = drawFromPersistentDeck(COURT_CASES_POOL, usedCaseIds, randomFn);
+  const legalCase = drawnCase.item;
+
+  const prosecutionExhibits: CourtExhibitItem[] = legalCase.prosecutionEvidence.map(
+    (text, index) => ({
+      id: `ex_p_${index + 1}`,
+      side: 'prosecution',
+      index: index + 1,
+      text
+    })
   );
-  saveRoleAssignment(roleHistory, 'defendant', defendantId);
-
-  const lawyerWitnessIds = ids.filter(
-    (id) => id !== judgeId && id !== plaintiffId && id !== defendantId
-  );
-
-  const lawyerSides: Record<string, 'prosecution' | 'defense'> = {};
-  lawyerWitnessIds.forEach((lwId, idx) => {
-    lawyerSides[lwId] = idx % 2 === 0 ? 'prosecution' : 'defense';
-  });
-
-  const witnessPool = lawyerWitnessIds.length > 0 ? lawyerWitnessIds : [judgeId];
-  const randomWitnessName =
-    nameById.get(witnessPool[Math.floor(randomFn() * witnessPool.length)]) ?? 'أحد الشهود';
-
-  const interpolate = (tpl: string, witnessOverride?: string) =>
-    tpl
-      .replaceAll('{P}', nameById.get(plaintiffId) ?? 'المدعي')
-      .replaceAll('{D}', nameById.get(defendantId) ?? 'المدعى عليه')
-      .replaceAll('{W}', witnessOverride ?? randomWitnessName);
-
-  const indexedCharges = COURT_CHARGES.map((text, idx) => ({
-    id: `cc_${String(idx + 1).padStart(3, '0')}`,
+  const defenseExhibits: CourtExhibitItem[] = legalCase.defenseEvidence.map((text, index) => ({
+    id: `ex_d_${index + 1}`,
+    side: 'defense',
+    index: index + 1,
     text
   }));
-  const drawnCharge = drawFromPersistentDeck(indexedCharges, usedChargeIds, randomFn);
-
-  const compensationText =
-    COURT_COMPENSATIONS[Math.floor(randomFn() * COURT_COMPENSATIONS.length)];
-
-  const shuffledBombs = fisherYatesShuffle(COURT_EVIDENCE_BOMBS, randomFn);
-  const evidenceByPlayer: Record<string, Array<{ id: string; text: string; thrown: boolean }>> = {};
-
-  let bombIdx = 0;
-  for (const lwId of lawyerWitnessIds) {
-    const cards: Array<{ id: string; text: string; thrown: boolean }> = [];
-    for (let k = 0; k < 2; k++) {
-      const tpl = shuffledBombs[bombIdx % shuffledBombs.length];
-      bombIdx++;
-      cards.push({
-        id: `ev_${lwId}_${k}`,
-        text: interpolate(tpl, nameById.get(lwId) ?? randomWitnessName),
-        thrown: false
-      });
-    }
-    evidenceByPlayer[lwId] = cards;
-  }
 
   return {
     judgeId,
-    plaintiffId,
-    defendantId,
-    lawyerWitnessIds,
-    lawyerSides,
-    chargeId: drawnCharge.item.id,
-    resetChargePool: drawnCharge.resetPool,
-    chargeText: interpolate(drawnCharge.item.text),
-    compensationText,
-    evidenceByPlayer
+    prosecutionIds,
+    defenseIds,
+    jurorIds,
+    legalCase,
+    resetCasePool: drawnCase.resetPool,
+    prosecutionExhibits,
+    defenseExhibits
   };
 }
 
 export function scoreCourtRound(params: {
   playerIds: string[];
   judgeId: string;
-  plaintiffId: string;
-  defendantId: string;
-  verdict: 'guilty' | 'innocent';
-  ratings: Array<{ voterId: string; targetId: string; stars: number }>;
+  prosecutionIds: string[];
+  defenseIds: string[];
+  jurorIds: string[];
+  verdicts: Record<string, { judgment: CourtSide; bestAdvocateId: string }>;
 }): {
   pointsEarned: Record<string, number>;
-  winnerRole: 'plaintiff' | 'defendant';
-  starOfCourtId?: string;
-  starAverage?: number;
+  winningSide: CourtSide;
+  prosecutionWeightedVotes: number;
+  defenseWeightedVotes: number;
+  judgeVote?: CourtSide;
+  jurorVotes: Array<{ voterId: string; choice: CourtSide }>;
+  bestAdvocateId?: string;
 } {
   const pointsEarned: Record<string, number> = {};
   for (const id of params.playerIds) pointsEarned[id] = 0;
 
-  const winnerRole = params.verdict === 'guilty' ? 'plaintiff' : 'defendant';
-  const winnerId = winnerRole === 'plaintiff' ? params.plaintiffId : params.defendantId;
-  pointsEarned[winnerId] = 150;
-  pointsEarned[params.judgeId] = 100;
+  let prosecutionWeightedVotes = 0;
+  let defenseWeightedVotes = 0;
 
-  const starTotals = new Map<string, { sum: number; count: number }>();
-  for (const r of params.ratings) {
-    if (r.targetId === r.voterId) continue;
-    const stars = Math.max(1, Math.min(5, Math.round(r.stars)));
-    const cur = starTotals.get(r.targetId) ?? { sum: 0, count: 0 };
-    cur.sum += stars;
-    cur.count += 1;
-    starTotals.set(r.targetId, cur);
+  const judgeEntry = params.verdicts[params.judgeId];
+  const judgeVote = judgeEntry?.judgment;
+  if (judgeVote === 'prosecution') prosecutionWeightedVotes += 2;
+  else if (judgeVote === 'defense') defenseWeightedVotes += 2;
+
+  const jurorVotes: Array<{ voterId: string; choice: CourtSide }> = [];
+  for (const jid of params.jurorIds) {
+    const entry = params.verdicts[jid];
+    if (!entry) continue;
+    jurorVotes.push({ voterId: jid, choice: entry.judgment });
+    if (entry.judgment === 'prosecution') prosecutionWeightedVotes += 1;
+    else defenseWeightedVotes += 1;
   }
 
-  let starOfCourtId: string | undefined;
-  let bestAvg = 0;
-  for (const [pid, data] of starTotals.entries()) {
-    const avg = data.sum / data.count;
-    if (avg > bestAvg) {
-      bestAvg = avg;
-      starOfCourtId = pid;
+  let winningSide: CourtSide;
+  if (prosecutionWeightedVotes > defenseWeightedVotes) {
+    winningSide = 'prosecution';
+  } else if (defenseWeightedVotes > prosecutionWeightedVotes) {
+    winningSide = 'defense';
+  } else {
+    winningSide = judgeVote ?? 'prosecution';
+  }
+
+  const winningTeamIds = winningSide === 'prosecution' ? params.prosecutionIds : params.defenseIds;
+  for (const id of winningTeamIds) {
+    pointsEarned[id] = (pointsEarned[id] ?? 0) + 80;
+  }
+
+  pointsEarned[params.judgeId] = (pointsEarned[params.judgeId] ?? 0) + 60;
+
+  for (const jv of jurorVotes) {
+    if (jv.choice === winningSide) {
+      pointsEarned[jv.voterId] = (pointsEarned[jv.voterId] ?? 0) + 50;
     }
   }
 
-  if (starOfCourtId) {
-    pointsEarned[starOfCourtId] = (pointsEarned[starOfCourtId] ?? 0) + 150;
+  const advocateSet = new Set([...params.prosecutionIds, ...params.defenseIds]);
+  const advocateTally = new Map<string, number>();
+  const voters = [params.judgeId, ...params.jurorIds];
+  for (const vid of voters) {
+    const pick = params.verdicts[vid]?.bestAdvocateId;
+    if (pick && advocateSet.has(pick)) {
+      advocateTally.set(pick, (advocateTally.get(pick) ?? 0) + 1);
+    }
+  }
+
+  let bestAdvocateId: string | undefined;
+  let bestCount = 0;
+  for (const [aid, cnt] of advocateTally.entries()) {
+    if (cnt > bestCount) {
+      bestCount = cnt;
+      bestAdvocateId = aid;
+    } else if (cnt === bestCount && cnt > 0 && judgeEntry?.bestAdvocateId === aid) {
+      bestAdvocateId = aid;
+    }
+  }
+
+  if (bestAdvocateId) {
+    pointsEarned[bestAdvocateId] = (pointsEarned[bestAdvocateId] ?? 0) + 30;
   }
 
   return {
     pointsEarned,
-    winnerRole,
-    starOfCourtId,
-    starAverage: starOfCourtId ? Number(bestAvg.toFixed(1)) : undefined
+    winningSide,
+    prosecutionWeightedVotes,
+    defenseWeightedVotes,
+    judgeVote,
+    jurorVotes,
+    bestAdvocateId
   };
 }
 

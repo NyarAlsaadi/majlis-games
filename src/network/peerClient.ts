@@ -1,5 +1,5 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import type { CourtEvidenceBomb, PlayedHistory, RoomClientSnapshot } from '../shared/types';
+import type { CourtObjectionBanner, PlayedHistory, RoomClientSnapshot } from '../shared/types';
 import { HostGameEngine, type RoomInternal } from '../engine/hostEngine';
 import { clearHostRoomState, clearSession, saveHostRoomState, type StoredSession } from '../utils/storage';
 
@@ -44,10 +44,21 @@ type HostToClientMsg =
   | HeartbeatMsg
   | ChunkEnvelope;
 
+export interface CourtExhibitBombPayload {
+  id: string;
+  authorId: string;
+  authorName: string;
+  side?: 'prosecution' | 'defense';
+  text: string;
+  thrownAt: number;
+}
+
 export interface PeerCallbacks {
   onState: (snapshot: RoomClientSnapshot) => void;
   onHistorySync: (history: PlayedHistory) => void;
-  onEvidenceBomb: (bomb?: CourtEvidenceBomb) => void;
+  onEvidenceBomb: (bomb?: CourtExhibitBombPayload) => void;
+  onCourtObjection?: (payload?: CourtObjectionBanner) => void;
+  onCourtSpotlight?: (payload?: { judgeName: string; question: string }) => void;
   onCourtGavel?: (payload?: { judgeName: string }) => void;
   onTimerAdjusted?: (payload?: { deltaSeconds: number; newPhaseEndsAt: number | null }) => void;
   onKicked: (message: string) => void;
@@ -571,7 +582,13 @@ export class MajlisPeerClient {
       if (event === 'room:state') {
         this.callbacks.onState(payload as RoomClientSnapshot);
       } else if (event === 'court:evidence_bomb') {
-        this.callbacks.onEvidenceBomb(payload as CourtEvidenceBomb | undefined);
+        this.callbacks.onEvidenceBomb(payload as CourtExhibitBombPayload | undefined);
+      } else if (event === 'court:objection') {
+        this.callbacks.onCourtObjection?.(payload as CourtObjectionBanner | undefined);
+      } else if (event === 'court:spotlight') {
+        this.callbacks.onCourtSpotlight?.(
+          payload as { judgeName: string; question: string } | undefined
+        );
       } else if (event === 'court:gavel') {
         this.callbacks.onCourtGavel?.(payload as { judgeName: string } | undefined);
       } else if (event === 'timer:adjusted') {
@@ -706,7 +723,13 @@ export class MajlisPeerClient {
         if (msg.event === 'room:state') {
           this.callbacks.onState(msg.payload as RoomClientSnapshot);
         } else if (msg.event === 'court:evidence_bomb') {
-          this.callbacks.onEvidenceBomb(msg.payload as CourtEvidenceBomb | undefined);
+          this.callbacks.onEvidenceBomb(msg.payload as CourtExhibitBombPayload | undefined);
+        } else if (msg.event === 'court:objection') {
+          this.callbacks.onCourtObjection?.(msg.payload as CourtObjectionBanner | undefined);
+        } else if (msg.event === 'court:spotlight') {
+          this.callbacks.onCourtSpotlight?.(
+            msg.payload as { judgeName: string; question: string } | undefined
+          );
         } else if (msg.event === 'court:gavel') {
           this.callbacks.onCourtGavel?.(msg.payload as { judgeName: string } | undefined);
         } else if (msg.event === 'timer:adjusted') {

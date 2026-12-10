@@ -11,6 +11,7 @@ import {
   generateCourtCase,
   generateCrimeSceneSetup,
   generateMarketRoundSetup,
+  getCourtTeamSize,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
   isDuplicateLie,
@@ -50,6 +51,7 @@ import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
 import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
 import { WHISPER_STARTERS } from '../shared/datasets/whisperStarters.ts';
 import { CODENAMES_WORDS } from '../shared/datasets/codenamesWords.ts';
+import { COURT_CASES_POOL } from '../shared/datasets/alHadhbCourt.ts';
 import { normalizeNumericInput, parseNormalizedNumber, sanitizeNumericField } from '../utils/digits.ts';
 import { GAMES_META, type RoomClientSnapshot } from '../shared/types.ts';
 
@@ -64,6 +66,14 @@ test('all 11 games metadata and expanded datasets meet uniqueness and size requi
   assert.ok(TIME_BOMB_PROMPTS.length >= 125);
   assert.ok(WHISPER_STARTERS.length >= 40);
   assert.ok(CODENAMES_WORDS.length >= 300);
+  assert.equal(COURT_CASES_POOL.length, 105);
+  assert.equal(new Set(COURT_CASES_POOL.map((c) => c.id)).size, COURT_CASES_POOL.length);
+  assert.equal(new Set(COURT_CASES_POOL.map((c) => c.caseNumber)).size, COURT_CASES_POOL.length);
+  for (const c of COURT_CASES_POOL) {
+    assert.ok(c.title.length > 5 && c.facts.length > 20);
+    assert.equal(c.prosecutionEvidence.length, 3);
+    assert.equal(c.defenseEvidence.length, 3);
+  }
 
   assert.equal(new Set(NOSEY_QUESTIONS.map((q) => q.id)).size, NOSEY_QUESTIONS.length);
   assert.equal(new Set(CONVINCING_LIES.map((q) => q.id)).size, CONVINCING_LIES.length);
@@ -404,19 +414,52 @@ test('Trading Market atomic validation prevents duplication/negative cash and ra
   assert.equal(standings[2].pointsEarned, 100);
 });
 
-test('Al-Hadhb Court injects names, balances teams, and scores verdict + star rating', () => {
-  for (const count of [4, 6, 10]) {
+test('Al-Hadhb Court scales roles (4/8/12), deals confidential exhibits, and scores Judge 2x + Jurors 1x + Best Advocate', () => {
+  assert.equal(getCourtTeamSize(4), 1);
+  assert.equal(getCourtTeamSize(5), 1);
+  assert.equal(getCourtTeamSize(8), 2);
+  assert.equal(getCourtTeamSize(11), 2);
+  assert.equal(getCourtTeamSize(12), 3);
+
+  for (const count of [4, 8, 12]) {
     const players = Array.from({ length: count }, (_, i) => ({
       id: `p${i + 1}`,
       name: `لاعب ${i + 1}`
     }));
     const court = generateCourtCase(players, {});
-    assert.equal(new Set([court.judgeId, court.plaintiffId, court.defendantId]).size, 3);
-    assert.equal(court.chargeText.includes('{P}'), false);
-    assert.equal(court.chargeText.includes('{D}'), false);
-    assert.equal(court.lawyerWitnessIds.length, count - 3);
-    assert.equal(Object.keys(court.lawyerSides).length, count - 3);
+    const allAssigned = [
+      court.judgeId,
+      ...court.prosecutionIds,
+      ...court.defenseIds,
+      ...court.jurorIds
+    ];
+    assert.equal(allAssigned.length, count);
+    assert.equal(new Set(allAssigned).size, count);
+    assert.equal(court.prosecutionExhibits.length, 3);
+    assert.equal(court.defenseExhibits.length, 3);
   }
+
+  // Tie-breaker test: 2 Jurors vote prosecution (2 pts), Judge votes defense (2 pts) -> Judge breaks tie to defense!
+  const tieScored = scoreCourtRound({
+    playerIds: ['j', 'p1', 'd1', 'jur1', 'jur2'],
+    judgeId: 'j',
+    prosecutionIds: ['p1'],
+    defenseIds: ['d1'],
+    jurorIds: ['jur1', 'jur2'],
+    verdicts: {
+      j: { judgment: 'defense', bestAdvocateId: 'd1' },
+      jur1: { judgment: 'prosecution', bestAdvocateId: 'p1' },
+      jur2: { judgment: 'prosecution', bestAdvocateId: 'd1' }
+    }
+  });
+  assert.equal(tieScored.prosecutionWeightedVotes, 2);
+  assert.equal(tieScored.defenseWeightedVotes, 2);
+  assert.equal(tieScored.winningSide, 'defense');
+  assert.equal(tieScored.bestAdvocateId, 'd1');
+  assert.equal(tieScored.pointsEarned['d1'], 80 + 30);
+  assert.equal(tieScored.pointsEarned['j'], 60);
+  assert.equal(tieScored.pointsEarned['jur1'], 0);
+  assert.equal(tieScored.pointsEarned['jur2'], 0);
 });
 
 test('Taboo, TimeBomb, WhisperChain, and Codenames pure helpers work accurately', () => {
@@ -459,7 +502,7 @@ test('Taboo, TimeBomb, WhisperChain, and Codenames pure helpers work accurately'
   assert.equal(validateCodenamesClue('طبيعة', 3, board.tiles).ok, true);
 });
 
-test('HostGameEngine enforces ready-check, live timer adjust, early discussion end, and funny vote +15', () => {
+test('HostGameEngine enforces timerless creative phases, instant auto-advance, Host timer adjustment on timed debates, and funny vote +15', () => {
   const snapshots = new Map<string, RoomClientSnapshot>();
   const timerEvents: Array<{ deltaSeconds: number }> = [];
   const engine = new HostGameEngine(
@@ -489,16 +532,16 @@ test('HostGameEngine enforces ready-check, live timer adjust, early discussion e
   engine.handleAction(hostId, 'game:start', { gameId: 'convincing_lie' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
 
-  const beforeEnds = engine.getRoom().phaseEndsAt!;
-  engine.handleAction(hostId, 'host:adjust_timer', { deltaSeconds: 30 });
-  const afterEnds = engine.getRoom().phaseEndsAt!;
-  assert.ok(afterEnds > beforeEnds);
-  assert.ok(timerEvents.length >= 3);
+  // Creative bluff phase has NO countdown timer
+  assert.equal(engine.getRoom().phaseEndsAt, null);
+  assert.equal(engine.getRoom().phaseTotalSeconds, 0);
 
   engine.handleAction(hostId, 'lie:submit', { text: 'أرنب سحري' });
   engine.handleAction(p2Id, 'lie:submit', { text: 'قطار سريع' });
   engine.handleAction(p3Id, 'lie:submit', { text: 'بطيخة طائرة' });
 
+  // Vote phase also has NO countdown timer
+  assert.equal(engine.getRoom().phaseEndsAt, null);
   const choices = (snapshots.get(hostId)!.gameState as { phase: string; choices?: Array<{ id: string; isMine: boolean }> });
   assert.equal(choices.phase, 'vote');
   engine.handleAction(hostId, 'lie:vote', { choiceId: choices.choices!.find((c) => !c.isMine)!.id });
@@ -510,11 +553,29 @@ test('HostGameEngine enforces ready-check, live timer adjust, early discussion e
     roundResult?: { entries: Array<{ id: string; isTruth: boolean; authorId?: string }> };
   };
   assert.equal(resState.phase, 'round_result');
+  assert.equal(engine.getRoom().phaseEndsAt, null);
   const p2LieEntry = resState.roundResult!.entries.find((e) => !e.isTruth && e.authorId === p2Id)!;
   const p2ScoreBefore = engine.getRoom().players.find((p) => p.id === p2Id)!.score;
   engine.handleAction(hostId, 'lie:funny_vote', { choiceId: p2LieEntry.id });
   const p2ScoreAfter = engine.getRoom().players.find((p) => p.id === p2Id)!.score;
   assert.equal(p2ScoreAfter - p2ScoreBefore, 15);
+
+  // Host advances manually from round_result -> podium
+  engine.handleAction(hostId, 'host:skip_phase', {});
+  assert.equal(engine.getRoom().status, 'podium');
+
+  // Timed debate (Nosey interrogate = 120s) supports Host timer adjustment
+  engine.handleAction(hostId, 'podium:return_lobby', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'nosey' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  for (const pid of [hostId, p2Id, p3Id]) {
+    engine.handleAction(pid, 'nosey:submit_number', { value: 15 });
+  }
+  assert.equal(engine.getRoom().phaseTotalSeconds, 120);
+  const beforeEnds = engine.getRoom().phaseEndsAt!;
+  engine.handleAction(hostId, 'host:adjust_timer', { deltaSeconds: 30 });
+  assert.ok(engine.getRoom().phaseEndsAt! > beforeEnds);
+  assert.ok(timerEvents.length >= 3);
 
   engine.destroy();
 });
@@ -541,10 +602,12 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
   const hostId = playerIds[0];
   engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
 
-  // 1. Taboo: setup -> turn -> correct -> buzz cooldown
+  // 1. Taboo: setup -> 75s turn -> correct -> buzz cooldown
   engine.handleAction(hostId, 'game:start', { gameId: 'taboo' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
+  assert.equal(engine.getRoom().phaseEndsAt, null);
   engine.handleAction(hostId, 'taboo:start_round', {});
+  assert.equal(engine.getRoom().phaseTotalSeconds, 75);
   const tb = engine.getRoom().gameState;
   assert.equal(tb?.gameId, 'taboo');
   if (tb?.gameId === 'taboo') {
@@ -561,7 +624,7 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
     assert.equal(secondBuzzOk, false);
   }
 
-  // 2. Time Bomb: hidden fuse + 800ms lock + veto snap-back
+  // 2. Time Bomb: hidden 28-48s fuse + 800ms lock + veto snap-back
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'time_bomb' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
@@ -574,16 +637,17 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
     const target = playerIds.find((id) => id !== holder)!;
     engine.handleAction(holder, 'bomb:pass', { targetId: target });
     assert.equal(bomb.bombHolderId, target);
-    // Collective veto snaps bomb back to lastPasser (threshold 3 for 8 connected players)
-    const voters = playerIds.filter((id) => id !== holder).slice(0, 3);
+    // Collective veto snaps bomb back to lastPasser (threshold 2 for 8 connected players)
+    const voters = playerIds.filter((id) => id !== holder).slice(0, 2);
     for (const v of voters) engine.handleAction(v, 'bomb:veto', {});
     assert.equal(bomb.bombHolderId, holder);
   }
 
-  // 3. Whisper Chain: rumor -> 7s flash -> rewrite -> reveal
+  // 3. Whisper Chain: timerless rumor -> 14s memory flash -> early close -> rewrite -> reveal
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'whisper_chain' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
+  assert.equal(engine.getRoom().phaseEndsAt, null);
   const wc = engine.getRoom().gameState;
   assert.equal(wc?.gameId, 'whisper_chain');
   if (wc?.gameId === 'whisper_chain') {
@@ -592,17 +656,23 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
       engine.handleAction(pid, 'whisper:submit_rumor', { text: `إشاعة خطيرة من ${pid}` });
     }
     assert.equal(wc.phase, 'relay_step');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
     const step1Assignee = wc.chains[0].assigneeOrder[wc.currentStep];
     engine.handleAction(step1Assignee, 'whisper:open_flash', {});
-    const snap = snapshots.get(step1Assignee)!.gameState as { incomingText?: string };
+    const snap = snapshots.get(step1Assignee)!.gameState as { incomingText?: string; flashExpiresAt?: number };
     assert.ok(snap.incomingText && snap.incomingText.length > 0);
+    assert.ok(snap.flashExpiresAt && snap.flashExpiresAt - Date.now() > 10_000);
+    engine.handleAction(step1Assignee, 'whisper:close_flash', {});
+    const snapClosed = snapshots.get(step1Assignee)!.gameState as { incomingText?: string };
+    assert.equal(snapClosed.incomingText, undefined);
   }
 
-  // 4. Codenames: setup -> clue validation -> reveal bomb ends game immediately
+  // 4. Codenames: timerless setup/clue/guess -> reveal bomb ends game immediately
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'codenames' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
   engine.handleAction(hostId, 'codenames:start_round', {});
+  assert.equal(engine.getRoom().phaseEndsAt, null);
   const cn = engine.getRoom().gameState;
   assert.equal(cn?.gameId, 'codenames');
   if (cn?.gameId === 'codenames') {
@@ -614,6 +684,7 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
 
     engine.handleAction(spyId, 'codenames:submit_clue', { word: 'مستحيل', number: 2 });
     assert.equal(cn.phase, 'guess');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
     const bombTile = cn.board.find((t) => t.color === 'bomb')!;
     const losingTeam = cn.activeTeam;
     engine.handleAction(opId, 'codenames:confirm_reveal', { index: bombTile.index });
@@ -622,7 +693,7 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
     assert.notEqual(cn.roundResult?.winnerTeam, losingTeam);
   }
 
-  // 5. Nosey 8-player (2 outsiders) + Host End Discussion Early + Frequency progressive tier
+  // 5. Nosey 8-player (2 outsiders) + 120s debate + Host End Discussion Early
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'nosey' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
@@ -633,27 +704,169 @@ test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, C
       engine.handleAction(pid, 'nosey:submit_number', { value: '١٢' });
     }
     assert.equal(ns.phase, 'interrogate');
+    assert.equal(engine.getRoom().phaseTotalSeconds, 120);
     engine.handleAction(hostId, 'host:end_discussion', {});
     assert.equal(ns.phase, 'vote');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
   }
 
-  // 6. Crime Scene 8-player has Accomplice + Court Ready-to-Plead advances phase cleanly
+  // 6. Crime Scene 8-player has Accomplice + timerless night/clues/vote + 120s interrogation
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'crime_scene' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
   const cs = engine.getRoom().gameState;
   if (cs?.gameId === 'crime_scene') {
     assert.ok(cs.accompliceId);
+    assert.equal(cs.phase, 'night');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+    for (const pid of playerIds) engine.handleAction(pid, 'crime:ready_night', {});
+    assert.equal(cs.phase, 'clue_1');
   }
 
+  // 7. Trading Market: timerless leaks -> ready -> 135s market
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'trading_market' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const tm = engine.getRoom().gameState;
+  if (tm?.gameId === 'trading_market') {
+    assert.equal(tm.phase, 'leaks');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+    for (const pid of playerIds) engine.handleAction(pid, 'market:ready_leaks', {});
+    assert.equal(tm.phase, 'trading');
+    assert.equal(engine.getRoom().phaseTotalSeconds, 135);
+  }
+
+  // 8. Al-Hadhb Court 8-player: confidential exhibits, indictment briefs, 150s pleading + exhibits + objection + spotlight + impartial verdict
   engine.handleAction(hostId, 'host:end_game', {});
   engine.handleAction(hostId, 'game:start', { gameId: 'al_hadhb_court' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
   const court = engine.getRoom().gameState;
   if (court?.gameId === 'al_hadhb_court') {
     assert.equal(court.phase, 'indictment');
-    for (const pid of playerIds) engine.handleAction(pid, 'court:ready_plead', {});
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+    assert.equal(court.prosecutionIds.length, 2);
+    assert.equal(court.defenseIds.length, 2);
+    assert.equal(court.jurorIds.length, 3);
+
+    // Confidential check: prosecution team sees prosecution exhibits only, juror sees none
+    const prosSnap = snapshots.get(court.prosecutionIds[0])!.gameState as {
+      mySideExhibits: Array<{ side: string }>;
+    };
+    const defSnap = snapshots.get(court.defenseIds[0])!.gameState as {
+      mySideExhibits: Array<{ side: string }>;
+    };
+    const jurorSnap = snapshots.get(court.jurorIds[0])!.gameState as {
+      mySideExhibits: Array<{ side: string }>;
+    };
+    assert.equal(prosSnap.mySideExhibits.length, 3);
+    assert.equal(prosSnap.mySideExhibits.every((e) => e.side === 'prosecution'), true);
+    assert.equal(defSnap.mySideExhibits.every((e) => e.side === 'defense'), true);
+    assert.equal(jurorSnap.mySideExhibits.length, 0);
+
+    for (const pid of playerIds) {
+      engine.handleAction(pid, 'court:submit_brief', { text: `مذكرة نظامية مفصلة من ${pid}` });
+    }
     assert.equal(court.phase, 'pleading');
+    assert.equal(engine.getRoom().phaseTotalSeconds, 150);
+
+    engine.handleAction(court.prosecutionIds[0], 'court:present_exhibit', { exhibitId: 'ex_p_1' });
+    assert.equal(court.presentedExhibits.length, 1);
+    engine.handleAction(court.judgeId, 'court:spotlight_question', {});
+    assert.equal(court.judgeQuestionSpotlighted, true);
+
+    engine.handleAction(hostId, 'host:skip_phase', {});
+    assert.equal(court.phase, 'verdict');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+
+    const bestPros = court.prosecutionIds[0];
+    engine.handleAction(court.judgeId, 'court:cast_verdict', {
+      judgment: 'prosecution',
+      bestAdvocateId: bestPros
+    });
+    for (const jid of court.jurorIds) {
+      engine.handleAction(jid, 'court:cast_verdict', {
+        judgment: 'prosecution',
+        bestAdvocateId: bestPros
+      });
+    }
+    assert.equal(court.phase, 'round_result');
+    assert.equal(court.roundResult?.winningSide, 'prosecution');
+    assert.equal(court.roundResult?.pointsEarned[bestPros], 80 + 30);
+    assert.equal(court.roundResult?.pointsEarned[court.judgeId], 60);
+  }
+});
+
+test('Multi-size simulations (4p & 12p) complete Frequency, Photographer Stories, and Courtroom cleanly', (t) => {
+  for (const playerCount of [4, 12]) {
+    const snapshots = new Map<string, RoomClientSnapshot>();
+    const engine = new HostGameEngine(
+      { roomCode: `SZ${playerCount}`.slice(0, 4), hostPeerId: `h-${playerCount}`, hostName: 'مضيف', hostAvatar: '🦁', flashDelayMs: 0 },
+      {
+        sendToPlayer: (playerId, event, payload) => {
+          if (event === 'room:state') snapshots.set(playerId, payload as RoomClientSnapshot);
+        },
+        onHistorySync: () => {}
+      }
+    );
+    t.after(() => engine.destroy());
+
+    const ids = [engine.getRoom().hostId];
+    for (let i = 1; i < playerCount; i++) {
+      const j = engine.handleJoin(`p-${playerCount}-${i}`, `لاعب ${i}`, '🐼');
+      assert.equal(j.ok, true);
+      ids.push(j.snapshot!.myPlayerId);
+    }
+    const hostId = ids[0];
+    engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
+
+    // Photographer Stories Mode (timerless upload/discuss/vote/result)
+    engine.handleAction(hostId, 'room:set_photographer_mode', { mode: 'stories' });
+    engine.handleAction(hostId, 'game:start', { gameId: 'photographer' });
+    engine.handleAction(hostId, 'how_to_play:skip', {});
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+    for (const pid of ids) {
+      const st = engine.getRoom().gameState;
+      if (st?.gameId === 'photographer') {
+        for (let k = 0; k < st.requiredPhotos; k++) {
+          engine.handleAction(pid, 'photographer:submit_story', { text: `سالفة مضحكة رقم ${k} من ${pid}` });
+        }
+      }
+    }
+    assert.equal(engine.getRoom().gameState?.phase, 'reveal_discuss');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+    engine.handleAction(hostId, 'host:skip_phase', {});
+    assert.equal(engine.getRoom().gameState?.phase, 'vote');
+    assert.equal(engine.getRoom().phaseEndsAt, null);
+
+    // Frequency (timerless clue/guess/reveal)
+    engine.handleAction(hostId, 'host:end_game', {});
+    engine.handleAction(hostId, 'game:start', { gameId: 'frequency' });
+    engine.handleAction(hostId, 'how_to_play:skip', {});
+    const fq = engine.getRoom().gameState;
+    if (fq?.gameId === 'frequency') {
+      assert.equal(engine.getRoom().phaseEndsAt, null);
+      engine.handleAction(fq.transmitterId, 'frequency:submit_clue', { clue: 'متوازن جداً' });
+      assert.equal(fq.phase, 'guess');
+      assert.equal(engine.getRoom().phaseEndsAt, null);
+      for (const pid of ids) {
+        if (pid !== fq.transmitterId) {
+          engine.handleAction(pid, 'frequency:submit_guess', { value: 50 });
+        }
+      }
+      assert.equal(fq.phase, 'reveal');
+      assert.equal(engine.getRoom().phaseEndsAt, null);
+    }
+
+    // Al-Hadhb Court role scaling check at 4p and 12p
+    engine.handleAction(hostId, 'host:end_game', {});
+    engine.handleAction(hostId, 'game:start', { gameId: 'al_hadhb_court' });
+    engine.handleAction(hostId, 'how_to_play:skip', {});
+    const ct = engine.getRoom().gameState;
+    if (ct?.gameId === 'al_hadhb_court') {
+      assert.equal(ct.prosecutionIds.length, playerCount === 4 ? 1 : 3);
+      assert.equal(ct.defenseIds.length, playerCount === 4 ? 1 : 3);
+      assert.equal(ct.jurorIds.length, playerCount === 4 ? 1 : 5);
+    }
   }
 });
 

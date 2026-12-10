@@ -1,349 +1,323 @@
 import { useEffect, useState } from 'react';
-import { Gavel, Scale, Star, Users, Zap } from 'lucide-react';
-import type { AlHadhbCourtClientState, RoomClientSnapshot } from '../../shared/types';
+import {
+  Award,
+  FileText,
+  Gavel,
+  Hand,
+  HelpCircle,
+  Lock,
+  Paperclip,
+  Scale,
+  Shield,
+  Users
+} from 'lucide-react';
+import type { AlHadhbCourtClientState, CourtSide, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface Props {
   room: RoomClientSnapshot;
   state: AlHadhbCourtClientState;
-  onReadyPlead: () => void;
-  onThrowEvidence: (cardId: string) => void;
+  onSubmitBrief: (text: string) => Promise<{ ok: boolean; error?: string }>;
+  onPresentExhibit: (exhibitId: string) => void;
+  onObjection: () => Promise<{ ok: boolean; error?: string }>;
   onGavel: () => void;
-  onJudgeVerdict: (verdict: 'guilty' | 'innocent') => void;
-  onRateStar: (targetId: string, stars: number) => void;
+  onSpotlightQuestion: () => void;
+  onCastVerdict: (judgment: CourtSide, bestAdvocateId: string) => Promise<{ ok: boolean; error?: string }>;
+  onNextPhase: () => void;
 }
 
 export function AlHadhbCourtGame({
   room,
   state,
-  onReadyPlead,
-  onThrowEvidence,
+  onSubmitBrief,
+  onPresentExhibit,
+  onObjection,
   onGavel,
-  onJudgeVerdict,
-  onRateStar
+  onSpotlightQuestion,
+  onCastVerdict,
+  onNextPhase
 }: Props) {
-  const otherPlayers = room.players.filter((p) => p.id !== room.myPlayerId);
-  const [selectedStarTarget, setSelectedStarTarget] = useState<string>(otherPlayers[0]?.id ?? '');
-  const [stars, setStars] = useState<number>(5);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isHost = room.hostId === room.myPlayerId;
+  const advocates = [...state.prosecutionTeam, ...state.defenseTeam];
+
+  const [briefText, setBriefText] = useState(state.myBriefText ?? '');
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const [isSubmittingBrief, setIsSubmittingBrief] = useState(false);
+
   const [gavelCooldown, setGavelCooldown] = useState(false);
+  const [objectionCooldown, setObjectionCooldown] = useState(false);
+  const [pleadNotice, setPleadNotice] = useState<string | null>(null);
+
+  const [selectedJudgment, setSelectedJudgment] = useState<CourtSide | undefined>(
+    state.myVerdictChoice
+  );
+  const [selectedAdvocateId, setSelectedAdvocateId] = useState<string>(
+    state.myBestAdvocateId ?? advocates[0]?.id ?? ''
+  );
+  const [verdictError, setVerdictError] = useState<string | null>(null);
+  const [isSubmittingVerdict, setIsSubmittingVerdict] = useState(false);
 
   useEffect(() => {
-    if (!otherPlayers.some((p) => p.id === selectedStarTarget)) {
-      setSelectedStarTarget(otherPlayers[0]?.id ?? '');
-    }
-  }, [otherPlayers, selectedStarTarget]);
+    setBriefText(state.myBriefText ?? '');
+    setBriefError(null);
+    setIsSubmittingBrief(false);
+    setPleadNotice(null);
+  }, [state.phase, room.currentRound, state.caseId, state.myBriefText]);
 
   useEffect(() => {
-    setIsSubmitting(false);
-    if (state.phase === 'indictment') {
-      setStars(5);
-    }
-  }, [state.phase, room.currentRound, state.verdict, state.myRatingTargetId]);
+    setSelectedJudgment(state.myVerdictChoice);
+    setSelectedAdvocateId((prev) => {
+      if (state.myBestAdvocateId) return state.myBestAdvocateId;
+      if (advocates.some((a) => a.id === prev)) return prev;
+      return advocates[0]?.id ?? '';
+    });
+    setVerdictError(null);
+    setIsSubmittingVerdict(false);
+  }, [
+    state.phase,
+    room.currentRound,
+    state.myVerdictChoice,
+    state.myBestAdvocateId,
+    state.prosecutionTeam.length,
+    state.defenseTeam.length
+  ]);
 
   const roleArabic =
     state.myRole === 'judge'
-      ? 'القاضي ⚖️'
-      : state.myRole === 'plaintiff'
-        ? 'المدعي 🗣️'
-        : state.myRole === 'defendant'
-          ? 'المدعى عليه 🛡️'
-          : state.myLawyerSide === 'prosecution'
-            ? 'محامي / شاهد فريق الادعاء ⚡'
-            : 'محامي / شاهد فريق الدفاع 🛡️';
+      ? 'القاضي ⚖️ (صوتان + كاسر التعادل)'
+      : state.myRole === 'prosecution'
+        ? 'محامي فريق الادعاء 📑'
+        : state.myRole === 'defense'
+          ? 'محامي فريق الدفاع 🛡️'
+          : 'عضو هيئة المحلفين 🏛️ (صوت واحد)';
 
-  const prosecutionSupport = room.players.filter(
-    (p) => state.lawyerSides?.[p.id] === 'prosecution'
-  );
-  const defenseSupport = room.players.filter(
-    (p) => state.lawyerSides?.[p.id] === 'defense'
-  );
+  const handleSendBrief = async () => {
+    if (isSubmittingBrief) return;
+    const trimmed = briefText.trim();
+    if (trimmed.length < 4) {
+      setBriefError('اكتب نصاً واضحاً من ٤ أحرف على الأقل');
+      return;
+    }
+    setIsSubmittingBrief(true);
+    setBriefError(null);
+    const res = await onSubmitBrief(trimmed);
+    setIsSubmittingBrief(false);
+    if (!res.ok) {
+      setBriefError(res.error ?? 'تعذر إرسال المذكرة');
+      soundFX.playAlert();
+    } else {
+      soundFX.playSuccess();
+      triggerHaptic(35);
+    }
+  };
+
+  const handleObjection = async () => {
+    if (objectionCooldown) return;
+    setObjectionCooldown(true);
+    setPleadNotice(null);
+    const res = await onObjection();
+    if (!res.ok) {
+      setPleadNotice(res.error ?? 'انتظر ٤ ثوانٍ قبل الاعتراض التالي');
+    } else {
+      soundFX.playGavel();
+      triggerHaptic(45);
+    }
+    setTimeout(() => setObjectionCooldown(false), 4000);
+  };
+
+  const handleSubmitVerdict = async () => {
+    if (isSubmittingVerdict) return;
+    if (!selectedJudgment) {
+      setVerdictError('اختر جهة الحكم أولاً (الادعاء أو الدفاع)');
+      return;
+    }
+    if (!selectedAdvocateId) {
+      setVerdictError('اختر المترافع المستحق لوسام أفضل مرافعة');
+      return;
+    }
+    setIsSubmittingVerdict(true);
+    setVerdictError(null);
+    const res = await onCastVerdict(selectedJudgment, selectedAdvocateId);
+    setIsSubmittingVerdict(false);
+    if (!res.ok) {
+      setVerdictError(res.error ?? 'تعذر تسجيل الحكم');
+      soundFX.playAlert();
+    } else {
+      soundFX.playGavel();
+      triggerHaptic(40);
+    }
+  };
+
+  const briefPromptTitle =
+    state.myRole === 'judge'
+      ? 'سؤال القاضي المُلزِم للفريقين ⚖️'
+      : state.myRole === 'prosecution'
+        ? 'مذكرة الادعاء الافتتاحية 📑'
+        : state.myRole === 'defense'
+          ? 'مذكرة الدفاع الافتتاحية 🛡️'
+          : 'نقطة التدقيق والملاحظة الأولى (هيئة المحلفين) 🏛️';
+
+  const briefPlaceholder =
+    state.myRole === 'judge'
+      ? 'اكتب سؤالاً جوهرياً يُلزم الطرفين بالإجابة عليه في المرافعة...'
+      : state.myRole === 'juror'
+        ? 'ما أبرز ثغرة أو نقطة ستراقبها في مرافعة الطرفين؟'
+        : 'لخّص دفوع فريقك وموقفكم القانوني من القضية...';
 
   return (
     <div className="space-y-5">
-      {/* Court Roles & Case Indictment */}
+      {/* Uniform Dark Case Docket Header (Same-Room Majlis Stealth) */}
       <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Scale className="h-6 w-6 text-teal-400" />
-            <h2 className="text-xl font-extrabold text-white">محكمة الهضب</h2>
+            <div>
+              <h2 className="text-xl font-extrabold text-white">محكمة الهضب</h2>
+              <p className="text-xs font-bold text-slate-400 tabular-nums">
+                ملف رقم {state.caseNumber} · {state.caseCategory}
+              </p>
+            </div>
           </div>
-          <span className="text-sm font-extrabold text-amber-400">دورك: {roleArabic}</span>
+          <span className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-extrabold text-amber-300">
+            دورك: {roleArabic}
+          </span>
         </div>
 
-        {/* Full Teams Lineup */}
-        <div className="mb-4 grid gap-2.5 sm:grid-cols-3">
+        {/* Court Roster (Uniform neutral dark cards to preserve stealth) */}
+        <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
-            <p className="font-bold text-slate-400">منصة القضاء ⚖️</p>
+            <p className="font-bold text-slate-400">القاضي ⚖️</p>
             <p className="mt-1 font-extrabold text-white">{state.judgeName}</p>
           </div>
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
-            <p className="font-bold text-emerald-400">فريق الادعاء 🗣️</p>
-            <p className="mt-1 font-extrabold text-white">{state.plaintiffName}</p>
-            {prosecutionSupport.length > 0 && (
-              <p className="mt-1 flex items-center gap-1 text-[11px] font-bold text-emerald-200">
-                <Users className="h-3 w-3 shrink-0" />
-                <span>{prosecutionSupport.map((p) => p.name).join('، ')}</span>
-              </p>
-            )}
-          </div>
-          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
-            <p className="font-bold text-rose-400">فريق الدفاع 🛡️</p>
-            <p className="mt-1 font-extrabold text-white">{state.defendantName}</p>
-            {defenseSupport.length > 0 && (
-              <p className="mt-1 flex items-center gap-1 text-[11px] font-bold text-rose-200">
-                <Users className="h-3 w-3 shrink-0" />
-                <span>{defenseSupport.map((p) => p.name).join('، ')}</span>
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Judge Gavel Action (Order in the Court!) */}
-        {state.myRole === 'judge' && state.phase !== 'round_result' && (
-          <button
-            type="button"
-            disabled={gavelCooldown}
-            onClick={() => {
-              if (gavelCooldown) return;
-              setGavelCooldown(true);
-              soundFX.playGavel();
-              triggerHaptic(45);
-              onGavel();
-              setTimeout(() => setGavelCooldown(false), 1500);
-            }}
-            className="mb-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/60 bg-amber-500/15 px-4 text-sm font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
-          >
-            <Gavel className="h-4 w-4" />
-            <span>مطرقة القاضي 🔨 (هدوء في القاعة!)</span>
-          </button>
-        )}
-
-        <div className="space-y-3 rounded-2xl bg-slate-950 p-5">
-          <div>
-            <p className="text-xs font-bold text-teal-400">لائحة الاتهام</p>
-            <p className="mt-1 text-base font-extrabold leading-relaxed text-white sm:text-lg">
-              {state.chargeText}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+            <p className="font-bold text-slate-400">فريق الادعاء 📑</p>
+            <p className="mt-1 font-extrabold text-white">
+              {state.prosecutionTeam.map((p) => p.name).join('، ')}
             </p>
           </div>
-          <div className="border-t border-slate-800 pt-3">
-            <p className="text-xs font-bold text-amber-400">التعويض المطلوب</p>
-            <p className="mt-1 text-sm font-bold text-slate-200">{state.compensationText}</p>
+          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+            <p className="font-bold text-slate-400">فريق الدفاع 🛡️</p>
+            <p className="mt-1 font-extrabold text-white">
+              {state.defenseTeam.map((p) => p.name).join('، ')}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+            <p className="font-bold text-slate-400">هيئة المحلفين 🏛️</p>
+            <p className="mt-1 font-extrabold text-white">
+              {state.jurors.length > 0 ? state.jurors.map((p) => p.name).join('، ') : 'القاضي منفرداً'}
+            </p>
           </div>
         </div>
 
-        {state.phase === 'indictment' && (() => {
-          const isReady = Boolean(room.players.find((p) => p.id === room.myPlayerId)?.hasSubmitted);
-          return (
-            <div className="mt-4">
-              {isReady ? (
-                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-center text-xs font-extrabold text-emerald-300">
-                  تم تأكيد جاهزيتك للمرافعة ✓ بانتظار البقية...
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFX.playSuccess();
-                    triggerHaptic(30);
-                    onReadyPlead();
-                  }}
-                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-teal-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-teal-400"
-                >
-                  جاهز للمرافعة 👍
-                </button>
-              )}
-            </div>
-          );
-        })()}
-      </div>
-
-      {/* Surprise Evidence Cards for Lawyers & Witnesses */}
-      {state.phase === 'pleading' &&
-        state.myEvidenceCards.length > 0 && (
-          <div className="rounded-3xl border border-amber-500/40 bg-slate-900 p-5">
-            <h3 className="mb-3 text-base font-extrabold text-amber-300">
-              أوراق الأدلة المفاجئة الخاصة بك (ارمِها لدعم فريقك!)
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {state.myEvidenceCards.map((card) => (
-                <div
-                  key={card.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950 p-4"
-                >
-                  <p className="text-sm font-bold leading-relaxed text-slate-100">{card.text}</p>
-                  <button
-                    type="button"
-                    disabled={card.thrown}
-                    onClick={() => {
-                      if (card.thrown) return;
-                      soundFX.playGavel();
-                      triggerHaptic(35);
-                      onThrowEvidence(card.id);
-                    }}
-                    className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold ${
-                      card.thrown
-                        ? 'bg-slate-800 text-slate-500'
-                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                    }`}
-                  >
-                    <Zap className="h-4 w-4" />
-                    <span>{card.thrown ? 'تم رمي الدليل ✓' : 'اعتراض! ارمِ الدليل ⚡'}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
+        {/* Public Case Facts */}
+        <div className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-950 p-5">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-teal-400">
+            <FileText className="h-4 w-4" />
+            <span>ملف الدعوى: {state.caseTitle}</span>
           </div>
-        )}
+          <p className="text-sm font-bold leading-relaxed text-slate-100 sm:text-base">
+            {state.caseFacts}
+          </p>
+        </div>
 
-      {/* Live Broadcasted Evidence Bombs */}
-      {state.thrownEvidence.length > 0 && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-          <h3 className="mb-3 text-sm font-extrabold text-rose-400">
-            أدلة مفاجئة طُرحت في القاعة!
-          </h3>
-          <div className="space-y-2.5">
-            {state.thrownEvidence.map((bomb) => (
-              <div
-                key={bomb.id}
-                className="animate-pop-in rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-sm font-bold text-white"
+        {/* Judge Gavel + Spotlight Controls */}
+        {state.myRole === 'judge' && state.phase !== 'round_result' && (
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={gavelCooldown}
+              onClick={() => {
+                if (gavelCooldown) return;
+                setGavelCooldown(true);
+                soundFX.playGavel();
+                triggerHaptic(45);
+                onGavel();
+                setTimeout(() => setGavelCooldown(false), 1500);
+              }}
+              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-slate-950 px-4 text-sm font-extrabold text-amber-300 transition-colors hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Gavel className="h-4 w-4" />
+              <span>مطرقة القاضي 🔨 (هدوء في القاعة)</span>
+            </button>
+
+            {state.phase === 'pleading' && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.playSuccess();
+                  triggerHaptic(35);
+                  onSpotlightQuestion();
+                }}
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-teal-400/50 bg-slate-950 px-4 text-sm font-extrabold text-teal-300 transition-colors hover:bg-slate-800"
               >
-                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-extrabold text-amber-300">[{bomb.authorName}]</span>
-                  {bomb.side && (
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
-                        bomb.side === 'prosecution'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-rose-500/20 text-rose-200'
-                      }`}
-                    >
-                      {bomb.side === 'prosecution' ? 'فريق الادعاء ⚡' : 'فريق الدفاع 🛡️'}
-                    </span>
-                  )}
-                </div>
-                <p>{bomb.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Verdict & Star Rating */}
-      {state.phase === 'verdict' && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* Judge Verdict Box */}
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <Gavel className="h-5 w-5 text-amber-400" />
-              <h3 className="text-base font-extrabold text-white">حكم القاضي</h3>
-            </div>
-            {state.myRole === 'judge' ? (
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  disabled={isSubmitting || state.verdict === 'guilty'}
-                  onClick={() => {
-                    if (isSubmitting || state.verdict === 'guilty') return;
-                    setIsSubmitting(true);
-                    soundFX.playGavel();
-                    triggerHaptic(35);
-                    onJudgeVerdict('guilty');
-                  }}
-                  className={`min-h-[56px] rounded-2xl border text-base font-extrabold disabled:cursor-default ${
-                    state.verdict === 'guilty'
-                      ? 'border-rose-400 bg-rose-500 text-white'
-                      : 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                  }`}
-                >
-                  مذنب 🔨
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting || state.verdict === 'innocent'}
-                  onClick={() => {
-                    if (isSubmitting || state.verdict === 'innocent') return;
-                    setIsSubmitting(true);
-                    soundFX.playGavel();
-                    triggerHaptic(35);
-                    onJudgeVerdict('innocent');
-                  }}
-                  className={`min-h-[56px] rounded-2xl border text-base font-extrabold disabled:cursor-default ${
-                    state.verdict === 'innocent'
-                      ? 'border-emerald-400 bg-emerald-500 text-slate-950'
-                      : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                  }`}
-                >
-                  براءة ⚖️
-                </button>
-              </div>
-            ) : (
-              <p className="rounded-2xl bg-slate-950 p-4 text-center text-sm font-bold text-slate-300">
-                {state.verdict
-                  ? `أصدر القاضي حكمه: ${state.verdict === 'guilty' ? 'مذنب 🔨' : 'براءة ⚖️'}`
-                  : `ينظر القاضي ${state.judgeName} الآن في إصدار الحكم النهائي...`}
-              </p>
+                <HelpCircle className="h-4 w-4" />
+                <span>توجيه سؤال المحكمة ⚖️</span>
+              </button>
             )}
           </div>
+        )}
+      </div>
 
-          {/* Star Rating for Best Actor */}
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <Star className="h-5 w-5 text-amber-400" />
-              <h3 className="text-base font-extrabold text-white">تقييم أظرف/أفضل ممثل</h3>
+      {/* STAGE 1: INDICTMENT & CONFIDENTIAL PREPARATION (NO TIMER) */}
+      {state.phase === 'indictment' && (
+        <div className="space-y-5">
+          {state.mySideExhibits.length > 0 && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Lock className="h-4 w-4 text-amber-400" />
+                <h3 className="text-base font-extrabold text-white">
+                  ملف المستندات السرية الخاصة بفريقك (تُطرح في المرافعة)
+                </h3>
+              </div>
+              <div className="grid gap-3 md:grid-cols-3">
+                {state.mySideExhibits.map((ex, idx) => (
+                  <div
+                    key={ex.id}
+                    className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm font-bold leading-relaxed text-slate-200"
+                  >
+                    <p className="mb-1.5 text-xs font-extrabold text-amber-400 tabular-nums">
+                      مستند سري #{idx + 1}
+                    </p>
+                    <p>{ex.text}</p>
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
 
-            {state.myRatingTargetId ? (
-              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center text-sm font-bold text-emerald-300 tabular-nums">
-                تم إرسال تقييمك ({state.myRatingStars} نجوم) ✓
+          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+            <h3 className="mb-3 text-base font-extrabold text-white">{briefPromptTitle}</h3>
+
+            {state.myBriefSubmitted ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-sm font-extrabold text-emerald-200">
+                  تم اعتماد نصك في سجل الجلسة ✓ بانتظار إكمال باقي أعضاء المحكمة...
+                </div>
+                {state.myBriefText && (
+                  <p className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm font-bold text-slate-300">
+                    {state.myBriefText}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
-                <select
-                  aria-label="اختر أفضل ممثل في المحكمة"
-                  value={selectedStarTarget}
-                  onChange={(e) => setSelectedStarTarget(e.target.value)}
-                  className="min-h-[46px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base font-bold text-white"
-                >
-                  {otherPlayers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.avatar} {p.name}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="flex items-center justify-center gap-2">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setStars(n)}
-                      aria-label={`${n} نجوم`}
-                      className={`flex h-11 w-11 items-center justify-center rounded-xl border text-lg ${
-                        n <= stars
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-400'
-                          : 'border-slate-800 bg-slate-950 text-slate-600'
-                      }`}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </div>
-
+                <textarea
+                  value={briefText}
+                  onChange={(e) => setBriefText(e.target.value)}
+                  rows={3}
+                  maxLength={260}
+                  placeholder={briefPlaceholder}
+                  className="w-full rounded-2xl border border-slate-700 bg-slate-950 p-4 text-sm font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
+                />
+                {briefError && <p className="text-xs font-bold text-rose-400">{briefError}</p>}
                 <button
                   type="button"
-                  disabled={isSubmitting || !selectedStarTarget}
-                  onClick={() => {
-                    if (isSubmitting || !selectedStarTarget) return;
-                    setIsSubmitting(true);
-                    soundFX.playSuccess();
-                    triggerHaptic(35);
-                    onRateStar(selectedStarTarget, stars);
-                  }}
-                  className="min-h-[48px] w-full rounded-2xl bg-amber-500 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  disabled={isSubmittingBrief}
+                  onClick={handleSendBrief}
+                  className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-teal-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-teal-400 disabled:opacity-50"
                 >
-                  {isSubmitting ? 'جاري الإرسال...' : 'إرسال التقييم'}
+                  {isSubmittingBrief ? 'جاري الاعتماد...' : 'اعتماد في محضر الجلسة ⚖️'}
                 </button>
               </div>
             )}
@@ -351,19 +325,379 @@ export function AlHadhbCourtGame({
         </div>
       )}
 
-      {/* Round Result */}
+      {/* STAGE 2: PLEADING & LIVE EXHIBITS (150s DEBATE) */}
+      {state.phase === 'pleading' && (
+        <div className="space-y-5">
+          {/* Highlighted Judge Question */}
+          {state.judgeQuestion && (
+            <div
+              className={`rounded-3xl border bg-slate-900 p-5 transition-all ${
+                state.judgeQuestionSpotlighted
+                  ? 'border-amber-400 shadow-lg'
+                  : 'border-slate-800'
+              }`}
+            >
+              <div className="mb-1.5 flex items-center gap-2 text-xs font-extrabold text-amber-400">
+                <Scale className="h-4 w-4" />
+                <span>سؤال منصة القضاء المُلزِم للفريقين</span>
+              </div>
+              <p className="text-base font-extrabold leading-relaxed text-white">
+                {state.judgeQuestion}
+              </p>
+            </div>
+          )}
+
+          {/* Opening Briefs & Juror Notes */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="mb-3 text-sm font-extrabold text-teal-400">مذكرات الادعاء 📑</h3>
+              {state.prosecutionBriefs.length === 0 ? (
+                <p className="text-xs text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {state.prosecutionBriefs.map((b) => (
+                    <div
+                      key={b.playerId}
+                      className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5 text-sm"
+                    >
+                      <p className="mb-1 text-xs font-extrabold text-slate-400">{b.playerName}</p>
+                      <p className="font-bold leading-relaxed text-slate-100">{b.text}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="mb-3 text-sm font-extrabold text-amber-400">مذكرات الدفاع 🛡️</h3>
+              {state.defenseBriefs.length === 0 ? (
+                <p className="text-xs text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {state.defenseBriefs.map((b) => (
+                    <div
+                      key={b.playerId}
+                      className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5 text-sm"
+                    >
+                      <p className="mb-1 text-xs font-extrabold text-slate-400">{b.playerName}</p>
+                      <p className="font-bold leading-relaxed text-slate-100">{b.text}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {state.jurorNotes.length > 0 && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-300">
+                <Users className="h-4 w-4 text-amber-400" />
+                <span>نقاط تدقيق هيئة المحلفين 🏛️</span>
+              </h3>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {state.jurorNotes.map((n) => (
+                  <div
+                    key={n.playerId}
+                    className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs font-bold text-slate-200"
+                  >
+                    <span className="ml-1.5 font-extrabold text-amber-400">{n.playerName}:</span>
+                    <span>{n.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Confidential Exhibit Vault for Advocates */}
+          {(state.myRole === 'prosecution' || state.myRole === 'defense') && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-extrabold text-white">
+                  أدلة ومستندات فريقك السرية ({state.mySideExhibits.filter((e) => !e.presentedAt).length} متبقية)
+                </h3>
+                <button
+                  type="button"
+                  disabled={objectionCooldown}
+                  onClick={handleObjection}
+                  className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 text-xs font-extrabold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+                >
+                  <Hand className="h-4 w-4" />
+                  <span>{objectionCooldown ? 'تم إرسال الاعتراض' : 'اعتراض نظامي! ✋'}</span>
+                </button>
+              </div>
+              {pleadNotice && (
+                <p className="mb-3 text-xs font-bold text-amber-300">{pleadNotice}</p>
+              )}
+              <div className="grid gap-3 md:grid-cols-3">
+                {state.mySideExhibits.map((ex, idx) => {
+                  const used = Boolean(ex.presentedAt);
+                  return (
+                    <div
+                      key={ex.id}
+                      className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950 p-4"
+                    >
+                      <div>
+                        <p className="mb-1 text-xs font-extrabold text-slate-400 tabular-nums">
+                          بيّنة #{idx + 1}
+                        </p>
+                        <p className="text-sm font-bold leading-relaxed text-slate-100">{ex.text}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={used}
+                        onClick={() => {
+                          if (used) return;
+                          soundFX.playGavel();
+                          triggerHaptic(35);
+                          onPresentExhibit(ex.id);
+                        }}
+                        className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition-colors ${
+                          used
+                            ? 'bg-slate-800 text-slate-500'
+                            : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                        }`}
+                      >
+                        <Paperclip className="h-4 w-4" />
+                        <span>
+                          {used
+                            ? `طُرحت بواسطة ${ex.presentedByName} ✓`
+                            : 'تقديم مستند / بيّنة رسمية 📎'}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Presented Exhibits Record */}
+          {state.presentedExhibits.length > 0 && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="mb-3 text-sm font-extrabold text-amber-400">
+                سجل البينات والمستندات المقدمة أمام المحكمة ({state.presentedExhibits.length})
+              </h3>
+              <div className="space-y-2.5">
+                {state.presentedExhibits.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="animate-pop-in rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm"
+                  >
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-extrabold text-white">
+                        {ex.side === 'prosecution' ? 'فريق الادعاء 📑' : 'فريق الدفاع 🛡️'}
+                      </span>
+                      {ex.presentedByName && (
+                        <span className="font-bold text-slate-400">· قدّمها {ex.presentedByName}</span>
+                      )}
+                    </div>
+                    <p className="font-bold leading-relaxed text-slate-100">{ex.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+            >
+              <Gavel className="h-5 w-5" />
+              <span>إقفال باب المرافعة والانتقال للمداولة ⚖️</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* STAGE 3: IMPARTIAL VERDICT & BEST ADVOCACY AWARD (NO TIMER) */}
+      {state.phase === 'verdict' && (
+        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+          {state.myRole === 'judge' || state.myRole === 'juror' ? (
+            state.myVerdictChoice ? (
+              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center">
+                <p className="text-base font-extrabold text-emerald-200">
+                  تم اعتماد حكمك في محضر المداولة ✓
+                </p>
+                <p className="mt-1 text-sm font-bold text-slate-200">
+                  الحكم:{' '}
+                  {state.myVerdictChoice === 'prosecution'
+                    ? 'لصالح فريق الادعاء 📑'
+                    : 'لصالح فريق الدفاع 🛡️'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-lg font-extrabold text-white">
+                    {state.myRole === 'judge'
+                      ? 'حكم القاضي (وزن: صوتان ⚖️)'
+                      : 'تصويت عضو هيئة المحلفين (وزن: صوت واحد 🏛️)'}
+                  </h3>
+                  <p className="mt-1 text-xs font-bold text-slate-400">
+                    اختر الجهة التي قدّمت حججاً وبينات أقوى، ثم امنح وسام أفضل مرافعة.
+                  </p>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedJudgment('prosecution')}
+                    className={`flex min-h-[58px] items-center justify-center gap-2 rounded-2xl border text-base font-extrabold transition-colors ${
+                      selectedJudgment === 'prosecution'
+                        ? 'border-teal-400 bg-teal-500 text-slate-950'
+                        : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    <Scale className="h-5 w-5" />
+                    <span>الحكم لصالح الادعاء ⚖️</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedJudgment('defense')}
+                    className={`flex min-h-[58px] items-center justify-center gap-2 rounded-2xl border text-base font-extrabold transition-colors ${
+                      selectedJudgment === 'defense'
+                        ? 'border-amber-400 bg-amber-500 text-slate-950'
+                        : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    <Shield className="h-5 w-5" />
+                    <span>الحكم لصالح الدفاع 🛡️</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="best-advocate-select"
+                    className="flex items-center gap-1.5 text-sm font-extrabold text-amber-300"
+                  >
+                    <Award className="h-4 w-4" />
+                    <span>وسام أفضل مرافعة 🏅 (+٣٠ نقطة)</span>
+                  </label>
+                  <select
+                    id="best-advocate-select"
+                    value={selectedAdvocateId}
+                    onChange={(e) => setSelectedAdvocateId(e.target.value)}
+                    className="min-h-[48px] w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 text-sm font-extrabold text-white"
+                  >
+                    {advocates.map((a) => {
+                      const sideLabel = state.prosecutionTeam.some((p) => p.id === a.id)
+                        ? 'الادعاء'
+                        : 'الدفاع';
+                      return (
+                        <option key={a.id} value={a.id}>
+                          {a.avatar} {a.name} ({sideLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {verdictError && <p className="text-xs font-bold text-rose-400">{verdictError}</p>}
+
+                <button
+                  type="button"
+                  disabled={isSubmittingVerdict}
+                  onClick={handleSubmitVerdict}
+                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  <Gavel className="h-5 w-5" />
+                  <span>{isSubmittingVerdict ? 'جاري تسجيل الحكم...' : 'اعتماد الحكم النهائي ⚖️'}</span>
+                </button>
+              </div>
+            )
+          ) : (
+            <div className="space-y-2 py-4 text-center">
+              <Scale className="mx-auto h-10 w-10 text-amber-400" />
+              <h3 className="text-lg font-extrabold text-white">
+                بانتظار مداولة القاضي وهيئة المحلفين ⚖️
+              </h3>
+              <p className="text-sm font-bold text-slate-400">
+                أنت طرف مترافع في القضية؛ تُحجب عنك بطاقة التصويت حفاظاً على حياد الحكم.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* STAGE 4: FORMAL VERDICT RESULT & UNSEALED EXHIBITS (NO TIMER) */}
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-3 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-          <h3 className="text-3xl font-extrabold text-white">
-            الحكم: {state.roundResult.verdict === 'guilty' ? 'مذنب 🔨' : 'براءة ⚖️'}
-          </h3>
-          <p className="text-base font-bold text-emerald-400">
-            الفائز بالقضية: {state.roundResult.winnerName} (+١٥٠ نقطة)
-          </p>
-          {state.roundResult.starOfCourtName && (
-            <p className="text-sm font-bold text-amber-400 tabular-nums">
-              نجم المحكمة: {state.roundResult.starOfCourtName} (متوسط {state.roundResult.starAverage} ★ · +١٥٠ نقطة)
+        <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+          <div className="text-center">
+            <p className="text-xs font-extrabold text-amber-400">منطوق الحكم النهائي ⚖️</p>
+            <h3 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">
+              {state.roundResult.winningSide === 'prosecution'
+                ? 'كسب فريق الادعاء القضية! 📑 (+٨٠ نقطة)'
+                : 'كسب فريق الدفاع البراءة ورد الدعوى! 🛡️ (+٨٠ نقطة)'}
+            </h3>
+            <p className="mt-2 text-sm font-bold text-slate-300 tabular-nums">
+              أصوات الادعاء: {state.roundResult.prosecutionWeightedVotes} · أصوات الدفاع:{' '}
+              {state.roundResult.defenseWeightedVotes}
             </p>
+            {state.roundResult.bestAdvocateName && (
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-extrabold text-amber-300">
+                <Award className="h-4 w-4" />
+                <span>وسام أفضل مرافعة 🏅: {state.roundResult.bestAdvocateName} (+٣٠ نقطة)</span>
+              </p>
+            )}
+          </div>
+
+          {/* Vote Breakdown */}
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
+              <p className="font-bold text-slate-400">تصويت القاضي (٢×)</p>
+              <p className="mt-1 text-sm font-extrabold text-white">
+                {state.judgeName}:{' '}
+                {state.roundResult.judgeVote === 'prosecution' ? 'الادعاء 📑' : 'الدفاع 🛡️'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
+              <p className="font-bold text-slate-400">أصوات المحلفين (١×)</p>
+              {state.roundResult.jurorVotes.length === 0 ? (
+                <p className="mt-1 font-bold text-slate-500">لا يوجد محلفون في هذه الجولة.</p>
+              ) : (
+                <ul className="mt-1 space-y-1">
+                  {state.roundResult.jurorVotes.map((jv) => (
+                    <li key={jv.voterId} className="font-bold text-slate-200">
+                      {jv.voterName}: {jv.choice === 'prosecution' ? 'الادعاء 📑' : 'الدفاع 🛡️'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Unsealed Exhibits for Both Sides */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+              <h4 className="mb-2 text-xs font-extrabold text-teal-400">مستندات الادعاء الكاملة</h4>
+              <ul className="space-y-1.5 text-xs font-bold leading-relaxed text-slate-200">
+                {state.roundResult.allProsecutionExhibits.map((txt, i) => (
+                  <li key={i}>• {txt}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+              <h4 className="mb-2 text-xs font-extrabold text-amber-400">مستندات الدفاع الكاملة</h4>
+              <ul className="space-y-1.5 text-xs font-bold leading-relaxed text-slate-200">
+                {state.roundResult.allDefenseExhibits.map((txt, i) => (
+                  <li key={i}>• {txt}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              {room.currentRound >= room.totalRounds
+                ? 'عرض النتائج النهائية 🏆'
+                : 'الجولة التالية ➡️'}
+            </button>
           )}
         </div>
       )}

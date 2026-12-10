@@ -10,9 +10,18 @@ interface Props {
   onSubmitLie: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onVote: (choiceId: string) => void;
   onFunnyVote: (choiceId: string) => void;
+  onNextPhase: () => void;
 }
 
-export function ConvincingLieGame({ room, state, onSubmitLie, onVote, onFunnyVote }: Props) {
+export function ConvincingLieGame({
+  room,
+  state,
+  onSubmitLie,
+  onVote,
+  onFunnyVote,
+  onNextPhase
+}: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -215,6 +224,18 @@ export function ConvincingLieGame({ room, state, onSubmitLie, onVote, onFunnyVot
             );
           })}
         </div>
+
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="mt-2 flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }

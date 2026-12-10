@@ -11,9 +11,11 @@ interface Props {
   state: NoseyClientState;
   onSubmitNumber: (val: number) => void;
   onVote: (targetIds: string[]) => void;
+  onNextPhase: () => void;
 }
 
-export function NoseyGame({ room, state, onSubmitNumber, onVote }: Props) {
+export function NoseyGame({ room, state, onSubmitNumber, onVote, onNextPhase }: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const [valInput, setValInput] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -261,6 +263,16 @@ export function NoseyGame({ room, state, onSubmitNumber, onVote }: Props) {
             حافظ على هدوئك! باقي اللاعبين يصوّتون الآن لتحديد أصحاب السؤال المختلف.
           </div>
         )}
+
+        {state.phase === 'interrogate' && isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+          >
+            إنهاء النقاش والانتقال للتصويت 🗳️
+          </button>
+        )}
       </div>
     );
   }
@@ -298,6 +310,18 @@ export function NoseyGame({ room, state, onSubmitNumber, onVote }: Props) {
             <strong className="text-rose-400">سؤال الملاقيف:</strong> {r.decoyQuestion}
           </p>
         </div>
+
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }

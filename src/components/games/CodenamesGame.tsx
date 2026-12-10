@@ -15,6 +15,7 @@ interface Props {
   onToggleSelect: (index: number) => void;
   onConfirmReveal: (index: number) => void;
   onEndTurn: () => Promise<{ ok: boolean; error?: string }>;
+  onNextPhase: () => void;
 }
 
 function getCardStyle(
@@ -51,7 +52,8 @@ export function CodenamesGame({
   onSubmitClue,
   onToggleSelect,
   onConfirmReveal,
-  onEndTurn
+  onEndTurn,
+  onNextPhase
 }: Props) {
   const isHost = room.hostId === room.myPlayerId;
   const [clueWord, setClueWord] = useState('');
@@ -350,17 +352,30 @@ export function CodenamesGame({
       )}
 
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-2 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-center">
-          <h2 className="text-2xl font-extrabold text-white">
-            {state.roundResult.winnerTeam === 'red'
-              ? 'فاز الفريق الأحمر 🔴!'
-              : 'فاز الفريق الأزرق 🔵!'}
-          </h2>
-          <p className="text-sm font-bold text-slate-300">
-            {state.roundResult.reason === 'bomb'
-              ? 'لمس الفريق المنافس القنبلة السوداء 💣 — فوز فوري!'
-              : 'اكتمل كشف جميع كلمات الفريق الفائز بنجاح!'}
-          </p>
+        <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-center">
+          <div>
+            <h2 className="text-2xl font-extrabold text-white">
+              {state.roundResult.winnerTeam === 'red'
+                ? 'فاز الفريق الأحمر 🔴!'
+                : 'فاز الفريق الأزرق 🔵!'}
+            </h2>
+            <p className="mt-1 text-sm font-bold text-slate-300">
+              {state.roundResult.reason === 'bomb'
+                ? 'لمس الفريق المنافس القنبلة السوداء 💣 — فوز فوري!'
+                : 'اكتمل كشف جميع كلمات الفريق الفائز بنجاح!'}
+            </p>
+          </div>
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              {room.currentRound >= room.totalRounds
+                ? 'عرض النتائج النهائية 🏆'
+                : 'الجولة التالية ➡️'}
+            </button>
+          )}
         </div>
       )}
 

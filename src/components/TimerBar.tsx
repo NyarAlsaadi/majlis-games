@@ -35,7 +35,15 @@ export function TimerBar({ endsAt, totalSeconds, label }: TimerBarProps) {
     return () => clearInterval(id);
   }, [endsAt]);
 
-  if (!endsAt || totalSeconds <= 0) return null;
+  if (!endsAt || totalSeconds <= 0) {
+    if (!label) return null;
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-2.5 text-sm">
+        <span className="font-extrabold text-slate-200">{label}</span>
+        <span className="text-xs font-bold text-slate-400">بدون مؤقت — خذوا وقتكم</span>
+      </div>
+    );
+  }
 
   const pct = Math.max(0, Math.min(100, (secondsLeft / totalSeconds) * 100));
   const isUrgent = secondsLeft <= 5;

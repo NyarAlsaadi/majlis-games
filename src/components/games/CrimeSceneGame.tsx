@@ -8,11 +8,21 @@ import { SecretRoleReveal } from '../SecretRoleReveal';
 interface Props {
   room: RoomClientSnapshot;
   state: CrimeSceneClientState;
+  onReadyNight: () => void;
   onEyewitnessClue: (tile: string) => void;
   onDualVote: (suspectId: string, tool: string) => void;
+  onNextPhase: () => void;
 }
 
-export function CrimeSceneGame({ room, state, onEyewitnessClue, onDualVote }: Props) {
+export function CrimeSceneGame({
+  room,
+  state,
+  onReadyNight,
+  onEyewitnessClue,
+  onDualVote,
+  onNextPhase
+}: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -97,15 +107,64 @@ export function CrimeSceneGame({ room, state, onEyewitnessClue, onDualVote }: Pr
       </div>
 
       {/* Phase Action Views */}
-      {state.phase === 'night' && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-          <Eye className="mx-auto mb-2 h-8 w-8 text-rose-400" />
-          <h3 className="text-xl font-extrabold text-white">مرحلة الليل</h3>
-          <p className="mt-1 text-sm text-slate-300">
-            {state.hasAccomplice
-              ? 'يتعرف المجرم وشريكه وشاهد العيان على القضية وأداة الجريمة الحقيقية سراً...'
-              : 'يتعرف المجرم وشاهد العيان على بعضهما سراً وأداة الجريمة الحقيقية...'}
+      {state.phase === 'night' && (() => {
+        const ready = Boolean(room.players.find((p) => p.id === room.myPlayerId)?.hasSubmitted);
+        return (
+          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+            <Eye className="mx-auto h-8 w-8 text-rose-400" />
+            <div>
+              <h3 className="text-xl font-extrabold text-white">مرحلة الليل</h3>
+              <p className="mt-1 text-sm text-slate-300">
+                {state.hasAccomplice
+                  ? 'يتعرف المجرم وشريكه وشاهد العيان على القضية وأداة الجريمة الحقيقية سراً...'
+                  : 'يتعرف المجرم وشاهد العيان على بعضهما سراً وأداة الجريمة الحقيقية...'}
+              </p>
+            </div>
+            {ready ? (
+              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-extrabold text-emerald-300">
+                تم تأكيد جاهزيتك ✓ بانتظار بقية المحققين...
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.playSuccess();
+                  triggerHaptic(30);
+                  onReadyNight();
+                }}
+                className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              >
+                جاهز للتحقيق 👍
+              </button>
+            )}
+            {isHost && (
+              <button
+                type="button"
+                onClick={onNextPhase}
+                className="flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-slate-700 bg-slate-950 px-5 text-sm font-extrabold text-slate-200 hover:border-amber-400"
+              >
+                بدء طرح الأدلة ➡️
+              </button>
+            )}
+          </div>
+        );
+      })()}
+
+      {state.phase === 'interrogate_1' && (
+        <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-center">
+          <h3 className="text-lg font-extrabold text-white">مرحلة الاستجواب والنقاش 🗣️</h3>
+          <p className="text-sm font-bold text-slate-300">
+            قارنوا الأدلة الأولية بملفات المشتبه بهم واستجوبوا الحاضرين قبل كشف الدليل الأخير!
           </p>
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+            >
+              إنهاء النقاش والمواصلة ⏭️
+            </button>
+          )}
         </div>
       )}
 
@@ -169,6 +228,17 @@ export function CrimeSceneGame({ room, state, onEyewitnessClue, onDualVote }: Pr
                   : 'أفلت المجرم من العقاب (+٢٥٠ نقطة)!'}
             </p>
           </div>
+          {isHost && (
+            <button
+              type="button"
+              onClick={onNextPhase}
+              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              {room.currentRound >= room.totalRounds
+                ? 'عرض النتائج النهائية 🏆'
+                : 'الجولة التالية ➡️'}
+            </button>
+          )}
         </div>
       )}
 

@@ -10,6 +10,7 @@ interface Props {
   state: FrequencyClientState;
   onSubmitClue: (clue: string) => void;
   onSubmitGuess: (val: number) => void;
+  onNextPhase: () => void;
 }
 
 const DIFFICULTY_LABEL: Record<1 | 2 | 3, string> = {
@@ -18,7 +19,14 @@ const DIFFICULTY_LABEL: Record<1 | 2 | 3, string> = {
   3: 'عميق'
 };
 
-export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Props) {
+export function FrequencyGame({
+  room,
+  state,
+  onSubmitClue,
+  onSubmitGuess,
+  onNextPhase
+}: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const [clueInput, setClueInput] = useState('');
   const [sliderVal, setSliderVal] = useState(50);
   const [guessed, setGuessed] = useState(false);
@@ -256,6 +264,18 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
             </div>
           ))}
         </div>
+
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }

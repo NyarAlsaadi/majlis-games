@@ -145,7 +145,11 @@ export function HostAdminModal({
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-emerald-400"
             >
               <Vote className="h-4 w-4" />
-              <span>إنهاء النقاش والانتقال للتصويت 🗳️</span>
+              <span>
+                {gs?.gameId === 'al_hadhb_court' && gs.phase === 'pleading'
+                  ? 'إقفال باب المرافعة والانتقال للمداولة ⚖️'
+                  : 'إنهاء النقاش والانتقال للتصويت 🗳️'}
+              </span>
             </button>
           )}
 

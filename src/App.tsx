@@ -104,18 +104,47 @@ export default function App() {
         if (objectionTimerRef.current) clearTimeout(objectionTimerRef.current);
         const sideLabel =
           bomb?.side === 'prosecution'
-            ? 'فريق الادعاء'
+            ? 'فريق الادعاء 📑'
             : bomb?.side === 'defense'
-              ? 'فريق الدفاع'
+              ? 'فريق الدفاع 🛡️'
               : 'المحكمة';
         setCourtObjectionBanner(
           bomb
-            ? `اعتراض! ✋ (${sideLabel} · ${bomb.authorName}): ${bomb.text}`
-            : 'اعتراض! ✋ دليل مفاجئ طُرح في القاعة!'
+            ? `بيّنة رسمية جديدة 📎 (${sideLabel} · ${bomb.authorName}): ${bomb.text}`
+            : 'بيّنة رسمية جديدة طُرحت في القاعة! 📎'
         );
         objectionTimerRef.current = setTimeout(() => {
           if (!cancelled) setCourtObjectionBanner(null);
-        }, 3800);
+        }, 4200);
+      },
+      onCourtObjection: (payload) => {
+        if (cancelled) return;
+        soundFX.playGavel();
+        triggerShake();
+        if (objectionTimerRef.current) clearTimeout(objectionTimerRef.current);
+        const sideLabel = payload?.side === 'prosecution' ? 'فريق الادعاء 📑' : 'فريق الدفاع 🛡️';
+        setCourtObjectionBanner(
+          payload
+            ? `اعتراض نظامي! ✋ (${sideLabel} · ${payload.authorName})`
+            : 'اعتراض نظامي في القاعة! ✋'
+        );
+        objectionTimerRef.current = setTimeout(() => {
+          if (!cancelled) setCourtObjectionBanner(null);
+        }, 3600);
+      },
+      onCourtSpotlight: (payload) => {
+        if (cancelled) return;
+        soundFX.playGavel();
+        triggerShake();
+        if (gavelTimerRef.current) clearTimeout(gavelTimerRef.current);
+        setCourtGavelNotice(
+          payload?.question
+            ? `⚖️ سؤال منصة القضاء (${payload.judgeName}): "${payload.question}"`
+            : '⚖️ القاضي يوجّه سؤالاً ملزماً للمحكمة!'
+        );
+        gavelTimerRef.current = setTimeout(() => {
+          if (!cancelled) setCourtGavelNotice(null);
+        }, 4800);
       },
       onCourtGavel: (payload) => {
         if (cancelled) return;
@@ -452,12 +481,12 @@ export default function App() {
     }
     if (gs.gameId === 'al_hadhb_court') {
       return gs.phase === 'indictment'
-        ? 'تحضير القضية'
+        ? 'انكشاف القضية وتحضير المذكرات'
         : gs.phase === 'pleading'
-          ? 'المرافعة الحيّة والأدلة'
+          ? 'جلسة المرافعة والبينات'
           : gs.phase === 'verdict'
-            ? 'النطق بالحكم والتقييم'
-            : 'نتائج المحكمة';
+            ? 'مداولة الحكم والتقييم'
+            : 'منطوق الحكم والنتائج';
     }
     if (gs.gameId === 'taboo') {
       return gs.phase === 'setup'
@@ -607,7 +636,11 @@ export default function App() {
             label={phaseTitle}
           />
 
-          <SubmissionProgressPill room={room} />
+          <SubmissionProgressPill
+            room={room}
+            isHost={room.hostId === room.myPlayerId}
+            onSkipWaiting={() => peerClientRef.current?.emit('host:skip_phase')}
+          />
 
           {error && (
             <div
@@ -632,6 +665,7 @@ export default function App() {
                 onUploadPhoto={(dataUrl) => emitPromise('photographer:upload', { dataUrl })}
                 onSubmitStory={(text) => emitPromise('photographer:submit_story', { text })}
                 onVote={(targetId) => peerClientRef.current?.emit('photographer:vote', { targetId })}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -641,6 +675,7 @@ export default function App() {
                 state={room.gameState}
                 onSubmitNumber={(value) => peerClientRef.current?.emit('nosey:submit_number', { value })}
                 onVote={(targetIds) => peerClientRef.current?.emit('nosey:vote', { targetIds })}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -651,6 +686,7 @@ export default function App() {
                 onSubmitLie={(text) => emitPromise('lie:submit', { text })}
                 onVote={(choiceId) => peerClientRef.current?.emit('lie:vote', { choiceId })}
                 onFunnyVote={(choiceId) => peerClientRef.current?.emit('lie:funny_vote', { choiceId })}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -662,6 +698,7 @@ export default function App() {
                 onSubmitGuess={(value) =>
                   peerClientRef.current?.emit('frequency:submit_guess', { value })
                 }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -669,10 +706,12 @@ export default function App() {
               <CrimeSceneGame
                 room={room}
                 state={room.gameState}
+                onReadyNight={() => peerClientRef.current?.emit('crime:ready_night')}
                 onEyewitnessClue={(tile) => peerClientRef.current?.emit('crime:eyewitness_clue', { tile })}
                 onDualVote={(suspectId, tool) =>
                   peerClientRef.current?.emit('crime:dual_vote', { suspectId, tool })
                 }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -680,6 +719,7 @@ export default function App() {
               <TradingMarketGame
                 room={room}
                 state={room.gameState}
+                onReadyLeaks={() => peerClientRef.current?.emit('market:ready_leaks')}
                 onProposeTrade={(payload) => emitPromise('market:propose_trade', payload)}
                 onRespondTrade={(offerId, accept) =>
                   emitPromise('market:respond_trade', { offerId, accept })
@@ -687,6 +727,7 @@ export default function App() {
                 onCancelTrade={(offerId) =>
                   peerClientRef.current?.emit('market:cancel_trade', { offerId })
                 }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -694,17 +735,19 @@ export default function App() {
               <AlHadhbCourtGame
                 room={room}
                 state={room.gameState}
-                onReadyPlead={() => peerClientRef.current?.emit('court:ready_plead')}
-                onThrowEvidence={(cardId) =>
-                  peerClientRef.current?.emit('court:throw_evidence', { cardId })
+                onSubmitBrief={(text) => emitPromise('court:submit_brief', { text })}
+                onPresentExhibit={(exhibitId) =>
+                  peerClientRef.current?.emit('court:present_exhibit', { exhibitId })
                 }
+                onObjection={() => emitPromise('court:objection', {})}
                 onGavel={() => peerClientRef.current?.emit('court:gavel')}
-                onJudgeVerdict={(verdict) =>
-                  peerClientRef.current?.emit('court:judge_verdict', { verdict })
+                onSpotlightQuestion={() =>
+                  peerClientRef.current?.emit('court:spotlight_question')
                 }
-                onRateStar={(targetId, stars) =>
-                  peerClientRef.current?.emit('court:rate_star', { targetId, stars })
+                onCastVerdict={(judgment, bestAdvocateId) =>
+                  emitPromise('court:cast_verdict', { judgment, bestAdvocateId })
                 }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -718,6 +761,7 @@ export default function App() {
                 onCorrect={() => peerClientRef.current?.emit('taboo:correct')}
                 onSkip={() => peerClientRef.current?.emit('taboo:skip')}
                 onBuzz={() => emitPromise('taboo:buzz', {})}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -727,6 +771,7 @@ export default function App() {
                 state={room.gameState}
                 onPassBomb={(targetId) => emitPromise('bomb:pass', { targetId })}
                 onVeto={() => peerClientRef.current?.emit('bomb:veto')}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -736,6 +781,7 @@ export default function App() {
                 state={room.gameState}
                 onSubmitRumor={(text) => emitPromise('whisper:submit_rumor', { text })}
                 onOpenFlash={() => peerClientRef.current?.emit('whisper:open_flash')}
+                onCloseFlash={() => peerClientRef.current?.emit('whisper:close_flash')}
                 onSubmitRewrite={(text) => emitPromise('whisper:submit_rewrite', { text })}
                 onNextChain={() => peerClientRef.current?.emit('whisper:next_chain')}
                 onVoteAwards={(distortedChainId, memoryPlayerId) =>
@@ -744,6 +790,7 @@ export default function App() {
                     memoryPlayerId
                   })
                 }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
 
@@ -764,6 +811,7 @@ export default function App() {
                   peerClientRef.current?.emit('codenames:confirm_reveal', { index })
                 }
                 onEndTurn={() => emitPromise('codenames:end_turn', {})}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
           </Suspense>

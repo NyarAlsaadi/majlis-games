@@ -1,11 +1,17 @@
-import { CheckCircle2, Zap } from 'lucide-react';
+import { CheckCircle2, FastForward, Zap } from 'lucide-react';
 import type { RoomClientSnapshot } from '../shared/types';
 
 interface SubmissionProgressPillProps {
   room: RoomClientSnapshot;
+  isHost?: boolean;
+  onSkipWaiting?: () => void;
 }
 
-export function SubmissionProgressPill({ room }: SubmissionProgressPillProps) {
+export function SubmissionProgressPill({
+  room,
+  isHost = false,
+  onSkipWaiting
+}: SubmissionProgressPillProps) {
   const progress = room.submissionProgress;
   const eligiblePlayers = room.players.filter((p) => p.isEligible);
 
@@ -25,11 +31,11 @@ export function SubmissionProgressPill({ room }: SubmissionProgressPillProps) {
         </div>
       ) : (
         progress && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs font-extrabold text-slate-200 tabular-nums">
               <CheckCircle2 className="h-4 w-4 text-emerald-400" />
               <span>
-                تم الإرسال: {progress.submitted} / {progress.total}
+                أنجزوا المهمة: {progress.submitted} / {progress.total}
               </span>
             </div>
 
@@ -53,11 +59,22 @@ export function SubmissionProgressPill({ room }: SubmissionProgressPillProps) {
                     ) : p.hasSubmitted ? (
                       <span className="text-emerald-400">✓</span>
                     ) : (
-                      <span className="text-slate-500">…</span>
+                      <span className="text-[11px] text-slate-500">يكتب / يفكّر... ⏳</span>
                     )}
                   </span>
                 ))}
               </div>
+            )}
+
+            {isHost && onSkipWaiting && progress.submitted < progress.total && (
+              <button
+                type="button"
+                onClick={onSkipWaiting}
+                className="flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+              >
+                <FastForward className="h-3.5 w-3.5" />
+                <span>تخطي المنتظرين ⏭️</span>
+              </button>
             )}
           </div>
         )

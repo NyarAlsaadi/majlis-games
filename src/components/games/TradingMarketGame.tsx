@@ -20,6 +20,7 @@ import { SecretRoleReveal } from '../SecretRoleReveal';
 interface Props {
   room: RoomClientSnapshot;
   state: TradingMarketClientState;
+  onReadyLeaks: () => void;
   onProposeTrade: (payload: {
     toId: string;
     offerCash: number;
@@ -29,15 +30,19 @@ interface Props {
   }) => Promise<{ ok: boolean; error?: string }>;
   onRespondTrade: (offerId: string, accept: boolean) => Promise<{ ok: boolean; error?: string }>;
   onCancelTrade: (offerId: string) => void;
+  onNextPhase: () => void;
 }
 
 export function TradingMarketGame({
   room,
   state,
+  onReadyLeaks,
   onProposeTrade,
   onRespondTrade,
-  onCancelTrade
+  onCancelTrade,
+  onNextPhase
 }: Props) {
+  const isHost = room.hostId === room.myPlayerId;
   const otherTraders = room.players.filter((p) => p.id !== room.myPlayerId);
   const [targetId, setTargetId] = useState<string>(otherTraders[0]?.id ?? '');
   const [offerCashInput, setOfferCashInput] = useState<string>('');
@@ -179,6 +184,18 @@ export function TradingMarketGame({
             </div>
           ))}
         </div>
+
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }
@@ -276,13 +293,42 @@ export function TradingMarketGame({
         </div>
       </div>
 
-      {state.phase === 'leaks' && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-          <p className="text-base font-bold text-slate-200">
-            اقرأ تسريبك السري جيداً! سيبدأ سوق المفاوضات والبيع والشراء خلال لحظات...
-          </p>
-        </div>
-      )}
+      {state.phase === 'leaks' && (() => {
+        const ready = Boolean(room.players.find((p) => p.id === room.myPlayerId)?.hasSubmitted);
+        return (
+          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+            <p className="text-base font-bold text-slate-200">
+              اقرأ تسريبك السري جيداً واحفظ الأسعار قبل افتتاح السوق المفتوح!
+            </p>
+            {ready ? (
+              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-extrabold text-emerald-300">
+                تم تأكيد حفظ التسريب ✓ بانتظار بقية التجار...
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.playSuccess();
+                  triggerHaptic(30);
+                  onReadyLeaks();
+                }}
+                className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-orange-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-orange-400"
+              >
+                حفظت التسريب 👍
+              </button>
+            )}
+            {isHost && (
+              <button
+                type="button"
+                onClick={onNextPhase}
+                className="flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-slate-700 bg-slate-950 px-5 text-sm font-extrabold text-slate-200 hover:border-orange-400"
+              >
+                افتتاح السوق 🚀
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {state.phase === 'trading' && (
         <div className="grid gap-5 lg:grid-cols-12">

@@ -9,9 +9,10 @@ interface Props {
   state: TimeBombClientState;
   onPassBomb: (targetId?: string) => Promise<{ ok: boolean; error?: string }>;
   onVeto: () => void;
+  onNextPhase: () => void;
 }
 
-export function TimeBombGame({ room, state, onPassBomb, onVeto }: Props) {
+export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: Props) {
   const isHost = room.hostId === room.myPlayerId;
   const [passReady, setPassReady] = useState(state.canPassNow);
   const [vetoVisible, setVetoVisible] = useState(state.vetoActive);
@@ -103,6 +104,17 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto }: Props) {
         <div className="rounded-2xl bg-slate-950 p-4 text-sm text-slate-300">
           التحدي كان: <strong className="text-amber-300">{r.prompt}</strong>
         </div>
+        {isHost && (
+          <button
+            type="button"
+            onClick={onNextPhase}
+            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+          >
+            {room.currentRound >= room.totalRounds
+              ? 'عرض النتائج النهائية 🏆'
+              : 'الجولة التالية ➡️'}
+          </button>
+        )}
       </div>
     );
   }
