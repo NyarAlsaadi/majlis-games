@@ -1,9 +1,10 @@
 import {
-  CRIME_EVIDENCE,
-  CRIME_LOCATIONS,
-  CRIME_MOTIVES,
-  CRIME_TOOLS,
-  FORENSIC_CLUE_TILES
+  CRIME_EVIDENCE_ENTRIES,
+  CRIME_LOCATION_ENTRIES,
+  CRIME_MOTIVE_ENTRIES,
+  CRIME_TOOL_ENTRIES,
+  FORENSIC_CLUE_TILES,
+  type ForensicTaggedEntry
 } from '../shared/datasets/crimeScene.ts';
 import { MARKET_ITEMS_POOL } from '../shared/datasets/tradingMarket.ts';
 import {
@@ -11,10 +12,32 @@ import {
   COURT_COMPENSATIONS,
   COURT_EVIDENCE_BOMBS
 } from '../shared/datasets/alHadhbCourt.ts';
+import {
+  advanceRoleRound,
+  buildNoStreakTurnQueue,
+  drawFromPersistentDeck,
+  drawMultipleFromDeck,
+  fisherYatesShuffle,
+  pickBalancedRolePlayer,
+  saveRoleAssignment
+} from './smartRandom.ts';
 import type {
+  CodenamesCardColor,
+  CodenamesTeam,
   MarketItemDef,
-  SuspectProfile
+  SuspectProfile,
+  TabooTeam
 } from '../shared/types.ts';
+
+export {
+  advanceRoleRound,
+  buildNoStreakTurnQueue,
+  drawFromPersistentDeck,
+  drawMultipleFromDeck,
+  fisherYatesShuffle,
+  pickBalancedRolePlayer,
+  saveRoleAssignment
+};
 
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 
@@ -36,6 +59,19 @@ export function normalizeArabicText(input: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+/**
+ * Strips trailing periods/punctuation, leading/trailing quotes, and extra whitespace
+ * from both realAnswer and player lies so truth cannot be spotted by formatting.
+ */
+export function cleanBluffFormatting(input: string): string {
+  return input
+    .trim()
+    .replace(/^["'«»“”]+|["'«»“”]+$/g, '')
+    .replace(/[.،,!؟?;:…]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function isTruthMatch(guess: string, realAnswer: string): boolean {
@@ -64,54 +100,14 @@ export function isDuplicateLie(
 }
 
 export function shuffleArray<T>(items: T[], randomFn: () => number = Math.random): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(randomFn() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
+  return fisherYatesShuffle(items, randomFn);
 }
 
-/**
- * Fisher-Yates shuffle + anti-streak rule:
- * Prevents two photos from the same photographer appearing back-to-back whenever possible
- * (always possible when >= 3 photographers or balanced counts).
- */
 export function shufflePhotoQueueNoStreak<T extends { ownerId: string }>(
   items: T[],
   randomFn: () => number = Math.random
 ): T[] {
-  if (items.length <= 1) return [...items];
-  const shuffled = shuffleArray(items, randomFn);
-  const remaining = [...shuffled];
-  const result: T[] = [];
-
-  while (remaining.length > 0) {
-    const lastOwner = result.length > 0 ? result[result.length - 1].ownerId : null;
-    // Count remaining items per owner to prioritize owners with most photos left (prevents dead-end streaks)
-    const ownerCounts = new Map<string, number>();
-    for (const item of remaining) {
-      ownerCounts.set(item.ownerId, (ownerCounts.get(item.ownerId) ?? 0) + 1);
-    }
-
-    const candidates = lastOwner
-      ? remaining.filter((item) => item.ownerId !== lastOwner)
-      : remaining;
-
-    const pool = candidates.length > 0 ? candidates : remaining;
-    let maxRemaining = 0;
-    for (const item of pool) {
-      const c = ownerCounts.get(item.ownerId) ?? 0;
-      if (c > maxRemaining) maxRemaining = c;
-    }
-    const topPool = pool.filter((item) => (ownerCounts.get(item.ownerId) ?? 0) === maxRemaining);
-    const chosen = topPool[Math.floor(randomFn() * topPool.length)];
-    result.push(chosen);
-    const idx = remaining.indexOf(chosen);
-    if (idx !== -1) remaining.splice(idx, 1);
-  }
-
-  return result;
+  return buildNoStreakTurnQueue(items, randomFn);
 }
 
 export function selectUnseenItem<T extends { id: string }>(
@@ -119,27 +115,14 @@ export function selectUnseenItem<T extends { id: string }>(
   seenIds: string[] = [],
   randomFn: () => number = Math.random
 ): { item: T; resetPool: boolean } {
-  const seenSet = new Set(seenIds);
-  const unseen = pool.filter((entry) => !seenSet.has(entry.id));
-  if (unseen.length > 0) {
-    const idx = Math.floor(randomFn() * unseen.length);
-    return { item: unseen[idx], resetPool: false };
-  }
-  const idx = Math.floor(randomFn() * pool.length);
-  return { item: pool[idx], resetPool: true };
+  const { item, resetPool } = drawFromPersistentDeck(pool, seenIds, randomFn);
+  return { item, resetPool };
 }
 
 export function startRoleRound(roleHistory: Record<string, string[]>): void {
-  roleHistory.__prevRound = [...(roleHistory.__curRound ?? [])];
-  roleHistory.__curRound = [];
+  advanceRoleRound(roleHistory);
 }
 
-/**
- * Weighted smart role assignment:
- * - 0 special roles so far -> 10x weight
- * - Fewer roles than others -> 3x weight
- * - Held a special role in immediately preceding round (or last holder of this roleKey) -> 0x weight
- */
 export function pickFairRolePlayer(
   playerIds: string[],
   roleKey: string,
@@ -147,61 +130,7 @@ export function pickFairRolePlayer(
   excludeIds: string[] = [],
   randomFn: () => number = Math.random
 ): string {
-  const excluded = new Set(excludeIds);
-  const eligible = playerIds.filter((id) => !excluded.has(id));
-  const candidates = eligible.length > 0 ? eligible : playerIds;
-
-  const historyList = roleHistory[roleKey] ?? [];
-  const lastRoleHolder = historyList.length > 0 ? historyList[historyList.length - 1] : null;
-  const prevRoundHolders = new Set(roleHistory.__prevRound ?? []);
-
-  // Total special roles across all real role keys
-  const totalRoleCounts = new Map<string, number>();
-  for (const id of candidates) {
-    totalRoleCounts.set(id, 0);
-  }
-  for (const [k, holders] of Object.entries(roleHistory)) {
-    if (k.startsWith('__')) continue;
-    for (const h of holders) {
-      if (totalRoleCounts.has(h)) {
-        totalRoleCounts.set(h, (totalRoleCounts.get(h) ?? 0) + 1);
-      }
-    }
-  }
-
-  let maxRoleCount = 0;
-  for (const count of totalRoleCounts.values()) {
-    if (count > maxRoleCount) maxRoleCount = count;
-  }
-
-  const weights: number[] = candidates.map((id) => {
-    const heldPrev =
-      candidates.length > 1 && (id === lastRoleHolder || prevRoundHolders.has(id));
-    if (heldPrev) return 0;
-
-    const total = totalRoleCounts.get(id) ?? 0;
-    if (total === 0) return 10;
-    if (total < maxRoleCount || maxRoleCount === 0) return 3;
-    return 1;
-  });
-
-  const totalWeight = weights.reduce<number>((s, w) => s + w, 0);
-  if (totalWeight <= 0) {
-    // Fallback if all eligible candidates held a role last round (e.g. 2-3 players)
-    return candidates[Math.floor(randomFn() * candidates.length)];
-  }
-
-  let roll = randomFn() * totalWeight;
-  for (let i = 0; i < candidates.length; i++) {
-    const w = weights[i];
-    if (w <= 0) continue;
-    if (roll < w) {
-      return candidates[i];
-    }
-    roll -= w;
-  }
-  const fallbackIdx = weights.findIndex((w) => w > 0);
-  return candidates[fallbackIdx >= 0 ? fallbackIdx : candidates.length - 1];
+  return pickBalancedRolePlayer(playerIds, roleKey, roleHistory, excludeIds, randomFn);
 }
 
 export function recordRoleAssignment(
@@ -209,16 +138,31 @@ export function recordRoleAssignment(
   roleKey: string,
   playerId: string
 ): void {
-  if (!roleHistory[roleKey]) {
-    roleHistory[roleKey] = [];
+  saveRoleAssignment(roleHistory, roleKey, playerId);
+}
+
+export function computeNoseyStats(values: number[]): {
+  average: number;
+  median: number;
+  min: number;
+  max: number;
+} {
+  if (values.length === 0) {
+    return { average: 0, median: 0, min: 0, max: 0 };
   }
-  roleHistory[roleKey].push(playerId);
-  if (!roleHistory.__curRound) {
-    roleHistory.__curRound = [];
-  }
-  if (!roleHistory.__curRound.includes(playerId)) {
-    roleHistory.__curRound.push(playerId);
-  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const sum = sorted.reduce((acc, v) => acc + v, 0);
+  const avg = Math.round((sum / sorted.length) * 10) / 10;
+  const mid = Math.floor(sorted.length / 2);
+  const medRaw =
+    sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const median = Math.round(medRaw * 10) / 10;
+  return {
+    average: avg,
+    median,
+    min: sorted[0],
+    max: sorted[sorted.length - 1]
+  };
 }
 
 export function scorePhotographerRound(params: {
@@ -250,56 +194,86 @@ export function scorePhotographerRound(params: {
   return { pointsEarned, stealthBonus };
 }
 
+export function getNoseyOutsiderCount(playerCount: number): number {
+  if (playerCount <= 5) return 1;
+  if (playerCount <= 9) return 2;
+  return 3;
+}
+
 export function scoreNoseyRound(params: {
-  noseyId: string;
+  outsiderIds: string[];
   playerIds: string[];
-  votes: Array<{ voterId: string; targetId: string }>;
-  guessedRealQuestion: boolean;
+  votes: Array<{ voterId: string; targetIds: string[] }>;
 }): {
   pointsEarned: Record<string, number>;
-  wasCaught: boolean;
+  caughtOutsiderIds: string[];
+  escapedOutsiderIds: string[];
+  escapedByTie: boolean;
 } {
   const pointsEarned: Record<string, number> = {};
   for (const id of params.playerIds) pointsEarned[id] = 0;
 
+  const outsiderSet = new Set(params.outsiderIds);
+  const k = Math.max(1, params.outsiderIds.length);
+
   const tally = new Map<string, number>();
   for (const v of params.votes) {
-    tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + 1);
-  }
-
-  let maxVotes = 0;
-  for (const count of tally.values()) {
-    if (count > maxVotes) maxVotes = count;
-  }
-
-  const noseyVotes = tally.get(params.noseyId) ?? 0;
-  const topCandidates = Array.from(tally.entries())
-    .filter(([, count]) => count === maxVotes)
-    .map(([id]) => id);
-
-  // Tie-breaker: if there's a tie for top votes (topCandidates.length !== 1), the suspect escapes!
-  const wasCaught =
-    noseyVotes > 0 && topCandidates.length === 1 && topCandidates[0] === params.noseyId;
-
-  if (!wasCaught) {
-    pointsEarned[params.noseyId] = 200;
-    for (const v of params.votes) {
-      if (v.voterId !== params.noseyId && v.targetId === params.noseyId) {
-        pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) + 100;
+    if (outsiderSet.has(v.voterId)) continue;
+    const distinctTargets = Array.from(new Set(v.targetIds)).slice(0, k);
+    for (const targetId of distinctTargets) {
+      if (targetId === v.voterId) continue;
+      tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
+      if (outsiderSet.has(targetId)) {
+        pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) + 40;
+      } else {
+        pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) - 10;
       }
     }
-  } else {
-    for (const v of params.votes) {
-      if (v.voterId !== params.noseyId && v.targetId === params.noseyId) {
-        pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) + 100;
-      }
+  }
+
+  const sortedCandidates = Array.from(tally.entries())
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
+
+  const topAccusedSet = new Set<string>();
+  let escapedByTie = false;
+
+  if (sortedCandidates.length > 0) {
+    const cutoffIndex = Math.min(k - 1, sortedCandidates.length - 1);
+    const cutoffCount = sortedCandidates[cutoffIndex][1];
+    const strictlyAbove = sortedCandidates.filter(([, count]) => count > cutoffCount);
+    const atCutoff = sortedCandidates.filter(([, count]) => count === cutoffCount);
+
+    for (const [id] of strictlyAbove) {
+      topAccusedSet.add(id);
     }
-    if (params.guessedRealQuestion) {
-      pointsEarned[params.noseyId] = 100;
+    if (strictlyAbove.length + atCutoff.length <= k) {
+      for (const [id] of atCutoff) {
+        topAccusedSet.add(id);
+      }
+    } else if (atCutoff.some(([id]) => outsiderSet.has(id))) {
+      escapedByTie = true;
     }
   }
 
-  return { pointsEarned, wasCaught };
+  const caughtOutsiderIds: string[] = [];
+  const escapedOutsiderIds: string[] = [];
+
+  for (const oid of params.outsiderIds) {
+    if (topAccusedSet.has(oid)) {
+      caughtOutsiderIds.push(oid);
+    } else {
+      escapedOutsiderIds.push(oid);
+      pointsEarned[oid] = (pointsEarned[oid] ?? 0) + 75;
+    }
+  }
+
+  return {
+    pointsEarned,
+    caughtOutsiderIds,
+    escapedOutsiderIds,
+    escapedByTie
+  };
 }
 
 export function scoreConvincingLieRound(params: {
@@ -315,7 +289,7 @@ export function scoreConvincingLieRound(params: {
     const chosen = entryMap.get(v.choiceId);
     if (!chosen) continue;
     if (chosen.isTruth) {
-      pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) + 100;
+      pointsEarned[v.voterId] = (pointsEarned[v.voterId] ?? 0) + 60;
     } else if (chosen.authorId && chosen.authorId !== v.voterId) {
       pointsEarned[chosen.authorId] = (pointsEarned[chosen.authorId] ?? 0) + 50;
     }
@@ -323,11 +297,52 @@ export function scoreConvincingLieRound(params: {
   return pointsEarned;
 }
 
+export function scoreConvincingLieFunniest(params: {
+  entries: Array<{ id: string; isTruth: boolean; authorId?: string }>;
+  funnyVotes: Record<string, string>;
+}): {
+  funnyCounts: Record<string, number>;
+  funniestEntryIds: string[];
+  bonusByPlayer: Record<string, number>;
+} {
+  const entryMap = new Map(params.entries.map((e) => [e.id, e]));
+  const funnyCounts: Record<string, number> = {};
+  for (const e of params.entries) funnyCounts[e.id] = 0;
+
+  for (const [voterId, choiceId] of Object.entries(params.funnyVotes)) {
+    const entry = entryMap.get(choiceId);
+    if (!entry || entry.isTruth || entry.authorId === voterId) continue;
+    funnyCounts[choiceId] = (funnyCounts[choiceId] ?? 0) + 1;
+  }
+
+  let maxVotes = 0;
+  for (const c of Object.values(funnyCounts)) {
+    if (c > maxVotes) maxVotes = c;
+  }
+
+  const funniestEntryIds =
+    maxVotes > 0
+      ? Object.entries(funnyCounts)
+          .filter(([, count]) => count === maxVotes)
+          .map(([id]) => id)
+      : [];
+
+  const bonusByPlayer: Record<string, number> = {};
+  for (const entryId of funniestEntryIds) {
+    const entry = entryMap.get(entryId);
+    if (entry?.authorId) {
+      bonusByPlayer[entry.authorId] = (bonusByPlayer[entry.authorId] ?? 0) + 15;
+    }
+  }
+
+  return { funnyCounts, funniestEntryIds, bonusByPlayer };
+}
+
 export function scoreFrequencyGuess(guess: number, target: number): number {
   const diff = Math.abs(guess - target);
-  if (diff <= 3) return 150;
-  if (diff <= 8) return 100;
-  if (diff <= 15) return 50;
+  if (diff <= 6) return 100;
+  if (diff <= 14) return 60;
+  if (diff <= 22) return 30;
   return 0;
 }
 
@@ -336,7 +351,11 @@ export function scoreFrequencyRound(params: {
   secretTarget: number;
   guesses: Array<{ playerId: string; value: number }>;
 }): {
-  guessResults: Array<{ playerId: string; value: number; points: number }>;
+  guessResults: Array<{
+    playerId: string;
+    value: number;
+    points: number;
+  }>;
   transmitterPoints: number;
 } {
   const guessResults = params.guesses.map((g) => ({
@@ -352,68 +371,158 @@ export function scoreFrequencyRound(params: {
   return { guessResults, transmitterPoints };
 }
 
+function pickCohesiveEntry(
+  pool: ForensicTaggedEntry[],
+  preferredTags: Set<string>,
+  randomFn: () => number
+): ForensicTaggedEntry {
+  let bestScore = -1;
+  let topEntries: ForensicTaggedEntry[] = [];
+  for (const entry of pool) {
+    const overlap = entry.tags.reduce((cnt, t) => cnt + (preferredTags.has(t) ? 1 : 0), 0);
+    if (overlap > bestScore) {
+      bestScore = overlap;
+      topEntries = [entry];
+    } else if (overlap === bestScore) {
+      topEntries.push(entry);
+    }
+  }
+  const chosenPool = topEntries.length > 0 ? topEntries : pool;
+  return chosenPool[Math.floor(randomFn() * chosenPool.length)];
+}
+
 export function generateCrimeSceneSetup(
   players: Array<{ id: string; name: string; avatar: string }>,
   roleHistory: Record<string, string[]>,
-  randomFn: () => number = Math.random
+  usedCrimeToolIdsOrRand: string[] | (() => number) = [],
+  maybeRandomFn: () => number = Math.random
 ): {
   murdererId: string;
+  accompliceId?: string;
   eyewitnessId: string;
+  hasAccomplice: boolean;
   trueCrimeTool: string;
+  usedToolId: string;
+  resetToolPool: boolean;
   profiles: SuspectProfile[];
   forensicTiles: string[];
+  cohesiveTags: string[];
 } {
-  startRoleRound(roleHistory);
-  const playerIds = players.map((p) => p.id);
-  const murdererId = pickFairRolePlayer(playerIds, 'murderer', roleHistory, [], randomFn);
-  recordRoleAssignment(roleHistory, 'murderer', murdererId);
+  const usedToolIds = Array.isArray(usedCrimeToolIdsOrRand) ? usedCrimeToolIdsOrRand : [];
+  const randomFn =
+    typeof usedCrimeToolIdsOrRand === 'function' ? usedCrimeToolIdsOrRand : maybeRandomFn;
 
-  const eyewitnessId = pickFairRolePlayer(
+  advanceRoleRound(roleHistory);
+  const playerIds = players.map((p) => p.id);
+  const murdererId = pickBalancedRolePlayer(playerIds, 'murderer', roleHistory, [], randomFn);
+  saveRoleAssignment(roleHistory, 'murderer', murdererId);
+
+  const eyewitnessId = pickBalancedRolePlayer(
     playerIds,
     'eyewitness',
     roleHistory,
     [murdererId],
     randomFn
   );
-  recordRoleAssignment(roleHistory, 'eyewitness', eyewitnessId);
+  saveRoleAssignment(roleHistory, 'eyewitness', eyewitnessId);
 
-  const tools = shuffleArray(CRIME_TOOLS, randomFn);
-  const evidences = shuffleArray(CRIME_EVIDENCE, randomFn);
-  const locations = shuffleArray(CRIME_LOCATIONS, randomFn);
-  const motives = shuffleArray(CRIME_MOTIVES, randomFn);
+  const hasAccomplice = players.length >= 8;
+  let accompliceId: string | undefined;
+  if (hasAccomplice) {
+    accompliceId = pickBalancedRolePlayer(
+      playerIds,
+      'accomplice',
+      roleHistory,
+      [murdererId, eyewitnessId],
+      randomFn
+    );
+    saveRoleAssignment(roleHistory, 'accomplice', accompliceId);
+  }
 
-  const profiles: SuspectProfile[] = players.map((p, idx) => ({
-    playerId: p.id,
-    playerName: p.name,
-    avatar: p.avatar,
-    tool: tools[idx % tools.length],
-    evidence: evidences[idx % evidences.length],
-    location: locations[idx % locations.length],
-    motive: motives[idx % motives.length]
-  }));
+  // Draw an unseen Murderer crime tool
+  const toolDeck = CRIME_TOOL_ENTRIES.map((e) => ({ ...e, id: e.text }));
+  const drawnTool = drawFromPersistentDeck(toolDeck, usedToolIds, randomFn);
+  const murdererToolEntry = drawnTool.item;
 
-  const murdererProfile = profiles.find((pr) => pr.playerId === murdererId)!;
+  // Build cohesive evidence, location, and motive around the Murderer's tool tags
+  const murdererTags = new Set<string>(murdererToolEntry.tags);
+  const murdererEvidence = pickCohesiveEntry(CRIME_EVIDENCE_ENTRIES, murdererTags, randomFn);
+  murdererEvidence.tags.forEach((t) => murdererTags.add(t));
+  const murdererLocation = pickCohesiveEntry(CRIME_LOCATION_ENTRIES, murdererTags, randomFn);
+  murdererLocation.tags.forEach((t) => murdererTags.add(t));
+  const murdererMotive = pickCohesiveEntry(CRIME_MOTIVE_ENTRIES, murdererTags, randomFn);
+  murdererMotive.tags.forEach((t) => murdererTags.add(t));
+
+  const otherTools = fisherYatesShuffle(
+    CRIME_TOOL_ENTRIES.filter((e) => e.text !== murdererToolEntry.text),
+    randomFn
+  );
+  const otherEvidence = fisherYatesShuffle(
+    CRIME_EVIDENCE_ENTRIES.filter((e) => e.text !== murdererEvidence.text),
+    randomFn
+  );
+  const otherLocations = fisherYatesShuffle(
+    CRIME_LOCATION_ENTRIES.filter((e) => e.text !== murdererLocation.text),
+    randomFn
+  );
+  const otherMotives = fisherYatesShuffle(
+    CRIME_MOTIVE_ENTRIES.filter((e) => e.text !== murdererMotive.text),
+    randomFn
+  );
+
+  let otherIdx = 0;
+  const profiles: SuspectProfile[] = players.map((p) => {
+    if (p.id === murdererId) {
+      return {
+        playerId: p.id,
+        playerName: p.name,
+        avatar: p.avatar,
+        tool: murdererToolEntry.text,
+        evidence: murdererEvidence.text,
+        location: murdererLocation.text,
+        motive: murdererMotive.text
+      };
+    }
+    const idx = otherIdx++;
+    return {
+      playerId: p.id,
+      playerName: p.name,
+      avatar: p.avatar,
+      tool: otherTools[idx % otherTools.length].text,
+      evidence: otherEvidence[idx % otherEvidence.length].text,
+      location: otherLocations[idx % otherLocations.length].text,
+      motive: otherMotives[idx % otherMotives.length].text
+    };
+  });
+
+  const validForensicSet = new Set(FORENSIC_CLUE_TILES);
+  const cohesiveTags = Array.from(murdererTags).filter((t) => validForensicSet.has(t));
 
   return {
     murdererId,
+    accompliceId,
     eyewitnessId,
-    trueCrimeTool: murdererProfile.tool,
+    hasAccomplice,
+    trueCrimeTool: murdererToolEntry.text,
+    usedToolId: murdererToolEntry.text,
+    resetToolPool: drawnTool.resetPool,
     profiles,
-    forensicTiles: [...FORENSIC_CLUE_TILES]
+    forensicTiles: [...FORENSIC_CLUE_TILES],
+    cohesiveTags
   };
 }
 
 export function scoreCrimeSceneRound(params: {
   playerIds: string[];
   murdererId: string;
+  accompliceId?: string;
   eyewitnessId: string;
   trueCrimeTool: string;
   votes: Array<{ voterId: string; suspectId: string; tool: string }>;
-  lastBulletTargetId?: string;
 }): {
   pointsEarned: Record<string, number>;
   detectivesCaughtMurdererAndTool: boolean;
-  murdererShotEyewitness: boolean;
+  escapedByTie: boolean;
 } {
   const pointsEarned: Record<string, number> = {};
   for (const id of params.playerIds) pointsEarned[id] = 0;
@@ -421,11 +530,13 @@ export function scoreCrimeSceneRound(params: {
   let exactHitCount = 0;
   const pairTally = new Map<string, number>();
   const detectiveVoters = params.playerIds.filter(
-    (id) => id !== params.murdererId && id !== params.eyewitnessId
+    (id) => id !== params.murdererId && id !== params.eyewitnessId && id !== params.accompliceId
   );
 
   for (const v of params.votes) {
-    if (v.voterId === params.murdererId || v.voterId === params.eyewitnessId) continue;
+    if (v.voterId === params.murdererId || v.voterId === params.eyewitnessId || v.voterId === params.accompliceId) {
+      continue;
+    }
     const key = `${v.suspectId}::${v.tool}`;
     pairTally.set(key, (pairTally.get(key) ?? 0) + 1);
     const suspectCorrect = v.suspectId === params.murdererId;
@@ -448,18 +559,20 @@ export function scoreCrimeSceneRound(params: {
     .map(([k]) => k);
   const trueKey = `${params.murdererId}::${params.trueCrimeTool}`;
 
-  // Tie-breaker: suspect escapes if there is a tie at the top or majority threshold isn't met
+  const escapedByTie =
+    detectiveVoters.length > 0 && maxPairVotes > 0 && topPairs.length > 1 && topPairs.includes(trueKey);
+
   const detectivesCaughtMurdererAndTool =
     detectiveVoters.length > 0 &&
     exactHitCount >= Math.ceil(detectiveVoters.length / 2) &&
     topPairs.length === 1 &&
     topPairs[0] === trueKey;
 
-  const murdererShotEyewitness =
-    detectivesCaughtMurdererAndTool && params.lastBulletTargetId === params.eyewitnessId;
-
-  if (!detectivesCaughtMurdererAndTool || murdererShotEyewitness) {
+  if (!detectivesCaughtMurdererAndTool) {
     pointsEarned[params.murdererId] = 250;
+    if (params.accompliceId) {
+      pointsEarned[params.accompliceId] = 250;
+    }
   } else {
     pointsEarned[params.eyewitnessId] = 150;
   }
@@ -467,22 +580,30 @@ export function scoreCrimeSceneRound(params: {
   return {
     pointsEarned,
     detectivesCaughtMurdererAndTool,
-    murdererShotEyewitness
+    escapedByTie
   };
 }
 
 export function generateMarketRoundSetup(
   playerIds: string[],
-  randomFn: () => number = Math.random
+  usedItemIdsOrRand: string[] | (() => number) = [],
+  maybeRandomFn: () => number = Math.random
 ): {
   roundItems: MarketItemDef[];
+  nextUsedItemIds: string[];
+  resetItemPool: boolean;
   finalPrices: Record<string, number>;
   inventories: Record<string, Record<string, number>>;
   cash: Record<string, number>;
   leaks: Record<string, { itemId: string; itemName: string; text: string }>;
 } {
-  const roundItems = shuffleArray(MARKET_ITEMS_POOL, randomFn).slice(0, 6);
-  const pricePool = shuffleArray([0, 50, 150, 250, 350, 450, 550, 650, 750, 800], randomFn);
+  const usedItemIds = Array.isArray(usedItemIdsOrRand) ? usedItemIdsOrRand : [];
+  const randomFn =
+    typeof usedItemIdsOrRand === 'function' ? usedItemIdsOrRand : maybeRandomFn;
+
+  const drawn = drawMultipleFromDeck(MARKET_ITEMS_POOL, 6, usedItemIds, randomFn);
+  const roundItems = drawn.items;
+  const pricePool = fisherYatesShuffle([0, 50, 150, 250, 350, 450, 550, 650, 750, 800], randomFn);
   const finalPrices: Record<string, number> = {};
   roundItems.forEach((item, idx) => {
     if (idx === 0) finalPrices[item.id] = randomFn() < 0.5 ? 0 : 50;
@@ -519,7 +640,15 @@ export function generateMarketRoundSetup(
     leaks[pid] = { itemId: leakItem.id, itemName: leakItem.name, text };
   });
 
-  return { roundItems, finalPrices, inventories, cash, leaks };
+  return {
+    roundItems,
+    nextUsedItemIds: drawn.nextUsedIds,
+    resetItemPool: drawn.resetPool,
+    finalPrices,
+    inventories,
+    cash,
+    leaks
+  };
 }
 
 export interface TraderPortfolio {
@@ -641,43 +770,55 @@ export function scoreTradingMarketRound(params: {
 export function generateCourtCase(
   players: Array<{ id: string; name: string }>,
   roleHistory: Record<string, string[]>,
-  randomFn: () => number = Math.random
+  usedChargeIdsOrRand: string[] | (() => number) = [],
+  maybeRandomFn: () => number = Math.random
 ): {
   judgeId: string;
   plaintiffId: string;
   defendantId: string;
   lawyerWitnessIds: string[];
+  lawyerSides: Record<string, 'prosecution' | 'defense'>;
+  chargeId: string;
+  resetChargePool: boolean;
   chargeText: string;
   compensationText: string;
   evidenceByPlayer: Record<string, Array<{ id: string; text: string; thrown: boolean }>>;
 } {
-  startRoleRound(roleHistory);
+  const usedChargeIds = Array.isArray(usedChargeIdsOrRand) ? usedChargeIdsOrRand : [];
+  const randomFn =
+    typeof usedChargeIdsOrRand === 'function' ? usedChargeIdsOrRand : maybeRandomFn;
+
+  advanceRoleRound(roleHistory);
   const ids = players.map((p) => p.id);
   const nameById = new Map(players.map((p) => [p.id, p.name]));
 
-  const judgeId = pickFairRolePlayer(ids, 'judge', roleHistory, [], randomFn);
-  recordRoleAssignment(roleHistory, 'judge', judgeId);
+  const judgeId = pickBalancedRolePlayer(ids, 'judge', roleHistory, [], randomFn);
+  saveRoleAssignment(roleHistory, 'judge', judgeId);
 
-  const plaintiffId = pickFairRolePlayer(ids, 'plaintiff', roleHistory, [judgeId], randomFn);
-  recordRoleAssignment(roleHistory, 'plaintiff', plaintiffId);
+  const plaintiffId = pickBalancedRolePlayer(ids, 'plaintiff', roleHistory, [judgeId], randomFn);
+  saveRoleAssignment(roleHistory, 'plaintiff', plaintiffId);
 
-  const defendantId = pickFairRolePlayer(
+  const defendantId = pickBalancedRolePlayer(
     ids,
     'defendant',
     roleHistory,
     [judgeId, plaintiffId],
     randomFn
   );
-  recordRoleAssignment(roleHistory, 'defendant', defendantId);
+  saveRoleAssignment(roleHistory, 'defendant', defendantId);
 
   const lawyerWitnessIds = ids.filter(
     (id) => id !== judgeId && id !== plaintiffId && id !== defendantId
   );
 
+  const lawyerSides: Record<string, 'prosecution' | 'defense'> = {};
+  lawyerWitnessIds.forEach((lwId, idx) => {
+    lawyerSides[lwId] = idx % 2 === 0 ? 'prosecution' : 'defense';
+  });
+
   const witnessPool = lawyerWitnessIds.length > 0 ? lawyerWitnessIds : [judgeId];
-  const randomWitnessName = nameById.get(
-    witnessPool[Math.floor(randomFn() * witnessPool.length)]
-  ) ?? 'أحد الشهود';
+  const randomWitnessName =
+    nameById.get(witnessPool[Math.floor(randomFn() * witnessPool.length)]) ?? 'أحد الشهود';
 
   const interpolate = (tpl: string, witnessOverride?: string) =>
     tpl
@@ -685,11 +826,16 @@ export function generateCourtCase(
       .replaceAll('{D}', nameById.get(defendantId) ?? 'المدعى عليه')
       .replaceAll('{W}', witnessOverride ?? randomWitnessName);
 
-  const chargeTemplate = COURT_CHARGES[Math.floor(randomFn() * COURT_CHARGES.length)];
+  const indexedCharges = COURT_CHARGES.map((text, idx) => ({
+    id: `cc_${String(idx + 1).padStart(3, '0')}`,
+    text
+  }));
+  const drawnCharge = drawFromPersistentDeck(indexedCharges, usedChargeIds, randomFn);
+
   const compensationText =
     COURT_COMPENSATIONS[Math.floor(randomFn() * COURT_COMPENSATIONS.length)];
 
-  const shuffledBombs = shuffleArray(COURT_EVIDENCE_BOMBS, randomFn);
+  const shuffledBombs = fisherYatesShuffle(COURT_EVIDENCE_BOMBS, randomFn);
   const evidenceByPlayer: Record<string, Array<{ id: string; text: string; thrown: boolean }>> = {};
 
   let bombIdx = 0;
@@ -712,7 +858,10 @@ export function generateCourtCase(
     plaintiffId,
     defendantId,
     lawyerWitnessIds,
-    chargeText: interpolate(chargeTemplate),
+    lawyerSides,
+    chargeId: drawnCharge.item.id,
+    resetChargePool: drawnCharge.resetPool,
+    chargeText: interpolate(drawnCharge.item.text),
     compensationText,
     evidenceByPlayer
   };
@@ -769,4 +918,180 @@ export function scoreCourtRound(params: {
     starOfCourtId,
     starAverage: starOfCourtId ? Number(bestAvg.toFixed(1)) : undefined
   };
+}
+
+// === GAME 8: TABOO ===
+export function balanceTabooTeams(
+  playerIds: string[],
+  randomFn: () => number = Math.random
+): Record<string, TabooTeam> {
+  const shuffled = fisherYatesShuffle(playerIds, randomFn);
+  const teams: Record<string, TabooTeam> = {};
+  shuffled.forEach((pid, idx) => {
+    teams[pid] = idx % 2 === 0 ? 'falcons' : 'wolves';
+  });
+  return teams;
+}
+
+// === GAME 9: TIME BOMB ===
+export function getTimeBombVetoThreshold(connectedCount: number): number {
+  return connectedCount <= 3 ? 1 : 2;
+}
+
+// === GAME 10: WHISPER CHAIN ===
+export interface WhisperChainInternal {
+  chainId: string;
+  originPlayerId: string;
+  assigneeOrder: string[]; // Length K = min(N, 6), step 0 = originPlayerId
+  steps: Array<{
+    stepIndex: number;
+    authorId: string;
+    text: string;
+  }>;
+}
+
+export function buildWhisperChains(
+  playerIds: string[],
+  randomFn: () => number = Math.random
+): { chains: WhisperChainInternal[]; totalSteps: number } {
+  const n = playerIds.length;
+  const totalSteps = Math.max(2, Math.min(n, 6));
+  const ring = fisherYatesShuffle(playerIds, randomFn);
+
+  const chains: WhisperChainInternal[] = ring.map((originId, idx) => {
+    const assigneeOrder: string[] = [];
+    for (let s = 0; s < totalSteps; s++) {
+      assigneeOrder.push(ring[(idx + s) % n]);
+    }
+    return {
+      chainId: `wc_${idx}_${originId.slice(0, 6)}`,
+      originPlayerId: originId,
+      assigneeOrder,
+      steps: []
+    };
+  });
+
+  return { chains, totalSteps };
+}
+
+export function bridgeWhisperChainOnRemoval(
+  chains: WhisperChainInternal[],
+  currentStepIndex: number,
+  removedPlayerId: string,
+  activePlayerIds: string[]
+): void {
+  const activeSet = new Set(activePlayerIds);
+  for (const chain of chains) {
+    for (let s = currentStepIndex; s < chain.assigneeOrder.length; s++) {
+      if (chain.assigneeOrder[s] === removedPlayerId || !activeSet.has(chain.assigneeOrder[s])) {
+        const usedInChain = new Set(chain.assigneeOrder.slice(0, s));
+        const candidate =
+          activePlayerIds.find((pid) => pid !== removedPlayerId && !usedInChain.has(pid)) ??
+          activePlayerIds.find((pid) => pid !== removedPlayerId);
+        if (candidate) {
+          chain.assigneeOrder[s] = candidate;
+        }
+      }
+    }
+  }
+}
+
+// === GAME 11: CODENAMES ===
+export function balanceCodenamesTeams(
+  playerIds: string[],
+  randomFn: () => number = Math.random
+): Record<string, CodenamesTeam> {
+  const shuffled = fisherYatesShuffle(playerIds, randomFn);
+  const teams: Record<string, CodenamesTeam> = {};
+  shuffled.forEach((pid, idx) => {
+    teams[pid] = idx % 2 === 0 ? 'red' : 'blue';
+  });
+  return teams;
+}
+
+export function generateCodenamesBoard(
+  wordsPool: Array<{ id: string; word: string }>,
+  seenIds: string[] = [],
+  startingTeam: CodenamesTeam = 'red',
+  randomFn: () => number = Math.random
+): {
+  tiles: Array<{
+    index: number;
+    wordId: string;
+    word: string;
+    color: CodenamesCardColor;
+    revealed: boolean;
+    selectedByIds: string[];
+  }>;
+  nextUsedIds: string[];
+  resetPool: boolean;
+} {
+  const drawn = drawMultipleFromDeck(wordsPool, 25, seenIds, randomFn);
+  const otherTeam: CodenamesTeam = startingTeam === 'red' ? 'blue' : 'red';
+  const colors: CodenamesCardColor[] = [
+    ...Array<CodenamesCardColor>(8).fill(startingTeam),
+    ...Array<CodenamesCardColor>(7).fill(otherTeam),
+    ...Array<CodenamesCardColor>(9).fill('neutral'),
+    'bomb'
+  ];
+  const shuffledColors = fisherYatesShuffle(colors, randomFn);
+
+  const tiles = drawn.items.map((item, idx) => ({
+    index: idx,
+    wordId: item.id,
+    word: item.word,
+    color: shuffledColors[idx],
+    revealed: false,
+    selectedByIds: [] as string[]
+  }));
+
+  return {
+    tiles,
+    nextUsedIds: drawn.nextUsedIds,
+    resetPool: drawn.resetPool
+  };
+}
+
+export function validateCodenamesClue(
+  rawWord: string,
+  rawNumber: number,
+  boardWords: Array<{ word: string; revealed: boolean }>
+): { ok: boolean; word?: string; number?: number; error?: string } {
+  const trimmed = rawWord.trim();
+  if (!trimmed || trimmed.length < 2) {
+    return { ok: false, error: 'اكتب كلمة تلميح واضحة من حرفين على الأقل' };
+  }
+  if (/\s/.test(trimmed)) {
+    return { ok: false, error: 'التلميح يجب أن يكون كلمة واحدة فقط بدون مسافات' };
+  }
+  if (/[0-9٠-٩]/.test(trimmed)) {
+    return { ok: false, error: 'لا يُسمح بكتابة أرقام داخل كلمة التلميح' };
+  }
+
+  const clueNumber = Math.floor(Number(rawNumber));
+  if (!Number.isFinite(clueNumber) || clueNumber < 1 || clueNumber > 5) {
+    return { ok: false, error: 'اختر عدداً صحيحاً من ١ إلى ٥ كلمات' };
+  }
+
+  const normClue = normalizeArabicText(trimmed);
+  const stripAl = (s: string) => s.replace(/^ال/, '').trim();
+  const baseClue = stripAl(normClue);
+
+  for (const tile of boardWords) {
+    if (tile.revealed) continue;
+    const normTile = normalizeArabicText(tile.word);
+    const baseTile = stripAl(normTile);
+    if (
+      normClue === normTile ||
+      baseClue === baseTile ||
+      (baseClue.length >= 3 && baseTile.length >= 3 && (baseTile.includes(baseClue) || baseClue.includes(baseTile)))
+    ) {
+      return {
+        ok: false,
+        error: `التلميح ممنوع لأنه يطابق أو يشابه كلمة "${tile.word}" غير المكشوفة!`
+      };
+    }
+  }
+
+  return { ok: true, word: trimmed, number: clueNumber };
 }

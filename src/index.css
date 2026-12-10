@@ -43,12 +43,26 @@
   animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes courtShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-6px, 3px, 0); }
+  30% { transform: translate3d(6px, -3px, 0); }
+  45% { transform: translate3d(-5px, -2px, 0); }
+  60% { transform: translate3d(5px, 2px, 0); }
+  75% { transform: translate3d(-3px, 1px, 0); }
+}
+
+.animate-shake {
+  animation: courtShake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
 /* Custom Range Slider for Frequency Meter */
 input[type="range"].majlis-slider {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
+  touch-action: none;
 }
 
 input[type="range"].majlis-slider::-webkit-slider-runnable-track {
@@ -79,7 +93,8 @@ input[type="range"].majlis-slider::-moz-range-thumb {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-float-slow,
-  .animate-pop-in {
+  .animate-pop-in,
+  .animate-shake {
     animation: none !important;
   }
 }

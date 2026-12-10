@@ -2,32 +2,59 @@ import {
   GAMES_META,
   type ActiveGameClientState,
   type AlHadhbCourtClientState,
+  type CodenamesCardColor,
+  type CodenamesClientState,
+  type CodenamesTeam,
   type ConvincingLieClientState,
   type CourtEvidenceBomb,
   type CrimeSceneClientState,
   type FrequencyClientState,
   type GameId,
   type MarketItemDef,
+  type MarketTickerItem,
   type NoseyClientState,
   type PhotographerClientState,
+  type PhotographerMode,
   type PlayedHistory,
   type RoomClientSnapshot,
   type RoomStatus,
   type SuspectProfile,
+  type TabooClientState,
+  type TabooTeam,
+  type TimeBombClientState,
   type TradeOffer,
-  type TradingMarketClientState
+  type TradingMarketClientState,
+  type WhisperChainClientState,
+  type WhisperChainView
 } from '../shared/types.ts';
 import { NOSEY_QUESTIONS } from '../shared/datasets/noseyQuestions.ts';
 import { CONVINCING_LIES } from '../shared/datasets/convincingLies.ts';
 import { FREQUENCY_SPECTRUMS } from '../shared/datasets/frequencySpectrums.ts';
+import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
+import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
+import { CODENAMES_WORDS } from '../shared/datasets/codenamesWords.ts';
 import {
+  advanceRoleRound,
+  balanceCodenamesTeams,
+  balanceTabooTeams,
+  bridgeWhisperChainOnRemoval,
+  buildNoStreakTurnQueue,
+  buildWhisperChains,
+  cleanBluffFormatting,
+  computeNoseyStats,
+  fisherYatesShuffle,
+  generateCodenamesBoard,
   generateCourtCase,
   generateCrimeSceneSetup,
   generateMarketRoundSetup,
+  getNoseyOutsiderCount,
+  getTimeBombVetoThreshold,
   isDuplicateLie,
   isTruthMatch,
-  pickFairRolePlayer,
-  recordRoleAssignment,
+  normalizeArabicText,
+  pickBalancedRolePlayer,
+  saveRoleAssignment,
+  scoreConvincingLieFunniest,
   scoreConvincingLieRound,
   scoreCourtRound,
   scoreCrimeSceneRound,
@@ -36,11 +63,10 @@ import {
   scorePhotographerRound,
   scoreTradingMarketRound,
   selectUnseenItem,
-  shuffleArray,
-  shufflePhotoQueueNoStreak,
-  startRoleRound,
   toArabicDigits,
-  validateAndExecuteTrade
+  validateAndExecuteTrade,
+  validateCodenamesClue,
+  type WhisperChainInternal
 } from './gameLogic.ts';
 import { parseNormalizedNumber } from '../utils/digits.ts';
 
@@ -53,12 +79,21 @@ export interface PlayerInternal {
   connected: boolean;
 }
 
+interface PhotographerQueueItem {
+  id: string;
+  ownerId: string;
+  kind: 'photo' | 'story';
+  content: string;
+}
+
 interface PhotographerServerState {
   gameId: 'photographer';
+  mode: PhotographerMode;
   phase: 'upload' | 'reveal_discuss' | 'vote' | 'round_result';
   requiredPhotos: number;
-  uploadedByPlayer: Record<string, string[]>;
-  photoQueue: Array<{ ownerId: string; dataUrl: string }>;
+  uploadedPhotos: Record<string, string[]>;
+  uploadedStories: Record<string, string[]>;
+  itemQueue: PhotographerQueueItem[];
   currentPhotoIndex: number;
   votes: Record<string, string>;
   roundResult?: PhotographerClientState['roundResult'];
@@ -66,15 +101,13 @@ interface PhotographerServerState {
 
 interface NoseyServerState {
   gameId: 'nosey';
-  phase: 'input' | 'interrogate' | 'vote' | 'turnaround' | 'round_result';
+  phase: 'input' | 'interrogate' | 'vote' | 'round_result';
   itemId: string;
   realQuestion: string;
   decoyQuestion: string;
-  turnaroundOptions: string[];
-  noseyId: string;
+  outsiderIds: string[];
   numbers: Record<string, number>;
-  votes: Record<string, string>;
-  turnaroundChoice?: string;
+  votes: Record<string, string[]>;
   roundResult?: NoseyClientState['roundResult'];
 }
 
@@ -88,12 +121,15 @@ interface ConvincingLieServerState {
   lies: Record<string, string>;
   shuffledEntries: Array<{ id: string; text: string; isTruth: boolean; authorId?: string }>;
   votes: Record<string, string>;
+  funnyVotes: Record<string, string>;
+  funnyBonusApplied: Record<string, number>;
   roundResult?: ConvincingLieClientState['roundResult'];
 }
 
 interface FrequencyServerState {
   gameId: 'frequency';
   phase: 'clue' | 'guess' | 'reveal';
+  difficulty: 1 | 2 | 3;
   itemId: string;
   leftLabel: string;
   rightLabel: string;
@@ -106,18 +142,16 @@ interface FrequencyServerState {
 
 interface CrimeSceneServerState {
   gameId: 'crime_scene';
-  phase: 'night' | 'clue_1' | 'interrogate_1' | 'clue_2_sabotage' | 'dual_vote' | 'last_bullet' | 'round_result';
+  phase: 'night' | 'clue_1' | 'interrogate_1' | 'clue_2' | 'dual_vote' | 'round_result';
   murdererId: string;
+  accompliceId?: string;
   eyewitnessId: string;
+  hasAccomplice: boolean;
   trueCrimeTool: string;
   profiles: SuspectProfile[];
   forensicTiles: string[];
   selectedClues: string[];
-  sabotageUsed: boolean;
-  sabotagedTileFrom?: string;
-  sabotagedTileTo?: string;
   votes: Record<string, { suspectId: string; tool: string }>;
-  lastBulletTargetId?: string;
   roundResult?: CrimeSceneClientState['roundResult'];
 }
 
@@ -130,23 +164,104 @@ interface TradingMarketServerState {
   inventories: Record<string, Record<string, number>>;
   leaks: Record<string, { itemId: string; itemName: string; text: string }>;
   offers: TradeOffer[];
+  tradeFeed: MarketTickerItem[];
   roundResult?: TradingMarketClientState['roundResult'];
 }
 
 interface CourtServerState {
   gameId: 'al_hadhb_court';
-  phase: 'indictment' | 'pleading' | 'evidence' | 'verdict' | 'round_result';
+  phase: 'indictment' | 'pleading' | 'verdict' | 'round_result';
   judgeId: string;
   plaintiffId: string;
   defendantId: string;
   lawyerWitnessIds: string[];
+  lawyerSides: Record<string, 'prosecution' | 'defense'>;
   chargeText: string;
   compensationText: string;
+  readyToPleadIds: string[];
   evidenceByPlayer: Record<string, Array<{ id: string; text: string; thrown: boolean }>>;
   thrownEvidence: CourtEvidenceBomb[];
   verdict?: 'guilty' | 'innocent';
   ratings: Record<string, { targetId: string; stars: number }>;
   roundResult?: AlHadhbCourtClientState['roundResult'];
+}
+
+interface TabooServerState {
+  gameId: 'taboo';
+  phase: 'setup' | 'turn' | 'turn_result' | 'round_result';
+  teams: Record<string, TabooTeam>;
+  teamScores: Record<TabooTeam, number>;
+  roundStartScores: Record<TabooTeam, number>;
+  activeTeam: TabooTeam;
+  turnsRemainingInRound: number;
+  describerId: string;
+  skipsUsed: number;
+  maxSkips: number;
+  turnPoints: number;
+  correctCount: number;
+  buzzCount: number;
+  buzzerLockedUntil: number;
+  lastActionNotice?: string;
+  currentCard?: {
+    id: string;
+    word: string;
+    forbidden: [string, string, string, string];
+  };
+  turnSummary?: TabooClientState['turnSummary'];
+  roundResult?: TabooClientState['roundResult'];
+}
+
+interface TimeBombServerState {
+  gameId: 'time_bomb';
+  phase: 'active' | 'exploded';
+  promptId: string;
+  prompt: string;
+  bombHolderId: string;
+  lastPasserId?: string;
+  fuseEndsAt: number;
+  receiveLockedUntil: number;
+  vetoWindowEndsAt: number;
+  vetoVoterIds: string[];
+  passCount: number;
+  vetoAlert?: string;
+  roundResult?: TimeBombClientState['roundResult'];
+}
+
+interface WhisperChainServerState {
+  gameId: 'whisper_chain';
+  phase: 'write_rumor' | 'relay_step' | 'reveal_chains' | 'vote_awards' | 'round_result';
+  totalSteps: number;
+  currentStep: number;
+  chains: WhisperChainInternal[];
+  flashOpenedAt: Record<string, number>;
+  flashExpiresAt: Record<string, number>;
+  revealChainIndex: number;
+  distortedVotes: Record<string, string>;
+  memoryVotes: Record<string, string>;
+  roundResult?: WhisperChainClientState['roundResult'];
+}
+
+interface CodenamesServerState {
+  gameId: 'codenames';
+  phase: 'setup' | 'clue' | 'guess' | 'round_result';
+  teams: Record<string, CodenamesTeam>;
+  redSpymasterId: string;
+  blueSpymasterId: string;
+  activeTeam: CodenamesTeam;
+  startingTeam: CodenamesTeam;
+  board: Array<{
+    index: number;
+    wordId: string;
+    word: string;
+    color: CodenamesCardColor;
+    revealed: boolean;
+    selectedByIds: string[];
+  }>;
+  activeClue?: { word: string; number: number; authorName: string };
+  guessesMadeThisTurn: number;
+  guessesAllowedThisTurn: number;
+  turnNotice?: string;
+  roundResult?: CodenamesClientState['roundResult'];
 }
 
 type ServerGameState =
@@ -156,16 +271,22 @@ type ServerGameState =
   | FrequencyServerState
   | CrimeSceneServerState
   | TradingMarketServerState
-  | CourtServerState;
+  | CourtServerState
+  | TabooServerState
+  | TimeBombServerState
+  | WhisperChainServerState
+  | CodenamesServerState;
 
 export interface RoomInternal {
   code: string;
   hostId: string;
   status: RoomStatus;
   selectedGameId: GameId | null;
+  photographerMode: PhotographerMode;
   totalRounds: number;
   currentRound: number;
   players: PlayerInternal[];
+  readyPlayerIds: string[];
   roleHistory: Record<string, string[]>;
   playedHistory: PlayedHistory;
   gameState: ServerGameState | null;
@@ -199,7 +320,11 @@ export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
     frequency: [],
     crime_scene: [],
     trading_market: [],
-    al_hadhb_court: []
+    al_hadhb_court: [],
+    taboo: [],
+    time_bomb: [],
+    whisper_chain: [],
+    codenames: []
   };
   if (!raw || typeof raw !== 'object') return base;
   for (const key of Object.keys(base) as GameId[]) {
@@ -211,11 +336,15 @@ export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
   return base;
 }
 
+const OFFER_TTL_MS = 20_000;
+
 export class HostGameEngine {
   private room: RoomInternal;
   private transport: HostTransport;
   private timer?: ReturnType<typeof setTimeout>;
   private flashTimer?: ReturnType<typeof setTimeout>;
+  private marketSweepTimer?: ReturnType<typeof setInterval>;
+  private currentPhaseExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
 
@@ -235,7 +364,14 @@ export class HostGameEngine {
     this.transport = transport;
     this.flashDelayMs = typeof params.flashDelayMs === 'number' ? params.flashDelayMs : 800;
     if (params.existingRoom) {
-      this.room = params.existingRoom;
+      this.room = {
+        ...params.existingRoom,
+        photographerMode: params.existingRoom.photographerMode || 'photos',
+        playedHistory: sanitizePlayedHistory(params.existingRoom.playedHistory),
+        readyPlayerIds: Array.isArray(params.existingRoom.readyPlayerIds)
+          ? params.existingRoom.readyPlayerIds
+          : []
+      };
       for (const p of this.room.players) {
         if (p.id === this.room.hostId) {
           p.peerId = params.hostPeerId;
@@ -244,16 +380,19 @@ export class HostGameEngine {
           p.connected = false;
         }
       }
-      // Resume remaining phase timer if mid-game
-      if (this.room.phaseEndsAt && this.room.status !== 'lobby' && this.room.status !== 'podium') {
+      if (this.room.status === 'playing' && this.room.gameState?.gameId === 'time_bomb' && this.room.gameState.phase === 'active') {
+        const remMs = Math.max(1000, this.room.gameState.fuseEndsAt - Date.now());
+        this.scheduleHiddenTimer(remMs, () => this.explodeTimeBomb());
+      } else if (this.room.phaseEndsAt && this.room.status === 'playing') {
         const remainingSec = Math.max(1, Math.ceil((this.room.phaseEndsAt - Date.now()) / 1000));
-        this.schedulePhaseTimer(remainingSec, () => {
-          if (this.room.status === 'how_to_play') {
-            this.startSelectedGameRound();
-          } else {
-            this.advancePhaseNow();
-          }
-        });
+        this.schedulePhaseTimer(remainingSec, () => this.advancePhaseNow());
+      }
+      if (
+        this.room.status === 'playing' &&
+        this.room.gameState?.gameId === 'trading_market' &&
+        this.room.gameState.phase === 'trading'
+      ) {
+        this.startMarketSweepTimer();
       }
     } else {
       const hostId = params.hostId || genId();
@@ -262,6 +401,7 @@ export class HostGameEngine {
         hostId,
         status: 'lobby',
         selectedGameId: null,
+        photographerMode: 'photos',
         totalRounds: 3,
         currentRound: 0,
         players: [
@@ -274,6 +414,7 @@ export class HostGameEngine {
             connected: true
           }
         ],
+        readyPlayerIds: [],
         roleHistory: {},
         playedHistory: sanitizePlayedHistory(params.playedHistory),
         gameState: null,
@@ -324,8 +465,36 @@ export class HostGameEngine {
       clearTimeout(this.flashTimer);
       this.flashTimer = undefined;
     }
+    if (this.marketSweepTimer) {
+      clearInterval(this.marketSweepTimer);
+      this.marketSweepTimer = undefined;
+    }
+    this.currentPhaseExpireCb = undefined;
     this.pendingFlashAdvance = false;
     this.room.allDoneFlash = false;
+  }
+
+  private startMarketSweepTimer(): void {
+    if (this.marketSweepTimer) clearInterval(this.marketSweepTimer);
+    this.marketSweepTimer = setInterval(() => {
+      if (this.pruneExpiredOffers()) {
+        this.broadcastRoom();
+      }
+    }, 2000);
+  }
+
+  private pruneExpiredOffers(): boolean {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return false;
+    const now = Date.now();
+    let changed = false;
+    for (const offer of gs.offers) {
+      if (offer.status === 'pending' && now >= offer.expiresAt) {
+        offer.status = 'expired';
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   private schedulePhaseTimer(seconds: number, onExpire: () => void, preserveNotice = false): void {
@@ -335,12 +504,29 @@ export class HostGameEngine {
     }
     this.room.phaseToken += 1;
     const expectedToken = this.room.phaseToken;
+    this.currentPhaseExpireCb = onExpire;
     this.room.phaseTotalSeconds = seconds;
     this.room.phaseEndsAt = Date.now() + seconds * 1000;
     this.timer = setTimeout(() => {
       if (this.room.phaseToken !== expectedToken) return;
       onExpire();
     }, seconds * 1000);
+  }
+
+  private scheduleHiddenTimer(ms: number, onExpire: () => void, preserveNotice = false): void {
+    this.clearTimer();
+    if (!preserveNotice) {
+      this.room.systemNotice = null;
+    }
+    this.room.phaseToken += 1;
+    const expectedToken = this.room.phaseToken;
+    this.currentPhaseExpireCb = onExpire;
+    this.room.phaseTotalSeconds = 0;
+    this.room.phaseEndsAt = null;
+    this.timer = setTimeout(() => {
+      if (this.room.phaseToken !== expectedToken) return;
+      onExpire();
+    }, ms);
   }
 
   private getConnectedPlayers(): PlayerInternal[] {
@@ -351,13 +537,17 @@ export class HostGameEngine {
     const gs = this.room.gameState;
     if (this.room.status !== 'playing' || !gs) return false;
     if (gs.gameId === 'nosey' && gs.phase !== 'round_result') {
-      return gs.noseyId === playerId;
+      return gs.outsiderIds.includes(playerId);
     }
     if (gs.gameId === 'frequency' && gs.phase !== 'reveal') {
       return gs.transmitterId === playerId;
     }
     if (gs.gameId === 'crime_scene' && gs.phase !== 'round_result') {
-      return gs.murdererId === playerId || gs.eyewitnessId === playerId;
+      return (
+        gs.murdererId === playerId ||
+        gs.eyewitnessId === playerId ||
+        gs.accompliceId === playerId
+      );
     }
     if (gs.gameId === 'al_hadhb_court' && gs.phase !== 'round_result') {
       return (
@@ -369,7 +559,7 @@ export class HostGameEngine {
     return false;
   }
 
-  private handleCriticalRoleDeparture(): void {
+  private handleCriticalRoleDeparture(wasKicked = false): void {
     const meta = GAMES_META.find((g) => g.id === this.room.selectedGameId);
     const connected = this.getConnectedPlayers();
     if (meta && connected.length < meta.minPlayers) {
@@ -377,8 +567,22 @@ export class HostGameEngine {
       this.returnToLobby(true);
       return;
     }
-    this.room.systemNotice = 'غادر صاحب الدور الحساس، جاري إعادة الجولة تلقائياً...';
+    this.room.systemNotice = wasKicked
+      ? 'تم استبعاد اللاعب، جاري متابعة الجولة...'
+      : 'غادر صاحب الدور الحساس، جاري إعادة الجولة تلقائياً...';
     this.startSelectedGameRound(true);
+  }
+
+  private checkReadyGateComplete(): boolean {
+    if (this.room.status !== 'how_to_play') return false;
+    const connected = this.getConnectedPlayers();
+    if (connected.length === 0) return false;
+    const readySet = new Set(this.room.readyPlayerIds);
+    if (connected.every((p) => readySet.has(p.id))) {
+      this.startSelectedGameRound();
+      return true;
+    }
+    return false;
   }
 
   public handleJoin(
@@ -441,14 +645,97 @@ export class HostGameEngine {
     p.connected = false;
     this.touch();
 
+    if (this.room.status === 'how_to_play') {
+      if (this.checkReadyGateComplete()) return;
+    }
+
     if (this.room.status === 'playing' && this.room.gameState) {
+      if (this.handleMidGameParticipantRemoved(p.id, false)) {
+        return;
+      }
       if (this.isCriticalRoleHolder(p.id)) {
-        this.handleCriticalRoleDeparture();
+        this.handleCriticalRoleDeparture(false);
         return;
       }
       if (this.checkAutoAdvance()) return;
     }
     this.broadcastRoom();
+  }
+
+  private handleMidGameParticipantRemoved(removedId: string, wasKicked: boolean): boolean {
+    const gs = this.room.gameState;
+    if (!gs) return false;
+    const connected = this.getConnectedPlayers();
+    const activeIds = connected.map((p) => p.id);
+
+    if (gs.gameId === 'taboo') {
+      if (wasKicked) {
+        delete gs.teams[removedId];
+      }
+      if (gs.phase === 'turn' && gs.describerId === removedId) {
+        const teamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
+        if (teamIds.length === 0) {
+          this.finishTabooTurn();
+          return true;
+        }
+        gs.describerId = pickBalancedRolePlayer(teamIds, 'describer', this.room.roleHistory);
+        gs.lastActionNotice = 'تم استبدال المتحدث تلقائياً لمتابعة الدور';
+        this.broadcastRoom();
+        return true;
+      }
+    }
+
+    if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+      if (gs.bombHolderId === removedId && activeIds.length > 0) {
+        gs.bombHolderId = activeIds[0];
+        gs.receiveLockedUntil = Date.now() + 800;
+        gs.vetoWindowEndsAt = 0;
+        gs.vetoVoterIds = [];
+        gs.vetoAlert = '💣 انتقلت القنبلة تلقائياً للاعب التالي!';
+        this.broadcastRoom();
+        return true;
+      }
+    }
+
+    if (gs.gameId === 'whisper_chain') {
+      if (gs.phase === 'write_rumor' && wasKicked) {
+        gs.chains = gs.chains.filter((c) => c.originPlayerId !== removedId);
+        bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, removedId, activeIds);
+      } else if (gs.phase === 'relay_step') {
+        bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, removedId, activeIds);
+      }
+      if (this.checkAutoAdvance()) return true;
+    }
+
+    if (gs.gameId === 'codenames') {
+      if (wasKicked) {
+        delete gs.teams[removedId];
+      }
+      for (const tile of gs.board) {
+        tile.selectedByIds = tile.selectedByIds.filter((id) => id !== removedId);
+      }
+      if (gs.phase !== 'round_result') {
+        const redTeam = activeIds.filter((id) => gs.teams[id] === 'red');
+        const blueTeam = activeIds.filter((id) => gs.teams[id] === 'blue');
+        if (redTeam.length < 1 || blueTeam.length < 1) {
+          this.room.systemNotice = 'قل عدد أحد الفريقين، تم إعادة التوازن...';
+          this.startSelectedGameRound(true);
+          return true;
+        }
+        if (gs.redSpymasterId === removedId) {
+          gs.redSpymasterId = redTeam[0];
+          gs.turnNotice = 'تم تعيين قائد جديد للفريق الأحمر';
+        }
+        if (gs.blueSpymasterId === removedId) {
+          gs.blueSpymasterId = blueTeam[0];
+          gs.turnNotice = 'تم تعيين قائد جديد للفريق الأزرق';
+        }
+        this.broadcastRoom();
+        return true;
+      }
+    }
+
+    return false;
   }
 
   public handleAction(
@@ -468,7 +755,17 @@ export class HostGameEngine {
     if (event === 'room:leave') {
       if (isHost) return;
       this.room.players = this.room.players.filter((p) => p.id !== playerId);
+      this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== playerId);
       this.touch();
+      if (this.room.status === 'how_to_play' && this.checkReadyGateComplete()) return;
+      if (this.room.status === 'playing' && this.room.gameState) {
+        if (this.handleMidGameParticipantRemoved(playerId, true)) return;
+        if (this.isCriticalRoleHolder(playerId)) {
+          this.handleCriticalRoleDeparture(true);
+          return;
+        }
+        if (this.checkAutoAdvance()) return;
+      }
       this.broadcastRoom();
       return;
     }
@@ -477,6 +774,16 @@ export class HostGameEngine {
       if (!isHost || this.room.status !== 'lobby') return;
       const rounds = Math.max(1, Math.min(5, Math.floor(Number(payload?.totalRounds) || 3)));
       this.room.totalRounds = rounds;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'room:set_photographer_mode') {
+      if (!isHost || this.room.status !== 'lobby') return;
+      const m = payload?.mode;
+      if (m !== 'photos' && m !== 'stories' && m !== 'cocktail') return;
+      this.room.photographerMode = m;
       this.touch();
       this.broadcastRoom();
       return;
@@ -500,16 +807,32 @@ export class HostGameEngine {
         this.room.playedHistory = sanitizePlayedHistory(payload.playedHistory);
       }
 
+      this.clearTimer();
       for (const p of this.room.players) p.score = 0;
       this.room.selectedGameId = meta.id;
       this.room.currentRound = 1;
       this.room.status = 'how_to_play';
+      this.room.readyPlayerIds = [];
+      this.room.systemNotice = null;
       this.room.gameState = null;
+      this.room.phaseEndsAt = null;
+      this.room.phaseTotalSeconds = 0;
       this.touch();
 
-      this.schedulePhaseTimer(8, () => this.startSelectedGameRound());
       this.broadcastRoom();
       cb?.({ ok: true });
+      return;
+    }
+
+    if (event === 'how_to_play:ready') {
+      if (this.room.status !== 'how_to_play') return;
+      if (!this.room.readyPlayerIds.includes(playerId)) {
+        this.room.readyPlayerIds.push(playerId);
+      }
+      this.touch();
+      if (!this.checkReadyGateComplete()) {
+        this.broadcastRoom();
+      }
       return;
     }
 
@@ -529,6 +852,66 @@ export class HostGameEngine {
       return;
     }
 
+    if (event === 'host:end_discussion') {
+      if (!isHost || this.room.status !== 'playing' || !gs) return;
+      const isDiscussion =
+        (gs.gameId === 'nosey' && gs.phase === 'interrogate') ||
+        (gs.gameId === 'crime_scene' && gs.phase === 'interrogate_1') ||
+        (gs.gameId === 'photographer' && gs.phase === 'reveal_discuss') ||
+        (gs.gameId === 'al_hadhb_court' && gs.phase === 'pleading');
+      if (!isDiscussion) return;
+      this.advancePhaseNow();
+      return;
+    }
+
+    if (event === 'host:adjust_timer') {
+      if (!isHost || this.room.status !== 'playing' || !gs) return;
+      const rawDelta = Math.round(Number(payload?.deltaSeconds) || 0);
+      if (!rawDelta) return;
+      const deltaSeconds = Math.max(-60, Math.min(60, rawDelta));
+      const now = Date.now();
+
+      if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+        const nextFuseEndsAt = Math.max(now + 3000, Math.min(now + 180000, gs.fuseEndsAt + deltaSeconds * 1000));
+        gs.fuseEndsAt = nextFuseEndsAt;
+        this.scheduleHiddenTimer(nextFuseEndsAt - now, () => this.explodeTimeBomb(), true);
+        this.touch();
+        for (const p of this.getConnectedPlayers()) {
+          this.transport.sendToPlayer(p.id, 'timer:adjusted', {
+            type: 'TIMER_ADJUSTED',
+            deltaSeconds,
+            newPhaseEndsAt: null
+          });
+        }
+        this.broadcastRoom();
+        return;
+      }
+
+      if (this.room.phaseEndsAt !== null && this.currentPhaseExpireCb) {
+        const expireCb = this.currentPhaseExpireCb;
+        const currentRemainingMs = Math.max(0, this.room.phaseEndsAt - now);
+        const nextRemainingMs = Math.max(
+          3000,
+          Math.min(180000, currentRemainingMs + deltaSeconds * 1000)
+        );
+        const nextSec = Math.ceil(nextRemainingMs / 1000);
+        const prevTotal = this.room.phaseTotalSeconds;
+        this.schedulePhaseTimer(nextSec, expireCb, true);
+        this.room.phaseTotalSeconds = Math.max(prevTotal, nextSec);
+        this.room.phaseEndsAt = now + nextRemainingMs;
+        this.touch();
+        for (const p of this.getConnectedPlayers()) {
+          this.transport.sendToPlayer(p.id, 'timer:adjusted', {
+            type: 'TIMER_ADJUSTED',
+            deltaSeconds,
+            newPhaseEndsAt: this.room.phaseEndsAt
+          });
+        }
+        this.broadcastRoom();
+      }
+      return;
+    }
+
     if (event === 'host:kick_player') {
       if (!isHost) return;
       const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
@@ -539,26 +922,101 @@ export class HostGameEngine {
       const heldCriticalRole = this.isCriticalRoleHolder(target.id);
 
       this.transport.sendToPlayer(target.id, 'room:kicked', {
-        message: 'تم إخراجك من الغرفة بواسطة المضيف'
+        message: 'تم إخراجك من الغرفة من قبل الهوست'
       });
       this.transport.onKickPeer?.(target.peerId);
 
       this.room.players = this.room.players.filter((p) => p.id !== targetId);
+      this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== targetId);
       this.touch();
 
-      if (this.room.status === 'playing' && gs) {
-        const meta = GAMES_META.find((g) => g.id === this.room.selectedGameId);
+      const meta = GAMES_META.find((g) => g.id === this.room.selectedGameId);
+
+      if (this.room.status === 'how_to_play') {
         if (meta && this.room.players.length < meta.minPlayers) {
           this.room.systemNotice = 'قل عدد اللاعبين عن الحد الأدنى، تم العودة للوبي.';
           this.returnToLobby(true);
           return;
         }
-        if (heldCriticalRole) {
-          this.handleCriticalRoleDeparture();
+        if (!this.checkReadyGateComplete()) {
+          this.broadcastRoom();
+        }
+        return;
+      }
+
+      if (this.room.status === 'playing' && gs) {
+        if (meta && this.room.players.length < meta.minPlayers) {
+          this.room.systemNotice = 'قل عدد اللاعبين عن الحد الأدنى، تم العودة للوبي.';
+          this.returnToLobby(true);
           return;
         }
-        if (this.checkAutoAdvance()) return;
+
+        if (gs.gameId === 'photographer') {
+          if (gs.phase === 'upload') {
+            delete gs.uploadedPhotos[targetId];
+            delete gs.uploadedStories[targetId];
+            this.room.systemNotice = 'تم استبعاد اللاعب، جاري متابعة الجولة...';
+            if (!this.checkAutoAdvance()) {
+              this.broadcastRoom();
+            }
+            return;
+          }
+          const beforeQueue = gs.itemQueue;
+          const head = beforeQueue.slice(0, gs.currentPhotoIndex + 1);
+          const futureFiltered = beforeQueue
+            .slice(gs.currentPhotoIndex + 1)
+            .filter((item) => item.ownerId !== targetId);
+          gs.itemQueue = [...head, ...futureFiltered];
+          delete gs.votes[targetId];
+
+          const currentItem = gs.itemQueue[gs.currentPhotoIndex];
+          if (currentItem && currentItem.ownerId === targetId && gs.phase !== 'round_result') {
+            this.room.systemNotice = 'تم استبعاد اللاعب، جاري متابعة الجولة...';
+            if (gs.currentPhotoIndex + 1 < gs.itemQueue.length) {
+              this.room.totalRounds = gs.itemQueue.length;
+              gs.currentPhotoIndex += 1;
+              this.room.currentRound = gs.currentPhotoIndex + 1;
+              gs.votes = {};
+              gs.roundResult = undefined;
+              this.beginPhotographerReveal(true, true);
+            } else {
+              this.room.totalRounds = Math.max(1, this.room.currentRound);
+              this.nextRoundOrPodium(true);
+            }
+            return;
+          }
+
+          this.room.totalRounds = Math.max(this.room.currentRound, gs.itemQueue.length);
+          this.room.systemNotice = 'تم استبعاد اللاعب، جاري متابعة الجولة...';
+          if (!this.checkAutoAdvance()) {
+            this.broadcastRoom();
+          }
+          return;
+        }
+
+        if (gs.gameId === 'trading_market') {
+          for (const offer of gs.offers) {
+            if (offer.status === 'pending' && (offer.fromId === targetId || offer.toId === targetId)) {
+              offer.status = 'cancelled';
+            }
+          }
+        }
+
+        if (this.handleMidGameParticipantRemoved(targetId, true)) {
+          return;
+        }
+
+        if (heldCriticalRole) {
+          this.handleCriticalRoleDeparture(true);
+          return;
+        }
+        this.room.systemNotice = 'تم استبعاد اللاعب، جاري متابعة الجولة...';
+        if (!this.checkAutoAdvance()) {
+          this.broadcastRoom();
+        }
+        return;
       }
+
       this.broadcastRoom();
       return;
     }
@@ -569,7 +1027,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 1: PHOTOGRAPHER ===
+    // === GAME 1: PHOTOGRAPHER / STORIES / COCKTAIL ===
     if (event === 'photographer:set_required_photos') {
       if (!isHost || this.room.status !== 'playing' || !gs || gs.gameId !== 'photographer' || gs.phase !== 'upload') return;
       const nextCount = Number(payload?.requiredPhotos) === 2 ? 2 : 1;
@@ -583,26 +1041,65 @@ export class HostGameEngine {
 
     if (event === 'host:start_photos_now') {
       if (!isHost || this.room.status !== 'playing' || !gs || gs.gameId !== 'photographer' || gs.phase !== 'upload') return;
-      const hasAnyPhoto = Object.values(gs.uploadedByPlayer).some((arr) => arr.length > 0);
-      if (!hasAnyPhoto) return;
+      const hasAnyItem =
+        Object.values(gs.uploadedPhotos).some((arr) => arr.length > 0) ||
+        Object.values(gs.uploadedStories).some((arr) => arr.length > 0);
+      if (!hasAnyItem) return;
       this.beginPhotographerReveal();
       return;
     }
 
     if (event === 'photographer:upload') {
       if (this.room.status !== 'playing' || !gs || gs.gameId !== 'photographer' || gs.phase !== 'upload') return;
+      if (gs.mode === 'stories') {
+        cb?.({ ok: false, error: 'هذا الوضع مخصص للسواليف المكتوبة فقط' });
+        return;
+      }
       const dataUrl = typeof payload?.dataUrl === 'string' ? payload.dataUrl : '';
       if (!dataUrl.startsWith('data:image/jpeg;base64,') || dataUrl.length > 180_000) {
         cb?.({ ok: false, error: 'حجم الصورة كبير جداً أو الصيغة غير مدعومة' });
         return;
       }
-      const existing = gs.uploadedByPlayer[playerId] ?? [];
-      if (existing.length >= gs.requiredPhotos) {
+      const maxPhotos = gs.mode === 'cocktail' ? 1 : gs.requiredPhotos;
+      const existing = gs.uploadedPhotos[playerId] ?? [];
+      if (existing.length >= maxPhotos) {
         cb?.({ ok: false, error: 'رفعت الحد المطلوب من الصور' });
         return;
       }
       existing.push(dataUrl);
-      gs.uploadedByPlayer[playerId] = existing;
+      gs.uploadedPhotos[playerId] = existing;
+      this.touch();
+      cb?.({ ok: true });
+
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'photographer:submit_story') {
+      if (this.room.status !== 'playing' || !gs || gs.gameId !== 'photographer' || gs.phase !== 'upload') return;
+      if (gs.mode === 'photos') {
+        cb?.({ ok: false, error: 'هذا الوضع مخصص للصور فقط' });
+        return;
+      }
+      const story = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 240) : '';
+      if (story.length < 4) {
+        cb?.({ ok: false, error: 'اكتب سالفة أو موقف واضح من ٤ أحرف على الأقل' });
+        return;
+      }
+      const maxStories = gs.mode === 'cocktail' ? 1 : gs.requiredPhotos;
+      const existing = gs.uploadedStories[playerId] ?? [];
+      if (existing.length >= maxStories) {
+        cb?.({ ok: false, error: 'أرسلت الحد المطلوب من السواليف' });
+        return;
+      }
+      if (existing.some((s) => normalizeArabicText(s) === normalizeArabicText(story))) {
+        cb?.({ ok: false, error: 'سبق وأرسلت نفس السالفة!' });
+        return;
+      }
+      existing.push(story);
+      gs.uploadedStories[playerId] = existing;
       this.touch();
       cb?.({ ok: true });
 
@@ -643,10 +1140,22 @@ export class HostGameEngine {
 
     if (event === 'nosey:vote') {
       if (!gs || gs.gameId !== 'nosey' || gs.phase !== 'vote') return;
-      if (playerId === gs.noseyId) return;
-      const targetId = typeof payload?.targetId === 'string' ? payload.targetId : '';
-      if (!targetId || targetId === playerId || !this.room.players.some((p) => p.id === targetId)) return;
-      gs.votes[playerId] = targetId;
+      if (gs.outsiderIds.includes(playerId)) return;
+      const requiredCount = gs.outsiderIds.length;
+      const rawList = Array.isArray(payload?.targetIds)
+        ? (payload.targetIds as unknown[]).filter((x): x is string => typeof x === 'string')
+        : typeof payload?.targetId === 'string'
+          ? [payload.targetId]
+          : [];
+      const distinct = Array.from(new Set(rawList)).filter(
+        (id) => id !== playerId && this.room.players.some((p) => p.id === id)
+      );
+      if (distinct.length !== requiredCount) {
+        cb?.({ ok: false, error: `اختر ${requiredCount} لاعبين بالضبط` });
+        return;
+      }
+      gs.votes[playerId] = distinct;
+      cb?.({ ok: true });
       this.touch();
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
@@ -654,32 +1163,24 @@ export class HostGameEngine {
       return;
     }
 
-    if (event === 'nosey:turnaround_guess') {
-      if (!gs || gs.gameId !== 'nosey' || gs.phase !== 'turnaround') return;
-      if (playerId !== gs.noseyId || typeof payload?.questionText !== 'string') return;
-      gs.turnaroundChoice = payload.questionText;
-      this.touch();
-      this.triggerInstantAllDoneAdvance();
-      return;
-    }
-
     // === GAME 3: CONVINCING LIE ===
     if (event === 'lie:submit') {
       if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'bluff') return;
-      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 80) : '';
-      if (!text) {
+      const rawText = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 80) : '';
+      const cleaned = cleanBluffFormatting(rawText);
+      if (!cleaned) {
         cb?.({ ok: false, error: 'اكتب كذبة مقنعة أولاً' });
         return;
       }
-      if (isTruthMatch(text, gs.realAnswer)) {
+      if (isTruthMatch(cleaned, gs.realAnswer)) {
         cb?.({ ok: false, error: 'جبت الإجابة الصح! اكتب كذبة عشان تخدعهم' });
         return;
       }
-      if (isDuplicateLie(text, gs.lies, playerId)) {
+      if (isDuplicateLie(cleaned, gs.lies, playerId)) {
         cb?.({ ok: false, error: 'تم استخدام هذه الإجابة، اكتب كذبة مختلفة!' });
         return;
       }
-      gs.lies[playerId] = text;
+      gs.lies[playerId] = cleaned;
       this.touch();
       cb?.({ ok: true });
       if (!this.checkAutoAdvance()) {
@@ -697,6 +1198,40 @@ export class HostGameEngine {
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
       }
+      return;
+    }
+
+    if (event === 'lie:funny_vote') {
+      if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'round_result' || !gs.roundResult) return;
+      const entry = gs.shuffledEntries.find((e) => e.id === payload?.choiceId);
+      if (!entry || entry.isTruth || entry.authorId === playerId) return;
+
+      gs.funnyVotes[playerId] = entry.id;
+      const funnyScored = scoreConvincingLieFunniest({
+        entries: gs.shuffledEntries,
+        funnyVotes: gs.funnyVotes
+      });
+
+      for (const p of this.room.players) {
+        const prevBonus = gs.funnyBonusApplied[p.id] ?? 0;
+        const nextBonus = funnyScored.bonusByPlayer[p.id] ?? 0;
+        const delta = nextBonus - prevBonus;
+        if (delta !== 0) {
+          p.score += delta;
+          gs.roundResult.pointsEarned[p.id] = (gs.roundResult.pointsEarned[p.id] ?? 0) + delta;
+          gs.funnyBonusApplied[p.id] = nextBonus;
+        }
+      }
+
+      const funniestSet = new Set(funnyScored.funniestEntryIds);
+      gs.roundResult.entries = gs.roundResult.entries.map((e) => ({
+        ...e,
+        funnyVotes: funnyScored.funnyCounts[e.id] ?? 0,
+        isFunniest: funniestSet.has(e.id)
+      }));
+
+      this.touch();
+      this.broadcastRoom();
       return;
     }
 
@@ -739,30 +1274,12 @@ export class HostGameEngine {
         if (!this.checkAutoAdvance()) {
           this.broadcastRoom();
         }
-      } else if (gs.phase === 'clue_2_sabotage' && gs.selectedClues.length < 3) {
+      } else if (gs.phase === 'clue_2' && gs.selectedClues.length < 3) {
         gs.selectedClues.push(tile);
         this.touch();
         if (!this.checkAutoAdvance()) {
           this.broadcastRoom();
         }
-      }
-      return;
-    }
-
-    if (event === 'crime:murderer_sabotage') {
-      if (!gs || gs.gameId !== 'crime_scene' || gs.phase !== 'clue_2_sabotage') return;
-      if (playerId !== gs.murdererId || gs.sabotageUsed) return;
-      const idx = gs.selectedClues.indexOf(typeof payload?.replaceTile === 'string' ? payload.replaceTile : '');
-      const withTile = typeof payload?.withTile === 'string' ? payload.withTile : '';
-      if (idx === -1 || !gs.forensicTiles.includes(withTile) || gs.selectedClues.includes(withTile)) return;
-
-      gs.sabotagedTileFrom = gs.selectedClues[idx];
-      gs.sabotagedTileTo = withTile;
-      gs.selectedClues[idx] = withTile;
-      gs.sabotageUsed = true;
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
       }
       return;
     }
@@ -780,22 +1297,10 @@ export class HostGameEngine {
       return;
     }
 
-    if (event === 'crime:last_bullet') {
-      if (!gs || gs.gameId !== 'crime_scene' || gs.phase !== 'last_bullet') return;
-      if (playerId !== gs.murdererId) return;
-      const targetId = typeof payload?.targetId === 'string' ? payload.targetId : '';
-      if (!targetId || targetId === gs.murdererId || !this.room.players.some((p) => p.id === targetId)) return;
-      gs.lastBulletTargetId = targetId;
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
     // === GAME 6: TRADING MARKET ===
     if (event === 'market:propose_trade') {
       if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
+      this.pruneExpiredOffers();
       const toId = typeof payload?.toId === 'string' ? payload.toId : '';
       const toPlayer = this.room.players.find((p) => p.id === toId);
       if (!toPlayer || toPlayer.id === playerId) {
@@ -817,6 +1322,7 @@ export class HostGameEngine {
         return;
       }
 
+      const now = Date.now();
       gs.offers.push({
         id: genId(),
         fromId: playerId,
@@ -827,7 +1333,9 @@ export class HostGameEngine {
         offerItems,
         requestCash,
         requestItems,
-        status: 'pending'
+        status: 'pending',
+        createdAt: now,
+        expiresAt: now + OFFER_TTL_MS
       });
       this.touch();
       cb?.({ ok: true });
@@ -837,11 +1345,13 @@ export class HostGameEngine {
 
     if (event === 'market:respond_trade') {
       if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
+      this.pruneExpiredOffers();
       const offer = gs.offers.find(
         (o) => o.id === payload?.offerId && o.toId === playerId && o.status === 'pending'
       );
       if (!offer) {
-        cb?.({ ok: false, error: 'العرض لم يعد متاحاً' });
+        cb?.({ ok: false, error: 'انتهت صلاحية العرض أو لم يعد متاحاً' });
+        this.broadcastRoom();
         return;
       }
       if (!payload?.accept) {
@@ -874,6 +1384,23 @@ export class HostGameEngine {
       gs.cash[offer.toId] = res.nextTo.cash;
       gs.inventories[offer.toId] = res.nextTo.inventory;
       offer.status = 'accepted';
+
+      const itemById = new Map(gs.roundItems.map((i) => [i.id, i]));
+      const describeSide = (c: number, items: Record<string, number>) => {
+        const parts: string[] = [];
+        if (c > 0) parts.push(`${c} ريال`);
+        for (const [itemId, q] of Object.entries(items)) {
+          if (q > 0) parts.push(`${itemById.get(itemId)?.emoji ?? ''} ${itemById.get(itemId)?.name ?? itemId} ×${q}`);
+        }
+        return parts.join(' + ') || 'بدون مقابل';
+      };
+      gs.tradeFeed.unshift({
+        id: genId(),
+        text: `صفقة تمت 🤝: ${offer.fromName} (${describeSide(offer.offerCash, offer.offerItems)}) ⇄ ${offer.toName} (${describeSide(offer.requestCash, offer.requestItems)})`,
+        ts: Date.now()
+      });
+      gs.tradeFeed = gs.tradeFeed.slice(0, 12);
+
       this.touch();
       cb?.({ ok: true });
       this.broadcastRoom();
@@ -882,6 +1409,7 @@ export class HostGameEngine {
 
     if (event === 'market:cancel_trade') {
       if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
+      this.pruneExpiredOffers();
       const offer = gs.offers.find(
         (o) => o.id === payload?.offerId && o.fromId === playerId && o.status === 'pending'
       );
@@ -893,8 +1421,20 @@ export class HostGameEngine {
     }
 
     // === GAME 7: AL-HADHB COURT ===
+    if (event === 'court:ready_plead') {
+      if (!gs || gs.gameId !== 'al_hadhb_court' || gs.phase !== 'indictment') return;
+      if (!gs.readyToPleadIds.includes(playerId)) {
+        gs.readyToPleadIds.push(playerId);
+      }
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
     if (event === 'court:throw_evidence') {
-      if (!gs || gs.gameId !== 'al_hadhb_court' || (gs.phase !== 'evidence' && gs.phase !== 'pleading')) return;
+      if (!gs || gs.gameId !== 'al_hadhb_court' || gs.phase !== 'pleading') return;
       const cards = gs.evidenceByPlayer[playerId];
       if (!cards) return;
       const card = cards.find((c) => c.id === payload?.cardId && !c.thrown);
@@ -904,6 +1444,7 @@ export class HostGameEngine {
         id: card.id,
         authorId: playerId,
         authorName: player.name,
+        side: gs.lawyerSides[playerId],
         text: card.text,
         thrownAt: Date.now()
       };
@@ -913,6 +1454,16 @@ export class HostGameEngine {
         this.transport.sendToPlayer(p.id, 'court:evidence_bomb', bomb);
       }
       this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'court:gavel') {
+      if (!gs || gs.gameId !== 'al_hadhb_court' || gs.phase === 'round_result') return;
+      if (playerId !== gs.judgeId) return;
+      this.touch();
+      for (const p of this.getConnectedPlayers()) {
+        this.transport.sendToPlayer(p.id, 'court:gavel', { judgeName: player.name });
+      }
       return;
     }
 
@@ -938,6 +1489,372 @@ export class HostGameEngine {
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
       }
+      return;
+    }
+
+    // === GAME 8: TABOO ===
+    if (event === 'taboo:shuffle_teams') {
+      if (!isHost || !gs || gs.gameId !== 'taboo' || gs.phase !== 'setup') return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      gs.teams = balanceTabooTeams(activeIds);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'taboo:swap_team') {
+      if (!isHost || !gs || gs.gameId !== 'taboo' || gs.phase !== 'setup') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!gs.teams[targetId]) return;
+      const nextTeam: TabooTeam = gs.teams[targetId] === 'falcons' ? 'wolves' : 'falcons';
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const currentTeamCount = activeIds.filter((id) => gs.teams[id] === gs.teams[targetId]).length;
+      if (currentTeamCount <= 2) {
+        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
+        return;
+      }
+      gs.teams[targetId] = nextTeam;
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'taboo:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'taboo' || gs.phase !== 'setup') return;
+      this.beginTabooTurn('falcons');
+      return;
+    }
+
+    if (event === 'taboo:correct') {
+      if (!gs || gs.gameId !== 'taboo' || gs.phase !== 'turn') return;
+      if (playerId !== gs.describerId) return;
+      gs.turnPoints += 1;
+      gs.correctCount += 1;
+      gs.teamScores[gs.activeTeam] += 1;
+      gs.lastActionNotice = '✅ كلمة صحيحة! +١ نقطة';
+      this.drawNextTabooCard(gs);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'taboo:skip') {
+      if (!gs || gs.gameId !== 'taboo' || gs.phase !== 'turn') return;
+      if (playerId !== gs.describerId) return;
+      if (gs.skipsUsed >= gs.maxSkips) return;
+      gs.skipsUsed += 1;
+      gs.lastActionNotice = `⏭️ تخطي (${gs.skipsUsed}/${gs.maxSkips})`;
+      this.drawNextTabooCard(gs);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'taboo:buzz') {
+      if (!gs || gs.gameId !== 'taboo' || gs.phase !== 'turn') return;
+      const callerTeam = gs.teams[playerId];
+      if (!callerTeam || callerTeam === gs.activeTeam) return;
+      const now = Date.now();
+      if (now < gs.buzzerLockedUntil) {
+        cb?.({ ok: false, error: 'الزمارة في فترة تهدئة لحظية' });
+        return;
+      }
+      gs.buzzerLockedUntil = now + 1500;
+      gs.turnPoints -= 1;
+      gs.buzzCount += 1;
+      gs.teamScores[gs.activeTeam] -= 1;
+      gs.lastActionNotice = '🚨 زمارة مخالفة! -١ نقطة';
+      this.drawNextTabooCard(gs);
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    // === GAME 9: TIME BOMB ===
+    if (event === 'bomb:pass') {
+      if (!gs || gs.gameId !== 'time_bomb' || gs.phase !== 'active') return;
+      if (playerId !== gs.bombHolderId) return;
+      const now = Date.now();
+      if (now < gs.receiveLockedUntil) {
+        cb?.({ ok: false, error: 'قل إجابتك أولاً قبل التمرير!' });
+        return;
+      }
+      const connected = this.getConnectedPlayers();
+      const others = connected.filter((p) => p.id !== playerId);
+      if (others.length === 0) return;
+
+      let nextTargetId = typeof payload?.targetId === 'string' ? payload.targetId : '';
+      if (!nextTargetId || !others.some((p) => p.id === nextTargetId)) {
+        const myIdx = connected.findIndex((p) => p.id === playerId);
+        nextTargetId = connected[(myIdx + 1) % connected.length].id;
+      }
+
+      gs.lastPasserId = playerId;
+      gs.bombHolderId = nextTargetId;
+      gs.passCount += 1;
+      gs.receiveLockedUntil = now + 800;
+      gs.vetoWindowEndsAt = now + 2500;
+      gs.vetoVoterIds = [];
+      gs.vetoAlert = undefined;
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'bomb:veto') {
+      if (!gs || gs.gameId !== 'time_bomb' || gs.phase !== 'active') return;
+      const now = Date.now();
+      if (!gs.lastPasserId || now > gs.vetoWindowEndsAt) return;
+      if (playerId === gs.lastPasserId) return;
+      if (!gs.vetoVoterIds.includes(playerId)) {
+        gs.vetoVoterIds.push(playerId);
+      }
+      const threshold = getTimeBombVetoThreshold(this.getConnectedPlayers().length);
+      if (gs.vetoVoterIds.length >= threshold) {
+        gs.bombHolderId = gs.lastPasserId;
+        gs.lastPasserId = undefined;
+        gs.vetoWindowEndsAt = 0;
+        gs.vetoVoterIds = [];
+        gs.receiveLockedUntil = now + 800;
+        gs.vetoAlert = '🚫 تم رفض الإجابة! ارتدت القنبلة إليك!';
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    // === GAME 10: WHISPER CHAIN ===
+    if (event === 'whisper:submit_rumor') {
+      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'write_rumor') return;
+      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 160) : '';
+      if (text.length < 4) {
+        cb?.({ ok: false, error: 'اكتب إشاعة واضحة من ٤ أحرف على الأقل' });
+        return;
+      }
+      const chain = gs.chains.find((c) => c.originPlayerId === playerId);
+      if (!chain) return;
+      chain.steps[0] = { stepIndex: 0, authorId: playerId, text };
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'whisper:open_flash') {
+      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'relay_step') return;
+      const chain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === playerId);
+      if (!chain || gs.flashOpenedAt[playerId]) return;
+      const now = Date.now();
+      gs.flashOpenedAt[playerId] = now;
+      gs.flashExpiresAt[playerId] = now + 7000;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'whisper:submit_rewrite') {
+      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'relay_step') return;
+      const chain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === playerId);
+      if (!chain) return;
+      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 160) : '';
+      if (text.length < 2) {
+        cb?.({ ok: false, error: 'أعد كتابة ما تذكرته أولاً' });
+        return;
+      }
+      chain.steps[gs.currentStep] = { stepIndex: gs.currentStep, authorId: playerId, text };
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'whisper:next_chain') {
+      if (!isHost || !gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'reveal_chains') return;
+      if (gs.revealChainIndex + 1 < gs.chains.length) {
+        gs.revealChainIndex += 1;
+        this.schedulePhaseTimer(18, () => this.advanceWhisperReveal());
+        this.broadcastRoom();
+      } else {
+        this.beginWhisperAwardVote();
+      }
+      return;
+    }
+
+    if (event === 'whisper:vote_awards') {
+      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'vote_awards') return;
+      const distortedChainId =
+        typeof payload?.distortedChainId === 'string' ? payload.distortedChainId : '';
+      const memoryPlayerId =
+        typeof payload?.memoryPlayerId === 'string' ? payload.memoryPlayerId : '';
+      if (distortedChainId && gs.chains.some((c) => c.chainId === distortedChainId)) {
+        gs.distortedVotes[playerId] = distortedChainId;
+      }
+      if (memoryPlayerId && memoryPlayerId !== playerId && this.room.players.some((p) => p.id === memoryPlayerId)) {
+        gs.memoryVotes[playerId] = memoryPlayerId;
+      }
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    // === GAME 11: CODENAMES ===
+    if (event === 'codenames:shuffle_teams') {
+      if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      gs.teams = balanceCodenamesTeams(activeIds);
+      this.assignCodenamesSpymasters(gs, activeIds);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'codenames:swap_spymasters') {
+      if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const redIds = activeIds.filter((id) => gs.teams[id] === 'red');
+      const blueIds = activeIds.filter((id) => gs.teams[id] === 'blue');
+      if (redIds.length > 1) {
+        const nextRedIdx = (redIds.indexOf(gs.redSpymasterId) + 1) % redIds.length;
+        gs.redSpymasterId = redIds[nextRedIdx];
+      }
+      if (blueIds.length > 1) {
+        const nextBlueIdx = (blueIds.indexOf(gs.blueSpymasterId) + 1) % blueIds.length;
+        gs.blueSpymasterId = blueIds[nextBlueIdx];
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'codenames:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
+      this.beginCodenamesCluePhase();
+      return;
+    }
+
+    if (event === 'codenames:submit_clue') {
+      if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'clue') return;
+      const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+      if (playerId !== activeSpy) return;
+      const check = validateCodenamesClue(
+        String(payload?.word ?? ''),
+        Number(payload?.number ?? 0),
+        gs.board
+      );
+      if (!check.ok || !check.word || !check.number) {
+        cb?.({ ok: false, error: check.error || 'تلميح غير صالح' });
+        return;
+      }
+      gs.activeClue = { word: check.word, number: check.number, authorName: player.name };
+      gs.guessesMadeThisTurn = 0;
+      gs.guessesAllowedThisTurn = check.number + 1;
+      gs.turnNotice = undefined;
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'codenames:toggle_select') {
+      if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'guess') return;
+      const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+      if (gs.teams[playerId] !== gs.activeTeam || playerId === activeSpy) return;
+      const idx = Math.floor(Number(payload?.index));
+      const tile = gs.board[idx];
+      if (!tile || tile.revealed) return;
+      if (tile.selectedByIds.includes(playerId)) {
+        tile.selectedByIds = tile.selectedByIds.filter((id) => id !== playerId);
+      } else {
+        tile.selectedByIds.push(playerId);
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'codenames:confirm_reveal') {
+      if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'guess') return;
+      const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+      if (gs.teams[playerId] !== gs.activeTeam || playerId === activeSpy) return;
+      const idx = Math.floor(Number(payload?.index));
+      const tile = gs.board[idx];
+      if (!tile || tile.revealed) return;
+
+      tile.revealed = true;
+      tile.selectedByIds = [];
+      gs.guessesMadeThisTurn += 1;
+      this.touch();
+
+      if (tile.color === 'bomb') {
+        const winnerTeam: CodenamesTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+        this.finishCodenamesRound(winnerTeam, 'bomb', gs.activeTeam);
+        return;
+      }
+
+      if (tile.color === gs.activeTeam) {
+        for (const p of this.room.players) {
+          if (gs.teams[p.id] === gs.activeTeam) {
+            p.score += 20;
+          }
+        }
+        const remainingOwn = gs.board.filter((t) => t.color === gs.activeTeam && !t.revealed).length;
+        if (remainingOwn === 0) {
+          this.finishCodenamesRound(gs.activeTeam, 'words');
+          return;
+        }
+        if (gs.guessesMadeThisTurn >= gs.guessesAllowedThisTurn) {
+          this.switchCodenamesTurn(
+            `انتهت محاولات الدور (${gs.guessesAllowedThisTurn})، انتقل الدور للفريق الآخر!`
+          );
+          return;
+        }
+        gs.turnNotice = `🎯 كلمة صحيحة! (+٢٠ للفريق)`;
+        this.broadcastRoom();
+        return;
+      }
+
+      if (tile.color === 'neutral') {
+        this.switchCodenamesTurn(`كلمة محايدة! انتقل الدور للفريق الآخر`);
+        return;
+      }
+
+      // Opposing team's card
+      const otherTeam: CodenamesTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+      for (const p of this.room.players) {
+        if (gs.teams[p.id] === otherTeam) {
+          p.score += 20;
+        }
+      }
+      const remainingOther = gs.board.filter((t) => t.color === otherTeam && !t.revealed).length;
+      if (remainingOther === 0) {
+        this.finishCodenamesRound(otherTeam, 'words');
+        return;
+      }
+      this.switchCodenamesTurn(`كشفتم كلمة الخصم (+٢٠ لهم)! انتقل الدور`);
+      return;
+    }
+
+    if (event === 'codenames:end_turn') {
+      if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'guess') return;
+      const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+      if (gs.teams[playerId] !== gs.activeTeam || playerId === activeSpy) return;
+      if (gs.guessesMadeThisTurn < 1) {
+        cb?.({ ok: false, error: 'اكشف بطاقة واحدة على الأقل قبل إنهاء الدور' });
+        return;
+      }
+      cb?.({ ok: true });
+      this.switchCodenamesTurn('تم إنهاء الدور، الآن دور الفريق الآخر');
     }
   }
 
@@ -949,8 +1866,7 @@ export class HostGameEngine {
         return gs.phase === 'upload' || gs.phase === 'vote';
       case 'nosey':
         if (gs.phase === 'input') return true;
-        if (gs.phase === 'vote') return playerId !== gs.noseyId;
-        if (gs.phase === 'turnaround') return playerId === gs.noseyId;
+        if (gs.phase === 'vote') return !gs.outsiderIds.includes(playerId);
         return false;
       case 'convincing_lie':
         return gs.phase === 'bluff' || gs.phase === 'vote';
@@ -959,17 +1875,23 @@ export class HostGameEngine {
         if (gs.phase === 'guess') return playerId !== gs.transmitterId;
         return false;
       case 'crime_scene':
-        if (gs.phase === 'clue_1') return playerId === gs.eyewitnessId;
-        if (gs.phase === 'clue_2_sabotage') {
-          return playerId === gs.eyewitnessId || playerId === gs.murdererId;
-        }
+        if (gs.phase === 'clue_1' || gs.phase === 'clue_2') return playerId === gs.eyewitnessId;
         if (gs.phase === 'dual_vote') {
           return playerId !== gs.murdererId && playerId !== gs.eyewitnessId;
         }
-        if (gs.phase === 'last_bullet') return playerId === gs.murdererId;
         return false;
       case 'al_hadhb_court':
-        return gs.phase === 'verdict';
+        return gs.phase === 'indictment' || gs.phase === 'verdict';
+      case 'whisper_chain':
+        if (gs.phase === 'write_rumor') return gs.chains.some((c) => c.originPlayerId === playerId);
+        if (gs.phase === 'relay_step') return gs.chains.some((c) => c.assigneeOrder[gs.currentStep] === playerId);
+        if (gs.phase === 'vote_awards') return true;
+        return false;
+      case 'codenames':
+        if (gs.phase === 'clue') {
+          return playerId === (gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId);
+        }
+        return false;
       default:
         return false;
     }
@@ -980,13 +1902,20 @@ export class HostGameEngine {
     if (!gs) return false;
     switch (gs.gameId) {
       case 'photographer':
-        if (gs.phase === 'upload') return (gs.uploadedByPlayer[playerId]?.length ?? 0) >= gs.requiredPhotos;
+        if (gs.phase === 'upload') {
+          const pCount = gs.uploadedPhotos[playerId]?.length ?? 0;
+          const sCount = gs.uploadedStories[playerId]?.length ?? 0;
+          if (gs.mode === 'photos') return pCount >= gs.requiredPhotos;
+          if (gs.mode === 'stories') return sCount >= gs.requiredPhotos;
+          return pCount >= 1 && sCount >= 1;
+        }
         if (gs.phase === 'vote') return Boolean(gs.votes[playerId]);
         return false;
       case 'nosey':
         if (gs.phase === 'input') return gs.numbers[playerId] !== undefined;
-        if (gs.phase === 'vote') return playerId === gs.noseyId || Boolean(gs.votes[playerId]);
-        if (gs.phase === 'turnaround') return playerId !== gs.noseyId || Boolean(gs.turnaroundChoice);
+        if (gs.phase === 'vote') {
+          return gs.outsiderIds.includes(playerId) || (gs.votes[playerId]?.length ?? 0) === gs.outsiderIds.length;
+        }
         return false;
       case 'convincing_lie':
         if (gs.phase === 'bluff') return gs.lies[playerId] !== undefined;
@@ -998,21 +1927,36 @@ export class HostGameEngine {
         return false;
       case 'crime_scene':
         if (gs.phase === 'clue_1') return playerId !== gs.eyewitnessId || gs.selectedClues.length >= 2;
-        if (gs.phase === 'clue_2_sabotage') {
-          if (playerId === gs.eyewitnessId) return gs.selectedClues.length >= 3;
-          if (playerId === gs.murdererId) return gs.sabotageUsed;
-          return true;
-        }
+        if (gs.phase === 'clue_2') return playerId !== gs.eyewitnessId || gs.selectedClues.length >= 3;
         if (gs.phase === 'dual_vote') {
           return playerId === gs.murdererId || playerId === gs.eyewitnessId || Boolean(gs.votes[playerId]);
         }
-        if (gs.phase === 'last_bullet') return playerId !== gs.murdererId || Boolean(gs.lastBulletTargetId);
         return false;
       case 'al_hadhb_court':
+        if (gs.phase === 'indictment') return gs.readyToPleadIds.includes(playerId);
         if (gs.phase === 'verdict') {
           const rated = Boolean(gs.ratings[playerId]);
           if (playerId === gs.judgeId) return Boolean(gs.verdict) && rated;
           return rated;
+        }
+        return false;
+      case 'whisper_chain':
+        if (gs.phase === 'write_rumor') {
+          const c = gs.chains.find((ch) => ch.originPlayerId === playerId);
+          return Boolean(c?.steps[0]);
+        }
+        if (gs.phase === 'relay_step') {
+          const c = gs.chains.find((ch) => ch.assigneeOrder[gs.currentStep] === playerId);
+          return !c || Boolean(c.steps[gs.currentStep]);
+        }
+        if (gs.phase === 'vote_awards') {
+          return Boolean(gs.distortedVotes[playerId]) && Boolean(gs.memoryVotes[playerId]);
+        }
+        return false;
+      case 'codenames':
+        if (gs.phase === 'clue') {
+          const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+          return playerId !== activeSpy || Boolean(gs.activeClue);
         }
         return false;
       default:
@@ -1023,22 +1967,40 @@ export class HostGameEngine {
   private buildClientGameState(viewerId: string): ActiveGameClientState | null {
     const gs = this.room.gameState;
     if (!gs) return null;
+    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
+    const findAvatar = (id: string) => this.room.players.find((p) => p.id === id)?.avatar ?? '🎭';
 
     if (gs.gameId === 'photographer') {
-      const current = gs.photoQueue[gs.currentPhotoIndex];
-      const totalUploadedPhotos = Object.values(gs.uploadedByPlayer).reduce(
-        (sum, arr) => sum + arr.length,
-        0
-      );
+      const current = gs.itemQueue[gs.currentPhotoIndex];
+      const uploadedPhotoCount = gs.uploadedPhotos[viewerId]?.length ?? 0;
+      const uploadedStoryCount = gs.uploadedStories[viewerId]?.length ?? 0;
+      const totalUploadedPhotos =
+        Object.values(gs.uploadedPhotos).reduce((sum, arr) => sum + arr.length, 0) +
+        Object.values(gs.uploadedStories).reduce((sum, arr) => sum + arr.length, 0);
+
+      const uploadedCount =
+        gs.mode === 'photos'
+          ? uploadedPhotoCount
+          : gs.mode === 'stories'
+            ? uploadedStoryCount
+            : Math.min(1, uploadedPhotoCount) + Math.min(1, uploadedStoryCount);
+
       return {
         gameId: 'photographer',
+        mode: gs.mode,
         phase: gs.phase,
-        requiredPhotos: gs.requiredPhotos,
-        uploadedCount: gs.uploadedByPlayer[viewerId]?.length ?? 0,
+        requiredPhotos: gs.mode === 'cocktail' ? 2 : gs.requiredPhotos,
+        uploadedCount,
+        uploadedPhotoCount,
+        uploadedStoryCount,
         totalUploadedPhotos,
-        currentPhotoDataUrl: gs.phase === 'upload' ? undefined : current?.dataUrl,
+        currentItemKind: gs.phase === 'upload' ? undefined : current?.kind,
+        currentPhotoDataUrl:
+          gs.phase !== 'upload' && current?.kind === 'photo' ? current.content : undefined,
+        currentStoryText:
+          gs.phase !== 'upload' && current?.kind === 'story' ? current.content : undefined,
         currentPhotoIndex: gs.currentPhotoIndex,
-        totalPhotos: gs.photoQueue.length,
+        totalPhotos: gs.itemQueue.length,
         isActualPhotographer: current ? current.ownerId === viewerId : false,
         myVoteTargetId: gs.votes[viewerId],
         roundResult: gs.roundResult
@@ -1046,12 +2008,20 @@ export class HostGameEngine {
     }
 
     if (gs.gameId === 'nosey') {
-      const isNosey = viewerId === gs.noseyId;
+      const isNosey = gs.outsiderIds.includes(viewerId);
+      const fellowNoseyNames = isNosey
+        ? gs.outsiderIds.filter((id) => id !== viewerId).map(findName)
+        : undefined;
+      const submissionValues = this.room.players
+        .filter((p) => gs.numbers[p.id] !== undefined)
+        .map((p) => gs.numbers[p.id]);
       return {
         gameId: 'nosey',
         phase: gs.phase,
         myQuestion: isNosey ? gs.decoyQuestion : gs.realQuestion,
         isNosey,
+        outsiderCount: gs.outsiderIds.length,
+        fellowNoseyNames: fellowNoseyNames && fellowNoseyNames.length > 0 ? fellowNoseyNames : undefined,
         realQuestion: gs.phase !== 'input' ? gs.realQuestion : undefined,
         submissions:
           gs.phase !== 'input'
@@ -1064,15 +2034,23 @@ export class HostGameEngine {
                   value: gs.numbers[p.id]
                 }))
             : undefined,
-        myVoteTargetId: gs.votes[viewerId],
-        turnaroundOptions: gs.phase === 'turnaround' && isNosey ? gs.turnaroundOptions : undefined,
-        turnaroundSelected: isNosey ? gs.turnaroundChoice : undefined,
-        caughtNoseyId: gs.phase === 'turnaround' ? gs.noseyId : undefined,
+        stats: gs.phase !== 'input' ? computeNoseyStats(submissionValues) : undefined,
+        myVoteTargetIds: gs.votes[viewerId],
         roundResult: gs.roundResult
       };
     }
 
     if (gs.gameId === 'convincing_lie') {
+      const viewerRoundResult = gs.roundResult
+        ? {
+            ...gs.roundResult,
+            entries: gs.roundResult.entries.map((e) => ({
+              ...e,
+              isMine: e.authorId === viewerId
+            }))
+          }
+        : undefined;
+
       return {
         gameId: 'convincing_lie',
         phase: gs.phase,
@@ -1088,20 +2066,21 @@ export class HostGameEngine {
               }))
             : undefined,
         myVoteChoiceId: gs.votes[viewerId],
-        roundResult: gs.roundResult
+        myFunnyChoiceId: gs.funnyVotes[viewerId],
+        roundResult: viewerRoundResult
       };
     }
 
     if (gs.gameId === 'frequency') {
       const isTransmitter = viewerId === gs.transmitterId;
-      const transmitter = this.room.players.find((p) => p.id === gs.transmitterId);
       return {
         gameId: 'frequency',
         phase: gs.phase,
+        difficulty: gs.difficulty,
         leftLabel: gs.leftLabel,
         rightLabel: gs.rightLabel,
         transmitterId: gs.transmitterId,
-        transmitterName: transmitter?.name ?? 'المرسل',
+        transmitterName: findName(gs.transmitterId) || 'المرسل',
         isTransmitter,
         secretTarget: isTransmitter || gs.phase === 'reveal' ? gs.secretTarget : undefined,
         clue: gs.clue || undefined,
@@ -1114,30 +2093,39 @@ export class HostGameEngine {
       const myRole: CrimeSceneClientState['myRole'] =
         viewerId === gs.murdererId
           ? 'murderer'
-          : viewerId === gs.eyewitnessId
-            ? 'eyewitness'
-            : 'detective';
-      const murderer = this.room.players.find((p) => p.id === gs.murdererId);
-      const showSecret = myRole === 'murderer' || myRole === 'eyewitness' || gs.phase === 'round_result';
+          : viewerId === gs.accompliceId
+            ? 'accomplice'
+            : viewerId === gs.eyewitnessId
+              ? 'eyewitness'
+              : 'detective';
+      const showMurderTeam =
+        myRole === 'murderer' ||
+        myRole === 'accomplice' ||
+        myRole === 'eyewitness' ||
+        gs.phase === 'round_result';
+      const showAccomplice =
+        myRole === 'murderer' || myRole === 'accomplice' || gs.phase === 'round_result';
 
       return {
         gameId: 'crime_scene',
         phase: gs.phase,
         myRole,
-        murdererId: showSecret ? gs.murdererId : undefined,
-        murdererName: showSecret ? murderer?.name : undefined,
-        trueCrimeTool: showSecret ? gs.trueCrimeTool : undefined,
+        hasAccomplice: gs.hasAccomplice,
+        murdererId: showMurderTeam ? gs.murdererId : undefined,
+        murdererName: showMurderTeam ? findName(gs.murdererId) : undefined,
+        accompliceId: showAccomplice ? gs.accompliceId : undefined,
+        accompliceName: showAccomplice && gs.accompliceId ? findName(gs.accompliceId) : undefined,
+        trueCrimeTool: showMurderTeam ? gs.trueCrimeTool : undefined,
         profiles: gs.profiles,
         forensicTiles: gs.forensicTiles,
         selectedClues: gs.selectedClues,
-        sabotageUsed: gs.sabotageUsed,
         myVote: gs.votes[viewerId],
-        lastBulletTargetId: gs.lastBulletTargetId,
         roundResult: gs.roundResult
       };
     }
 
     if (gs.gameId === 'trading_market') {
+      this.pruneExpiredOffers();
       return {
         gameId: 'trading_market',
         phase: gs.phase,
@@ -1153,6 +2141,7 @@ export class HostGameEngine {
         })),
         incomingOffers: gs.offers.filter((o) => o.toId === viewerId && o.status === 'pending'),
         outgoingOffers: gs.offers.filter((o) => o.fromId === viewerId && o.status === 'pending'),
+        tradeFeed: gs.tradeFeed,
         roundResult: gs.roundResult
       };
     }
@@ -1166,17 +2155,18 @@ export class HostGameEngine {
             : viewerId === gs.defendantId
               ? 'defendant'
               : 'lawyer_witness';
-      const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
       return {
         gameId: 'al_hadhb_court',
         phase: gs.phase,
         myRole,
+        myLawyerSide: gs.lawyerSides[viewerId],
         judgeId: gs.judgeId,
         judgeName: findName(gs.judgeId),
         plaintiffId: gs.plaintiffId,
         plaintiffName: findName(gs.plaintiffId),
         defendantId: gs.defendantId,
         defendantName: findName(gs.defendantId),
+        lawyerSides: gs.lawyerSides,
         chargeText: gs.chargeText,
         compensationText: gs.compensationText,
         myEvidenceCards: gs.evidenceByPlayer[viewerId] ?? [],
@@ -1184,6 +2174,135 @@ export class HostGameEngine {
         verdict: gs.verdict,
         myRatingTargetId: gs.ratings[viewerId]?.targetId,
         myRatingStars: gs.ratings[viewerId]?.stars,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'taboo') {
+      const myTeam = gs.teams[viewerId] ?? 'falcons';
+      const isDescriber = viewerId === gs.describerId;
+      const isOpponent = myTeam !== gs.activeTeam;
+      const showCard = gs.phase === 'turn' && (isDescriber || isOpponent);
+      return {
+        gameId: 'taboo',
+        phase: gs.phase,
+        teams: gs.teams,
+        myTeam,
+        teamScores: gs.teamScores,
+        activeTeam: gs.activeTeam,
+        describerId: gs.describerId,
+        describerName: findName(gs.describerId),
+        isDescriber,
+        isOpponent,
+        skipsUsed: gs.skipsUsed,
+        maxSkips: gs.maxSkips,
+        turnPoints: gs.turnPoints,
+        buzzerLockedUntil: gs.buzzerLockedUntil,
+        lastActionNotice: gs.lastActionNotice,
+        card: showCard ? gs.currentCard : undefined,
+        turnSummary: gs.turnSummary,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'time_bomb') {
+      const now = Date.now();
+      const connectedCount = this.getConnectedPlayers().length;
+      const vetoThreshold = getTimeBombVetoThreshold(connectedCount);
+      const vetoActive = Boolean(gs.lastPasserId) && now <= gs.vetoWindowEndsAt;
+      return {
+        gameId: 'time_bomb',
+        phase: gs.phase,
+        bombHolderId: gs.bombHolderId,
+        bombHolderName: findName(gs.bombHolderId),
+        amIHolder: viewerId === gs.bombHolderId,
+        prompt: gs.prompt,
+        passCount: gs.passCount,
+        canPassNow: viewerId === gs.bombHolderId && now >= gs.receiveLockedUntil,
+        vetoActive,
+        canVeto: vetoActive && viewerId !== gs.lastPasserId,
+        vetoCount: gs.vetoVoterIds.length,
+        vetoThreshold,
+        alreadyVetoed: gs.vetoVoterIds.includes(viewerId),
+        lastPasserId: gs.lastPasserId,
+        lastPasserName: gs.lastPasserId ? findName(gs.lastPasserId) : undefined,
+        vetoAlert: gs.vetoAlert,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'whisper_chain') {
+      const mapChain = (c: WhisperChainInternal): WhisperChainView => ({
+        chainId: c.chainId,
+        originPlayerId: c.originPlayerId,
+        originPlayerName: findName(c.originPlayerId),
+        steps: c.steps
+          .filter(Boolean)
+          .map((s) => ({
+            stepIndex: s.stepIndex,
+            authorId: s.authorId,
+            authorName: findName(s.authorId),
+            authorAvatar: findAvatar(s.authorId),
+            text: s.text
+          }))
+      });
+
+      const myOriginChain = gs.chains.find((c) => c.originPlayerId === viewerId);
+      const myStepChain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === viewerId);
+      const prevStep = myStepChain?.steps[gs.currentStep - 1];
+      const openedAt = gs.flashOpenedAt[viewerId];
+      const expiresAt = gs.flashExpiresAt[viewerId];
+      const canSeeFlash = Boolean(openedAt && expiresAt && Date.now() <= expiresAt);
+
+      return {
+        gameId: 'whisper_chain',
+        phase: gs.phase,
+        currentStep: gs.currentStep,
+        totalSteps: gs.totalSteps,
+        myRumor: myOriginChain?.steps[0]?.text,
+        incomingText:
+          gs.phase === 'relay_step' && canSeeFlash && prevStep ? prevStep.text : undefined,
+        flashOpenedAt: openedAt,
+        flashExpiresAt: expiresAt,
+        myStepSubmitted: Boolean(myStepChain?.steps[gs.currentStep]),
+        revealedChains:
+          gs.phase === 'reveal_chains' || gs.phase === 'vote_awards' || gs.phase === 'round_result'
+            ? gs.chains.map(mapChain)
+            : undefined,
+        revealChainIndex: gs.revealChainIndex,
+        myDistortedVoteChainId: gs.distortedVotes[viewerId],
+        myMemoryVotePlayerId: gs.memoryVotes[viewerId],
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'codenames') {
+      const myTeam = gs.teams[viewerId] ?? 'red';
+      const isSpymaster = viewerId === gs.redSpymasterId || viewerId === gs.blueSpymasterId;
+      return {
+        gameId: 'codenames',
+        phase: gs.phase,
+        teams: gs.teams,
+        myTeam,
+        redSpymasterId: gs.redSpymasterId,
+        redSpymasterName: findName(gs.redSpymasterId),
+        blueSpymasterId: gs.blueSpymasterId,
+        blueSpymasterName: findName(gs.blueSpymasterId),
+        isSpymaster,
+        activeTeam: gs.activeTeam,
+        board: gs.board.map((tile) => ({
+          index: tile.index,
+          word: tile.word,
+          revealed: tile.revealed,
+          color: isSpymaster || tile.revealed || gs.phase === 'round_result' ? tile.color : undefined,
+          selectedByIds: tile.selectedByIds
+        })),
+        redRemaining: gs.board.filter((t) => t.color === 'red' && !t.revealed).length,
+        blueRemaining: gs.board.filter((t) => t.color === 'blue' && !t.revealed).length,
+        activeClue: gs.activeClue,
+        guessesMadeThisTurn: gs.guessesMadeThisTurn,
+        guessesAllowedThisTurn: gs.guessesAllowedThisTurn,
+        turnNotice: gs.turnNotice,
         roundResult: gs.roundResult
       };
     }
@@ -1207,6 +2326,7 @@ export class HostGameEngine {
       myPlayerId: viewerId,
       status: this.room.status,
       selectedGameId: this.room.selectedGameId,
+      photographerMode: this.room.photographerMode,
       totalRounds: this.room.totalRounds,
       currentRound: this.room.currentRound,
       phaseEndsAt: this.room.phaseEndsAt,
@@ -1221,6 +2341,7 @@ export class HostGameEngine {
         hasSubmitted: this.hasPlayerSubmitted(p.id),
         isEligible: this.isPlayerEligible(p.id)
       })),
+      readyPlayerIds: this.room.readyPlayerIds,
       gameState: this.buildClientGameState(viewerId),
       submissionProgress,
       allDoneFlash: Boolean(this.room.allDoneFlash),
@@ -1251,28 +2372,32 @@ export class HostGameEngine {
     this.room.status = 'lobby';
     this.room.selectedGameId = null;
     this.room.currentRound = 0;
+    this.room.readyPlayerIds = [];
     this.room.phaseEndsAt = null;
     this.room.phaseTotalSeconds = 0;
     if (!preserveNotice) this.room.systemNotice = null;
     if (this.room.gameState?.gameId === 'photographer') {
-      this.room.gameState.uploadedByPlayer = {};
-      this.room.gameState.photoQueue = [];
+      this.room.gameState.uploadedPhotos = {};
+      this.room.gameState.uploadedStories = {};
+      this.room.gameState.itemQueue = [];
     }
     this.room.gameState = null;
     this.touch();
     this.broadcastRoom();
   }
 
-  private nextRoundOrPodium(): void {
+  private nextRoundOrPodium(preserveNotice = false): void {
     if (this.room.currentRound >= this.room.totalRounds) {
       this.clearTimer();
       this.room.phaseToken += 1;
       this.room.status = 'podium';
       this.room.phaseEndsAt = null;
       this.room.phaseTotalSeconds = 0;
+      if (!preserveNotice) this.room.systemNotice = null;
       if (this.room.gameState?.gameId === 'photographer') {
-        this.room.gameState.uploadedByPlayer = {};
-        this.room.gameState.photoQueue = [];
+        this.room.gameState.uploadedPhotos = {};
+        this.room.gameState.uploadedStories = {};
+        this.room.gameState.itemQueue = [];
       }
       this.room.gameState = null;
       this.touch();
@@ -1281,7 +2406,7 @@ export class HostGameEngine {
     }
 
     this.room.currentRound += 1;
-    this.startSelectedGameRound();
+    this.startSelectedGameRound(preserveNotice);
   }
 
   private startSelectedGameRound(preserveNotice = false): void {
@@ -1299,22 +2424,24 @@ export class HostGameEngine {
     if (gid === 'photographer') {
       if (this.room.currentRound > 1 && this.room.gameState?.gameId === 'photographer') {
         const gs = this.room.gameState;
-        if (gs.currentPhotoIndex + 1 < gs.photoQueue.length) {
+        if (gs.currentPhotoIndex + 1 < gs.itemQueue.length) {
           gs.currentPhotoIndex += 1;
           gs.votes = {};
           gs.roundResult = undefined;
-          this.beginPhotographerReveal(true);
+          this.beginPhotographerReveal(true, preserveNotice);
           return;
         }
       }
-      // Auto-scale: 2 photos/player for 3-5 players, 1 photo/player for 6-15 players
-      const requiredPhotos = activePlayers.length <= 5 ? 2 : 1;
+      const mode = this.room.photographerMode || 'photos';
+      const requiredPhotos = mode === 'cocktail' ? 2 : activePlayers.length <= 5 ? 2 : 1;
       this.room.gameState = {
         gameId: 'photographer',
+        mode,
         phase: 'upload',
         requiredPhotos,
-        uploadedByPlayer: {},
-        photoQueue: [],
+        uploadedPhotos: {},
+        uploadedStories: {},
+        itemQueue: [],
         currentPhotoIndex: 0,
         votes: {}
       };
@@ -1327,9 +2454,14 @@ export class HostGameEngine {
       const { item, resetPool } = selectUnseenItem(NOSEY_QUESTIONS, this.room.playedHistory.nosey);
       this.emitHistoryUpdate('nosey', item.id, resetPool);
 
-      startRoleRound(this.room.roleHistory);
-      const noseyId = pickFairRolePlayer(playerIds, 'nosey', this.room.roleHistory);
-      recordRoleAssignment(this.room.roleHistory, 'nosey', noseyId);
+      advanceRoleRound(this.room.roleHistory);
+      const targetOutsiders = Math.min(getNoseyOutsiderCount(activePlayers.length), Math.max(1, playerIds.length - 1));
+      const outsiderIds: string[] = [];
+      for (let i = 0; i < targetOutsiders; i++) {
+        const picked = pickBalancedRolePlayer(playerIds, 'nosey', this.room.roleHistory, outsiderIds);
+        saveRoleAssignment(this.room.roleHistory, 'nosey', picked);
+        outsiderIds.push(picked);
+      }
 
       this.room.gameState = {
         gameId: 'nosey',
@@ -1337,12 +2469,11 @@ export class HostGameEngine {
         itemId: item.id,
         realQuestion: item.real,
         decoyQuestion: item.decoy,
-        turnaroundOptions: shuffleArray([item.real, ...item.distractors]),
-        noseyId,
+        outsiderIds,
         numbers: {},
         votes: {}
       };
-      this.schedulePhaseTimer(15, () => this.beginNoseyInterrogate(), preserveNotice);
+      this.schedulePhaseTimer(40, () => this.beginNoseyInterrogate(), preserveNotice);
       this.broadcastRoom();
       return;
     }
@@ -1357,27 +2488,39 @@ export class HostGameEngine {
         itemId: item.id,
         category: item.category,
         prompt: item.prompt,
-        realAnswer: item.answer,
+        realAnswer: cleanBluffFormatting(item.answer),
         lies: {},
         shuffledEntries: [],
-        votes: {}
+        votes: {},
+        funnyVotes: {},
+        funnyBonusApplied: {}
       };
-      this.schedulePhaseTimer(30, () => this.beginLieVote(), preserveNotice);
+      this.schedulePhaseTimer(45, () => this.beginLieVote(), preserveNotice);
       this.broadcastRoom();
       return;
     }
 
     if (gid === 'frequency') {
-      const { item, resetPool } = selectUnseenItem(FREQUENCY_SPECTRUMS, this.room.playedHistory.frequency);
-      this.emitHistoryUpdate('frequency', item.id, resetPool);
+      const targetDifficulty = Math.min(3, Math.max(1, this.room.currentRound)) as 1 | 2 | 3;
+      const tierPool = FREQUENCY_SPECTRUMS.filter((s) => s.difficulty === targetDifficulty);
+      const tierIds = new Set(tierPool.map((s) => s.id));
+      const { item, resetPool } = selectUnseenItem(tierPool, this.room.playedHistory.frequency);
+      if (resetPool) {
+        const otherTierSeen = this.room.playedHistory.frequency.filter((id) => !tierIds.has(id));
+        this.room.playedHistory.frequency = [...otherTierSeen, item.id];
+        this.transport.onHistorySync(this.room.playedHistory);
+      } else {
+        this.emitHistoryUpdate('frequency', item.id, false);
+      }
 
-      startRoleRound(this.room.roleHistory);
-      const transmitterId = pickFairRolePlayer(playerIds, 'transmitter', this.room.roleHistory);
-      recordRoleAssignment(this.room.roleHistory, 'transmitter', transmitterId);
+      advanceRoleRound(this.room.roleHistory);
+      const transmitterId = pickBalancedRolePlayer(playerIds, 'transmitter', this.room.roleHistory);
+      saveRoleAssignment(this.room.roleHistory, 'transmitter', transmitterId);
 
       this.room.gameState = {
         gameId: 'frequency',
         phase: 'clue',
+        difficulty: targetDifficulty,
         itemId: item.id,
         leftLabel: item.left,
         rightLabel: item.right,
@@ -1386,32 +2529,42 @@ export class HostGameEngine {
         clue: '',
         guesses: {}
       };
-      this.schedulePhaseTimer(30, () => this.beginFrequencyGuessPhase(), preserveNotice);
+      this.schedulePhaseTimer(45, () => this.beginFrequencyGuessPhase(), preserveNotice);
       this.broadcastRoom();
       return;
     }
 
     if (gid === 'crime_scene') {
-      const setup = generateCrimeSceneSetup(activePlayers, this.room.roleHistory);
+      const setup = generateCrimeSceneSetup(
+        activePlayers,
+        this.room.roleHistory,
+        this.room.playedHistory.crime_scene
+      );
+      this.emitHistoryUpdate('crime_scene', setup.usedToolId, setup.resetToolPool);
+
       this.room.gameState = {
         gameId: 'crime_scene',
         phase: 'night',
         murdererId: setup.murdererId,
+        accompliceId: setup.accompliceId,
         eyewitnessId: setup.eyewitnessId,
+        hasAccomplice: setup.hasAccomplice,
         trueCrimeTool: setup.trueCrimeTool,
         profiles: setup.profiles,
         forensicTiles: setup.forensicTiles,
         selectedClues: [],
-        sabotageUsed: false,
         votes: {}
       };
-      this.schedulePhaseTimer(10, () => this.beginCrimeClue1(), preserveNotice);
+      this.schedulePhaseTimer(25, () => this.beginCrimeClue1(), preserveNotice);
       this.broadcastRoom();
       return;
     }
 
     if (gid === 'trading_market') {
-      const setup = generateMarketRoundSetup(playerIds);
+      const setup = generateMarketRoundSetup(playerIds, this.room.playedHistory.trading_market);
+      this.room.playedHistory.trading_market = setup.nextUsedItemIds;
+      this.transport.onHistorySync(this.room.playedHistory);
+
       this.room.gameState = {
         gameId: 'trading_market',
         phase: 'leaks',
@@ -1420,7 +2573,8 @@ export class HostGameEngine {
         cash: setup.cash,
         inventories: setup.inventories,
         leaks: setup.leaks,
-        offers: []
+        offers: [],
+        tradeFeed: []
       };
       this.schedulePhaseTimer(15, () => this.beginMarketTrading(), preserveNotice);
       this.broadcastRoom();
@@ -1428,7 +2582,13 @@ export class HostGameEngine {
     }
 
     if (gid === 'al_hadhb_court') {
-      const setup = generateCourtCase(activePlayers, this.room.roleHistory);
+      const setup = generateCourtCase(
+        activePlayers,
+        this.room.roleHistory,
+        this.room.playedHistory.al_hadhb_court
+      );
+      this.emitHistoryUpdate('al_hadhb_court', setup.chargeId, setup.resetChargePool);
+
       this.room.gameState = {
         gameId: 'al_hadhb_court',
         phase: 'indictment',
@@ -1436,14 +2596,153 @@ export class HostGameEngine {
         plaintiffId: setup.plaintiffId,
         defendantId: setup.defendantId,
         lawyerWitnessIds: setup.lawyerWitnessIds,
+        lawyerSides: setup.lawyerSides,
         chargeText: setup.chargeText,
         compensationText: setup.compensationText,
+        readyToPleadIds: [],
         evidenceByPlayer: setup.evidenceByPlayer,
         thrownEvidence: [],
         ratings: {}
       };
-      this.schedulePhaseTimer(15, () => this.beginCourtPleading(), preserveNotice);
+      this.schedulePhaseTimer(60, () => this.beginCourtPleading(), preserveNotice);
       this.broadcastRoom();
+      return;
+    }
+
+    if (gid === 'taboo') {
+      const prevTeams =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'taboo'
+          ? this.room.gameState.teams
+          : balanceTabooTeams(playerIds);
+      const prevScores =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'taboo'
+          ? { ...this.room.gameState.teamScores }
+          : { falcons: 0, wolves: 0 };
+
+      const teams: Record<string, TabooTeam> = {};
+      const missing: string[] = [];
+      for (const pid of playerIds) {
+        if (prevTeams[pid]) teams[pid] = prevTeams[pid];
+        else missing.push(pid);
+      }
+      missing.forEach((pid) => {
+        const fCount = Object.values(teams).filter((t) => t === 'falcons').length;
+        const wCount = Object.values(teams).filter((t) => t === 'wolves').length;
+        teams[pid] = fCount <= wCount ? 'falcons' : 'wolves';
+      });
+
+      this.room.gameState = {
+        gameId: 'taboo',
+        phase: this.room.currentRound === 1 ? 'setup' : 'turn',
+        teams,
+        teamScores: prevScores,
+        roundStartScores: { ...prevScores },
+        activeTeam: 'falcons',
+        turnsRemainingInRound: 2,
+        describerId: '',
+        skipsUsed: 0,
+        maxSkips: 3,
+        turnPoints: 0,
+        correctCount: 0,
+        buzzCount: 0,
+        buzzerLockedUntil: 0
+      };
+
+      if (this.room.currentRound === 1) {
+        this.clearTimer();
+        this.room.phaseEndsAt = null;
+        this.room.phaseTotalSeconds = 0;
+        this.broadcastRoom();
+      } else {
+        this.beginTabooTurn('falcons', preserveNotice);
+      }
+      return;
+    }
+
+    if (gid === 'time_bomb') {
+      const { item, resetPool } = selectUnseenItem(TIME_BOMB_PROMPTS, this.room.playedHistory.time_bomb);
+      this.emitHistoryUpdate('time_bomb', item.id, resetPool);
+      const holder = activePlayers[Math.floor(Math.random() * activePlayers.length)];
+      const fuseSec = 18 + Math.floor(Math.random() * 13); // 18..30 seconds
+      const now = Date.now();
+
+      this.room.gameState = {
+        gameId: 'time_bomb',
+        phase: 'active',
+        promptId: item.id,
+        prompt: item.text,
+        bombHolderId: holder.id,
+        fuseEndsAt: now + fuseSec * 1000,
+        receiveLockedUntil: now + 800,
+        vetoWindowEndsAt: 0,
+        vetoVoterIds: [],
+        passCount: 0
+      };
+      this.scheduleHiddenTimer(fuseSec * 1000, () => this.explodeTimeBomb(), preserveNotice);
+      this.broadcastRoom();
+      return;
+    }
+
+    if (gid === 'whisper_chain') {
+      const { chains, totalSteps } = buildWhisperChains(playerIds);
+      this.room.gameState = {
+        gameId: 'whisper_chain',
+        phase: 'write_rumor',
+        totalSteps,
+        currentStep: 0,
+        chains,
+        flashOpenedAt: {},
+        flashExpiresAt: {},
+        revealChainIndex: 0,
+        distortedVotes: {},
+        memoryVotes: {}
+      };
+      this.schedulePhaseTimer(45, () => this.beginWhisperNextStep(), preserveNotice);
+      this.broadcastRoom();
+      return;
+    }
+
+    if (gid === 'codenames') {
+      const prevTeams =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'codenames'
+          ? this.room.gameState.teams
+          : balanceCodenamesTeams(playerIds);
+      const teams: Record<string, CodenamesTeam> = {};
+      for (const pid of playerIds) {
+        teams[pid] = prevTeams[pid] ?? (Object.values(teams).filter((t) => t === 'red').length <= Object.values(teams).filter((t) => t === 'blue').length ? 'red' : 'blue');
+      }
+      const startingTeam: CodenamesTeam = this.room.currentRound % 2 === 1 ? 'red' : 'blue';
+      const boardRes = generateCodenamesBoard(
+        CODENAMES_WORDS,
+        this.room.playedHistory.codenames,
+        startingTeam
+      );
+      this.room.playedHistory.codenames = boardRes.nextUsedIds;
+      this.transport.onHistorySync(this.room.playedHistory);
+
+      const cnState: CodenamesServerState = {
+        gameId: 'codenames',
+        phase: this.room.currentRound === 1 ? 'setup' : 'clue',
+        teams,
+        redSpymasterId: '',
+        blueSpymasterId: '',
+        activeTeam: startingTeam,
+        startingTeam,
+        board: boardRes.tiles,
+        guessesMadeThisTurn: 0,
+        guessesAllowedThisTurn: 0
+      };
+      this.assignCodenamesSpymasters(cnState, playerIds);
+      this.room.gameState = cnState;
+
+      if (this.room.currentRound === 1) {
+        this.clearTimer();
+        this.room.phaseEndsAt = null;
+        this.room.phaseTotalSeconds = 0;
+        this.broadcastRoom();
+      } else {
+        this.beginCodenamesCluePhase(preserveNotice);
+      }
     }
   }
 
@@ -1503,8 +2802,7 @@ export class HostGameEngine {
     if (gs.gameId === 'nosey') {
       if (gs.phase === 'input') this.beginNoseyInterrogate();
       else if (gs.phase === 'interrogate') this.beginNoseyVote();
-      else if (gs.phase === 'vote') this.resolveNoseyVote();
-      else if (gs.phase === 'turnaround') this.finishNoseyRound();
+      else if (gs.phase === 'vote') this.finishNoseyRound();
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
       return;
     }
@@ -1523,10 +2821,9 @@ export class HostGameEngine {
     if (gs.gameId === 'crime_scene') {
       if (gs.phase === 'night') this.beginCrimeClue1();
       else if (gs.phase === 'clue_1') this.beginCrimeInterrogate1();
-      else if (gs.phase === 'interrogate_1') this.beginCrimeClue2Sabotage();
-      else if (gs.phase === 'clue_2_sabotage') this.beginCrimeDualVote();
-      else if (gs.phase === 'dual_vote') this.resolveCrimeDualVote();
-      else if (gs.phase === 'last_bullet') this.finishCrimeSceneRound();
+      else if (gs.phase === 'interrogate_1') this.beginCrimeClue2();
+      else if (gs.phase === 'clue_2') this.beginCrimeDualVote();
+      else if (gs.phase === 'dual_vote') this.finishCrimeSceneRound();
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
       return;
     }
@@ -1538,34 +2835,67 @@ export class HostGameEngine {
     }
     if (gs.gameId === 'al_hadhb_court') {
       if (gs.phase === 'indictment') this.beginCourtPleading();
-      else if (gs.phase === 'pleading') this.beginCourtEvidence();
-      else if (gs.phase === 'evidence') this.beginCourtVerdict();
+      else if (gs.phase === 'pleading') this.beginCourtVerdict();
       else if (gs.phase === 'verdict') this.finishCourtRound();
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'taboo') {
+      if (gs.phase === 'setup') this.beginTabooTurn('falcons');
+      else if (gs.phase === 'turn') this.finishTabooTurn();
+      else if (gs.phase === 'turn_result') this.advanceAfterTabooTurn();
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'time_bomb') {
+      if (gs.phase === 'active') this.explodeTimeBomb();
+      else if (gs.phase === 'exploded') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'whisper_chain') {
+      if (gs.phase === 'write_rumor' || gs.phase === 'relay_step') this.beginWhisperNextStep();
+      else if (gs.phase === 'reveal_chains') this.advanceWhisperReveal();
+      else if (gs.phase === 'vote_awards') this.finishWhisperRound();
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'codenames') {
+      if (gs.phase === 'setup') this.beginCodenamesCluePhase();
+      else if (gs.phase === 'clue') this.handleCodenamesClueTimeout();
+      else if (gs.phase === 'guess') this.switchCodenamesTurn('انتهى الوقت، انتقل الدور للفريق الآخر!');
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
     }
   }
 
-  private beginPhotographerReveal(alreadyQueued = false): void {
+  // === GAME 1 HELPERS ===
+  private beginPhotographerReveal(alreadyQueued = false, preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'photographer') return;
     if (!alreadyQueued) {
-      const queue: Array<{ ownerId: string; dataUrl: string }> = [];
-      for (const [ownerId, urls] of Object.entries(gs.uploadedByPlayer)) {
-        for (const dataUrl of urls) queue.push({ ownerId, dataUrl });
+      const queue: PhotographerQueueItem[] = [];
+      for (const [ownerId, urls] of Object.entries(gs.uploadedPhotos)) {
+        for (const content of urls) {
+          queue.push({ id: genId(), ownerId, kind: 'photo', content });
+        }
       }
-      gs.uploadedByPlayer = {};
-      gs.photoQueue = shufflePhotoQueueNoStreak(queue);
+      for (const [ownerId, stories] of Object.entries(gs.uploadedStories)) {
+        for (const content of stories) {
+          queue.push({ id: genId(), ownerId, kind: 'story', content });
+        }
+      }
+      gs.uploadedPhotos = {};
+      gs.uploadedStories = {};
+      gs.itemQueue = buildNoStreakTurnQueue(queue);
       gs.currentPhotoIndex = 0;
-      if (gs.photoQueue.length === 0) {
+      if (gs.itemQueue.length === 0) {
         this.returnToLobby();
         return;
       }
-      // Play EVERY valid queued photo!
-      this.room.totalRounds = gs.photoQueue.length;
+      this.room.totalRounds = gs.itemQueue.length;
       this.room.currentRound = 1;
     }
     gs.phase = 'reveal_discuss';
-    this.schedulePhaseTimer(45, () => this.beginPhotographerVote());
+    this.schedulePhaseTimer(45, () => this.beginPhotographerVote(), preserveNotice);
     this.broadcastRoom();
   }
 
@@ -1574,45 +2904,49 @@ export class HostGameEngine {
     if (!gs || gs.gameId !== 'photographer') return;
     gs.phase = 'vote';
     gs.votes = {};
-    this.schedulePhaseTimer(20, () => this.finishPhotographerRound());
+    this.schedulePhaseTimer(25, () => this.finishPhotographerRound());
     this.broadcastRoom();
   }
 
   private finishPhotographerRound(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'photographer') return;
-    const currentPhoto = gs.photoQueue[gs.currentPhotoIndex];
-    if (!currentPhoto) {
+    const currentItem = gs.itemQueue[gs.currentPhotoIndex];
+    if (!currentItem) {
       this.nextRoundOrPodium();
       return;
     }
     const voteEntries = Object.entries(gs.votes).map(([voterId, targetId]) => ({ voterId, targetId }));
     const { pointsEarned, stealthBonus } = scorePhotographerRound({
-      photographerId: currentPhoto.ownerId,
+      photographerId: currentItem.ownerId,
       playerIds: this.room.players.map((p) => p.id),
       votes: voteEntries
     });
     for (const p of this.room.players) p.score += pointsEarned[p.id] ?? 0;
     const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
     gs.roundResult = {
-      photographerId: currentPhoto.ownerId,
-      photographerName: findName(currentPhoto.ownerId),
+      itemKind: currentItem.kind,
+      photographerId: currentItem.ownerId,
+      photographerName: findName(currentItem.ownerId),
       votes: voteEntries.map((v) => ({
         voterId: v.voterId,
         voterName: findName(v.voterId),
         targetId: v.targetId,
         targetName: findName(v.targetId),
-        isDecoy: v.voterId === currentPhoto.ownerId
+        isDecoy: v.voterId === currentItem.ownerId
       })),
       stealthBonus,
       pointsEarned
     };
     gs.phase = 'round_result';
-    currentPhoto.dataUrl = '';
+    if (currentItem.kind === 'photo') {
+      currentItem.content = '';
+    }
     this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
     this.broadcastRoom();
   }
 
+  // === GAME 2 HELPERS ===
   private beginNoseyInterrogate(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'nosey') return;
@@ -1620,7 +2954,7 @@ export class HostGameEngine {
       if (gs.numbers[p.id] === undefined) gs.numbers[p.id] = 0;
     }
     gs.phase = 'interrogate';
-    this.schedulePhaseTimer(60, () => this.beginNoseyVote());
+    this.schedulePhaseTimer(75, () => this.beginNoseyVote());
     this.broadcastRoom();
   }
 
@@ -1628,70 +2962,59 @@ export class HostGameEngine {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'nosey') return;
     gs.phase = 'vote';
-    this.schedulePhaseTimer(20, () => this.resolveNoseyVote());
+    this.schedulePhaseTimer(30, () => this.finishNoseyRound());
     this.broadcastRoom();
-  }
-
-  private resolveNoseyVote(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'nosey') return;
-    const voteEntries = Object.entries(gs.votes).map(([voterId, targetId]) => ({ voterId, targetId }));
-    const check = scoreNoseyRound({
-      noseyId: gs.noseyId,
-      playerIds: this.room.players.map((p) => p.id),
-      votes: voteEntries,
-      guessedRealQuestion: false
-    });
-    if (check.wasCaught) {
-      gs.phase = 'turnaround';
-      this.schedulePhaseTimer(10, () => this.finishNoseyRound());
-      this.broadcastRoom();
-    } else {
-      this.finishNoseyRound();
-    }
   }
 
   private finishNoseyRound(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'nosey') return;
-    const voteEntries = Object.entries(gs.votes).map(([voterId, targetId]) => ({ voterId, targetId }));
-    const guessedRealQuestion = gs.turnaroundChoice === gs.realQuestion;
+    const voteEntries = Object.entries(gs.votes).map(([voterId, targetIds]) => ({ voterId, targetIds }));
     const scored = scoreNoseyRound({
-      noseyId: gs.noseyId,
+      outsiderIds: gs.outsiderIds,
       playerIds: this.room.players.map((p) => p.id),
-      votes: voteEntries,
-      guessedRealQuestion
+      votes: voteEntries
     });
     for (const p of this.room.players) p.score += scored.pointsEarned[p.id] ?? 0;
+    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
+
     gs.roundResult = {
-      noseyId: gs.noseyId,
-      noseyName: this.room.players.find((p) => p.id === gs.noseyId)?.name ?? '',
+      outsiderIds: gs.outsiderIds,
+      outsiderNames: gs.outsiderIds.map(findName),
+      caughtOutsiderIds: scored.caughtOutsiderIds,
+      escapedOutsiderIds: scored.escapedOutsiderIds,
+      escapedByTie: scored.escapedByTie,
       realQuestion: gs.realQuestion,
       decoyQuestion: gs.decoyQuestion,
-      wasCaught: scored.wasCaught,
-      guessedRealQuestion,
-      turnaroundChoice: gs.turnaroundChoice,
       votes: voteEntries,
       pointsEarned: scored.pointsEarned
     };
     gs.phase = 'round_result';
-    this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
+    this.schedulePhaseTimer(12, () => this.nextRoundOrPodium());
     this.broadcastRoom();
   }
 
+  // === GAME 3 HELPERS ===
   private beginLieVote(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'convincing_lie') return;
     const entries: Array<{ id: string; text: string; isTruth: boolean; authorId?: string }> = [
-      { id: 'truth', text: gs.realAnswer, isTruth: true }
+      { id: 'truth', text: cleanBluffFormatting(gs.realAnswer), isTruth: true }
     ];
     for (const p of this.room.players) {
       const lie = gs.lies[p.id];
-      if (lie) entries.push({ id: `lie_${p.id}`, text: lie, isTruth: false, authorId: p.id });
+      if (lie) {
+        entries.push({
+          id: `lie_${p.id}`,
+          text: cleanBluffFormatting(lie),
+          isTruth: false,
+          authorId: p.id
+        });
+      }
     }
-    gs.shuffledEntries = shuffleArray(entries);
+    gs.shuffledEntries = fisherYatesShuffle(entries);
     gs.phase = 'vote';
-    this.schedulePhaseTimer(20, () => this.finishLieRound());
+    this.schedulePhaseTimer(30, () => this.finishLieRound());
     this.broadcastRoom();
   }
 
@@ -1714,21 +3037,25 @@ export class HostGameEngine {
         isTruth: e.isTruth,
         authorId: e.authorId,
         authorName: e.authorId ? findName(e.authorId) : undefined,
-        voterNames: voteEntries.filter((v) => v.choiceId === e.id).map((v) => findName(v.voterId))
+        isMine: false,
+        voterNames: voteEntries.filter((v) => v.choiceId === e.id).map((v) => findName(v.voterId)),
+        funnyVotes: 0,
+        isFunniest: false
       })),
       pointsEarned
     };
     gs.phase = 'round_result';
-    this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
+    this.schedulePhaseTimer(15, () => this.nextRoundOrPodium());
     this.broadcastRoom();
   }
 
+  // === GAME 4 HELPERS ===
   private beginFrequencyGuessPhase(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'frequency') return;
     if (!gs.clue) gs.clue = 'في المنتصف تقريباً';
     gs.phase = 'guess';
-    this.schedulePhaseTimer(30, () => this.finishFrequencyRound());
+    this.schedulePhaseTimer(40, () => this.finishFrequencyRound());
     this.broadcastRoom();
   }
 
@@ -1737,7 +3064,10 @@ export class HostGameEngine {
     if (!gs || gs.gameId !== 'frequency') return;
     const guessEntries = this.room.players
       .filter((p) => p.id !== gs.transmitterId && gs.guesses[p.id] !== undefined)
-      .map((p) => ({ playerId: p.id, value: gs.guesses[p.id] }));
+      .map((p) => ({
+        playerId: p.id,
+        value: gs.guesses[p.id]
+      }));
 
     const scored = scoreFrequencyRound({
       transmitterId: gs.transmitterId,
@@ -1768,15 +3098,16 @@ export class HostGameEngine {
       transmitterPoints: scored.transmitterPoints
     };
     gs.phase = 'reveal';
-    this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
+    this.schedulePhaseTimer(12, () => this.nextRoundOrPodium());
     this.broadcastRoom();
   }
 
+  // === GAME 5 HELPERS ===
   private beginCrimeClue1(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'crime_scene') return;
     gs.phase = 'clue_1';
-    this.schedulePhaseTimer(20, () => this.beginCrimeInterrogate1());
+    this.schedulePhaseTimer(40, () => this.beginCrimeInterrogate1());
     this.broadcastRoom();
   }
 
@@ -1789,15 +3120,15 @@ export class HostGameEngine {
       gs.selectedClues.push(unused[Math.floor(Math.random() * unused.length)]);
     }
     gs.phase = 'interrogate_1';
-    this.schedulePhaseTimer(60, () => this.beginCrimeClue2Sabotage());
+    this.schedulePhaseTimer(75, () => this.beginCrimeClue2());
     this.broadcastRoom();
   }
 
-  private beginCrimeClue2Sabotage(): void {
+  private beginCrimeClue2(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'crime_scene') return;
-    gs.phase = 'clue_2_sabotage';
-    this.schedulePhaseTimer(20, () => this.beginCrimeDualVote());
+    gs.phase = 'clue_2';
+    this.schedulePhaseTimer(40, () => this.beginCrimeDualVote());
     this.broadcastRoom();
   }
 
@@ -1809,32 +3140,8 @@ export class HostGameEngine {
       if (unused.length > 0) gs.selectedClues.push(unused[Math.floor(Math.random() * unused.length)]);
     }
     gs.phase = 'dual_vote';
-    this.schedulePhaseTimer(25, () => this.resolveCrimeDualVote());
+    this.schedulePhaseTimer(30, () => this.finishCrimeSceneRound());
     this.broadcastRoom();
-  }
-
-  private resolveCrimeDualVote(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'crime_scene') return;
-    const voteEntries = Object.entries(gs.votes).map(([voterId, v]) => ({
-      voterId,
-      suspectId: v.suspectId,
-      tool: v.tool
-    }));
-    const check = scoreCrimeSceneRound({
-      playerIds: this.room.players.map((p) => p.id),
-      murdererId: gs.murdererId,
-      eyewitnessId: gs.eyewitnessId,
-      trueCrimeTool: gs.trueCrimeTool,
-      votes: voteEntries
-    });
-    if (check.detectivesCaughtMurdererAndTool) {
-      gs.phase = 'last_bullet';
-      this.schedulePhaseTimer(15, () => this.finishCrimeSceneRound());
-      this.broadcastRoom();
-    } else {
-      this.finishCrimeSceneRound();
-    }
   }
 
   private finishCrimeSceneRound(): void {
@@ -1848,28 +3155,29 @@ export class HostGameEngine {
     const scored = scoreCrimeSceneRound({
       playerIds: this.room.players.map((p) => p.id),
       murdererId: gs.murdererId,
+      accompliceId: gs.accompliceId,
       eyewitnessId: gs.eyewitnessId,
       trueCrimeTool: gs.trueCrimeTool,
-      votes: voteEntries,
-      lastBulletTargetId: gs.lastBulletTargetId
+      votes: voteEntries
     });
     for (const p of this.room.players) p.score += scored.pointsEarned[p.id] ?? 0;
     const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
     gs.roundResult = {
       murdererId: gs.murdererId,
       murdererName: findName(gs.murdererId),
+      accompliceId: gs.accompliceId,
+      accompliceName: gs.accompliceId ? findName(gs.accompliceId) : undefined,
       eyewitnessId: gs.eyewitnessId,
       eyewitnessName: findName(gs.eyewitnessId),
       trueCrimeTool: gs.trueCrimeTool,
       detectivesCaughtMurdererAndTool: scored.detectivesCaughtMurdererAndTool,
-      murdererShotEyewitness: scored.murdererShotEyewitness,
-      sabotagedTileFrom: gs.sabotagedTileFrom,
-      sabotagedTileTo: gs.sabotagedTileTo,
+      escapedByTie: scored.escapedByTie,
       votes: voteEntries.map((v) => ({
         voterId: v.voterId,
         voterName: findName(v.voterId),
         suspectId: v.suspectId,
-        tool: v.tool
+        tool: v.tool,
+        isDecoy: v.voterId === gs.accompliceId
       })),
       pointsEarned: scored.pointsEarned
     };
@@ -1878,11 +3186,13 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
+  // === GAME 6 HELPERS ===
   private beginMarketTrading(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'trading_market') return;
     gs.phase = 'trading';
-    this.schedulePhaseTimer(150, () => this.finishMarketRound());
+    this.schedulePhaseTimer(90, () => this.finishMarketRound());
+    this.startMarketSweepTimer();
     this.broadcastRoom();
   }
 
@@ -1905,19 +3215,12 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
+  // === GAME 7 HELPERS ===
   private beginCourtPleading(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'al_hadhb_court') return;
     gs.phase = 'pleading';
-    this.schedulePhaseTimer(60, () => this.beginCourtEvidence());
-    this.broadcastRoom();
-  }
-
-  private beginCourtEvidence(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'al_hadhb_court') return;
-    gs.phase = 'evidence';
-    this.schedulePhaseTimer(60, () => this.beginCourtVerdict());
+    this.schedulePhaseTimer(75, () => this.beginCourtVerdict());
     this.broadcastRoom();
   }
 
@@ -1925,7 +3228,7 @@ export class HostGameEngine {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'al_hadhb_court') return;
     gs.phase = 'verdict';
-    this.schedulePhaseTimer(25, () => this.finishCourtRound());
+    this.schedulePhaseTimer(30, () => this.finishCourtRound());
     this.broadcastRoom();
   }
 
@@ -1958,7 +3261,332 @@ export class HostGameEngine {
       pointsEarned: scored.pointsEarned
     };
     gs.phase = 'round_result';
+    this.schedulePhaseTimer(12, () => this.nextRoundOrPodium());
+    this.broadcastRoom();
+  }
+
+  // === GAME 8: TABOO HELPERS ===
+  private drawNextTabooCard(gs: TabooServerState): void {
+    const { item, resetPool } = selectUnseenItem(TABOO_CARDS, this.room.playedHistory.taboo);
+    this.emitHistoryUpdate('taboo', item.id, resetPool);
+    gs.currentCard = { id: item.id, word: item.word, forbidden: item.forbidden };
+  }
+
+  private beginTabooTurn(team: TabooTeam, preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'taboo') return;
+    const activeIds = this.getConnectedPlayers().map((p) => p.id);
+    const teamIds = activeIds.filter((id) => gs.teams[id] === team);
+    const pool = teamIds.length > 0 ? teamIds : activeIds;
+
+    advanceRoleRound(this.room.roleHistory);
+    const describerId = pickBalancedRolePlayer(pool, 'describer', this.room.roleHistory);
+    saveRoleAssignment(this.room.roleHistory, 'describer', describerId);
+
+    gs.phase = 'turn';
+    gs.activeTeam = team;
+    gs.describerId = describerId;
+    gs.skipsUsed = 0;
+    gs.turnPoints = 0;
+    gs.correctCount = 0;
+    gs.buzzCount = 0;
+    gs.buzzerLockedUntil = 0;
+    gs.lastActionNotice = undefined;
+    this.drawNextTabooCard(gs);
+    this.schedulePhaseTimer(50, () => this.finishTabooTurn(), preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private finishTabooTurn(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'taboo') return;
+    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
+    gs.turnSummary = {
+      team: gs.activeTeam,
+      describerName: findName(gs.describerId),
+      pointsEarned: gs.turnPoints,
+      correctCount: gs.correctCount,
+      buzzCount: gs.buzzCount
+    };
+    gs.phase = 'turn_result';
+    this.schedulePhaseTimer(6, () => this.advanceAfterTabooTurn());
+    this.broadcastRoom();
+  }
+
+  private advanceAfterTabooTurn(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'taboo') return;
+    gs.turnsRemainingInRound -= 1;
+    if (gs.turnsRemainingInRound > 0) {
+      const nextTeam: TabooTeam = gs.activeTeam === 'falcons' ? 'wolves' : 'falcons';
+      this.beginTabooTurn(nextTeam);
+      return;
+    }
+
+    // End of round: convert round delta into leaderboard points cleanly
+    const falconsGain = Math.max(0, gs.teamScores.falcons - gs.roundStartScores.falcons);
+    const wolvesGain = Math.max(0, gs.teamScores.wolves - gs.roundStartScores.wolves);
+    const winnerTeam: TabooTeam | 'tie' =
+      falconsGain > wolvesGain ? 'falcons' : wolvesGain > falconsGain ? 'wolves' : 'tie';
+
+    for (const p of this.room.players) {
+      const pTeam = gs.teams[p.id];
+      if (pTeam === 'falcons') {
+        p.score += falconsGain * 25 + (winnerTeam === 'falcons' ? 50 : winnerTeam === 'tie' ? 25 : 0);
+      } else if (pTeam === 'wolves') {
+        p.score += wolvesGain * 25 + (winnerTeam === 'wolves' ? 50 : winnerTeam === 'tie' ? 25 : 0);
+      }
+    }
+
+    gs.roundResult = {
+      teamScores: { ...gs.teamScores },
+      winnerTeam
+    };
+    gs.phase = 'round_result';
     this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
+    this.broadcastRoom();
+  }
+
+  // === GAME 9: TIME BOMB HELPERS ===
+  private explodeTimeBomb(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'time_bomb' || gs.phase !== 'active') return;
+    const loserId = gs.bombHolderId;
+    const pointsEarned: Record<string, number> = {};
+    for (const p of this.room.players) {
+      if (p.id === loserId) {
+        pointsEarned[p.id] = -20;
+        p.score -= 20;
+      } else {
+        pointsEarned[p.id] = 25;
+        p.score += 25;
+      }
+    }
+    const loserName = this.room.players.find((p) => p.id === loserId)?.name ?? '';
+    gs.roundResult = {
+      loserId,
+      loserName,
+      prompt: gs.prompt,
+      pointsEarned
+    };
+    gs.phase = 'exploded';
+    this.schedulePhaseTimer(10, () => this.nextRoundOrPodium());
+    this.broadcastRoom();
+  }
+
+  // === GAME 10: WHISPER CHAIN HELPERS ===
+  private beginWhisperNextStep(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'whisper_chain') return;
+    const activeIds = this.getConnectedPlayers().map((p) => p.id);
+
+    // Fill missing entries from previous step with fallback text
+    for (const chain of gs.chains) {
+      if (!chain.steps[gs.currentStep]) {
+        const authorId = chain.assigneeOrder[gs.currentStep] ?? chain.originPlayerId;
+        chain.steps[gs.currentStep] = {
+          stepIndex: gs.currentStep,
+          authorId,
+          text: gs.currentStep === 0 ? 'سمعت إشاعة بس نسيت أكتبها!' : '(نسي الإشاعة تماماً!)'
+        };
+      }
+    }
+
+    if (gs.currentStep + 1 < gs.totalSteps) {
+      gs.currentStep += 1;
+      gs.flashOpenedAt = {};
+      gs.flashExpiresAt = {};
+      bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, '', activeIds);
+      gs.phase = 'relay_step';
+      this.schedulePhaseTimer(35, () => this.beginWhisperNextStep());
+      this.broadcastRoom();
+    } else {
+      gs.revealChainIndex = 0;
+      gs.phase = 'reveal_chains';
+      this.schedulePhaseTimer(18, () => this.advanceWhisperReveal());
+      this.broadcastRoom();
+    }
+  }
+
+  private advanceWhisperReveal(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'whisper_chain') return;
+    if (gs.revealChainIndex + 1 < gs.chains.length) {
+      gs.revealChainIndex += 1;
+      this.schedulePhaseTimer(18, () => this.advanceWhisperReveal());
+      this.broadcastRoom();
+    } else {
+      this.beginWhisperAwardVote();
+    }
+  }
+
+  private beginWhisperAwardVote(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'whisper_chain') return;
+    gs.phase = 'vote_awards';
+    this.schedulePhaseTimer(30, () => this.finishWhisperRound());
+    this.broadcastRoom();
+  }
+
+  private finishWhisperRound(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'whisper_chain') return;
+    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
+    const findAvatar = (id: string) => this.room.players.find((p) => p.id === id)?.avatar ?? '🎭';
+
+    const distTally = new Map<string, number>();
+    for (const cid of Object.values(gs.distortedVotes)) {
+      distTally.set(cid, (distTally.get(cid) ?? 0) + 1);
+    }
+    let bestDistortedChainId: string | undefined;
+    let maxDist = 0;
+    for (const [cid, count] of distTally.entries()) {
+      if (count > maxDist) {
+        maxDist = count;
+        bestDistortedChainId = cid;
+      }
+    }
+
+    const memTally = new Map<string, number>();
+    for (const pid of Object.values(gs.memoryVotes)) {
+      memTally.set(pid, (memTally.get(pid) ?? 0) + 1);
+    }
+    let bestMemoryPlayerId: string | undefined;
+    let maxMem = 0;
+    for (const [pid, count] of memTally.entries()) {
+      if (count > maxMem) {
+        maxMem = count;
+        bestMemoryPlayerId = pid;
+      }
+    }
+
+    const pointsEarned: Record<string, number> = {};
+    for (const p of this.room.players) pointsEarned[p.id] = 0;
+
+    let bestDistortedOwnerName: string | undefined;
+    if (bestDistortedChainId) {
+      const winChain = gs.chains.find((c) => c.chainId === bestDistortedChainId);
+      if (winChain) {
+        bestDistortedOwnerName = findName(winChain.originPlayerId);
+        pointsEarned[winChain.originPlayerId] = (pointsEarned[winChain.originPlayerId] ?? 0) + 40;
+        const owner = this.room.players.find((p) => p.id === winChain.originPlayerId);
+        if (owner) owner.score += 40;
+      }
+    }
+
+    let bestMemoryPlayerName: string | undefined;
+    if (bestMemoryPlayerId) {
+      bestMemoryPlayerName = findName(bestMemoryPlayerId);
+      pointsEarned[bestMemoryPlayerId] = (pointsEarned[bestMemoryPlayerId] ?? 0) + 40;
+      const memOwner = this.room.players.find((p) => p.id === bestMemoryPlayerId);
+      if (memOwner) memOwner.score += 40;
+    }
+
+    gs.roundResult = {
+      chains: gs.chains.map((c) => ({
+        chainId: c.chainId,
+        originPlayerId: c.originPlayerId,
+        originPlayerName: findName(c.originPlayerId),
+        steps: c.steps
+          .filter(Boolean)
+          .map((s) => ({
+            stepIndex: s.stepIndex,
+            authorId: s.authorId,
+            authorName: findName(s.authorId),
+            authorAvatar: findAvatar(s.authorId),
+            text: s.text
+          }))
+      })),
+      bestDistortedChainId,
+      bestDistortedOwnerName,
+      bestMemoryPlayerId,
+      bestMemoryPlayerName,
+      pointsEarned
+    };
+    gs.phase = 'round_result';
+    this.schedulePhaseTimer(12, () => this.nextRoundOrPodium());
+    this.broadcastRoom();
+  }
+
+  // === GAME 11: CODENAMES HELPERS ===
+  private assignCodenamesSpymasters(gs: CodenamesServerState, playerIds: string[]): void {
+    advanceRoleRound(this.room.roleHistory);
+    const redIds = playerIds.filter((id) => gs.teams[id] === 'red');
+    const blueIds = playerIds.filter((id) => gs.teams[id] === 'blue');
+    const redSpy = pickBalancedRolePlayer(redIds.length > 0 ? redIds : playerIds, 'spymaster', this.room.roleHistory);
+    saveRoleAssignment(this.room.roleHistory, 'spymaster', redSpy);
+    const blueSpy = pickBalancedRolePlayer(
+      blueIds.length > 0 ? blueIds : playerIds,
+      'spymaster',
+      this.room.roleHistory,
+      [redSpy]
+    );
+    saveRoleAssignment(this.room.roleHistory, 'spymaster', blueSpy);
+    gs.redSpymasterId = redSpy;
+    gs.blueSpymasterId = blueSpy;
+  }
+
+  private beginCodenamesCluePhase(preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames') return;
+    gs.phase = 'clue';
+    gs.activeClue = undefined;
+    gs.guessesMadeThisTurn = 0;
+    gs.guessesAllowedThisTurn = 0;
+    for (const t of gs.board) t.selectedByIds = [];
+    this.schedulePhaseTimer(60, () => this.handleCodenamesClueTimeout(), preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private handleCodenamesClueTimeout(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames') return;
+    if (!gs.activeClue) {
+      gs.activeTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+      gs.turnNotice = 'انتهى وقت القائد، انتقل الدور للفريق الآخر!';
+      this.beginCodenamesCluePhase(true);
+    } else {
+      gs.phase = 'guess';
+      this.schedulePhaseTimer(60, () =>
+        this.switchCodenamesTurn('انتهى وقت التخمين، انتقل الدور للفريق الآخر!')
+      );
+      this.broadcastRoom();
+    }
+  }
+
+  private switchCodenamesTurn(notice: string): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames') return;
+    gs.activeTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+    gs.turnNotice = notice;
+    this.beginCodenamesCluePhase(true);
+  }
+
+  private finishCodenamesRound(
+    winnerTeam: CodenamesTeam,
+    reason: 'words' | 'bomb',
+    bombTriggeredByTeam?: CodenamesTeam
+  ): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames') return;
+    const pointsEarned: Record<string, number> = {};
+    const bonus = reason === 'bomb' ? 100 : 80;
+    for (const p of this.room.players) {
+      if (gs.teams[p.id] === winnerTeam) {
+        pointsEarned[p.id] = bonus;
+        p.score += bonus;
+      } else {
+        pointsEarned[p.id] = 0;
+      }
+    }
+    gs.roundResult = {
+      winnerTeam,
+      reason,
+      bombTriggeredByTeam,
+      pointsEarned
+    };
+    gs.phase = 'round_result';
+    this.schedulePhaseTimer(12, () => this.nextRoundOrPodium());
     this.broadcastRoom();
   }
 }

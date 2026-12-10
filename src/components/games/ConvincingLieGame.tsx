@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, PenLine, Sparkles } from 'lucide-react';
+import { CheckCircle2, Laugh, PenLine, Sparkles } from 'lucide-react';
 import type { ConvincingLieClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
@@ -9,9 +9,10 @@ interface Props {
   state: ConvincingLieClientState;
   onSubmitLie: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onVote: (choiceId: string) => void;
+  onFunnyVote: (choiceId: string) => void;
 }
 
-export function ConvincingLieGame({ room, state, onSubmitLie, onVote }: Props) {
+export function ConvincingLieGame({ room, state, onSubmitLie, onVote, onFunnyVote }: Props) {
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -142,35 +143,77 @@ export function ConvincingLieGame({ room, state, onSubmitLie, onVote }: Props) {
         <div className="text-center">
           <Sparkles className="mx-auto mb-2 h-7 w-7 text-emerald-400" />
           <h2 className="text-2xl font-extrabold text-white">كشف الأكاذيب والحقيقة</h2>
+          <p className="mt-1 text-xs font-bold text-amber-300">
+            صوّت لأكثر كذبة مضحكة أو ذكية لتمنح صاحبها +١٥ نقطة بونص 🤣
+          </p>
         </div>
 
         <div className="space-y-3">
-          {state.roundResult.entries.map((e) => (
-            <div
-              key={e.id}
-              className={`animate-pop-in rounded-2xl border p-4 ${
-                e.isTruth
-                  ? 'border-emerald-400 bg-emerald-500/15'
-                  : 'border-slate-800 bg-slate-950'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-base font-extrabold text-white">{e.text}</span>
-                <span
-                  className={`text-xs font-extrabold ${
-                    e.isTruth ? 'text-emerald-400' : 'text-amber-400'
-                  }`}
-                >
-                  {e.isTruth ? 'الحقيقة ✓' : `كذبة ${e.authorName ?? ''}`}
-                </span>
+          {state.roundResult.entries.map((e) => {
+            const votedFunny = state.myFunnyChoiceId === e.id;
+            const canReactFunny = !e.isTruth && !e.isMine;
+
+            return (
+              <div
+                key={e.id}
+                className={`animate-pop-in rounded-2xl border p-4 ${
+                  e.isTruth
+                    ? 'border-emerald-400 bg-emerald-500/15'
+                    : e.isFunniest
+                      ? 'border-amber-400 bg-amber-500/10'
+                      : 'border-slate-800 bg-slate-950'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-base font-extrabold text-white">{e.text}</span>
+                  <div className="flex items-center gap-2">
+                    {e.isFunniest && (
+                      <span className="rounded-lg bg-amber-500/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-300">
+                        أذكى كذبة 🤣 (+١٥)
+                      </span>
+                    )}
+                    <span
+                      className={`text-xs font-extrabold ${
+                        e.isTruth ? 'text-emerald-400' : 'text-amber-400'
+                      }`}
+                    >
+                      {e.isTruth ? 'الحقيقة ✓' : `كذبة ${e.authorName ?? ''}`}
+                    </span>
+                  </div>
+                </div>
+
+                {e.voterNames.length > 0 && (
+                  <p className="mt-2 text-xs text-slate-300">
+                    صدّقها: {e.voterNames.join('، ')}
+                  </p>
+                )}
+
+                {canReactFunny && (
+                  <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
+                    <span className="text-xs font-bold text-slate-400 tabular-nums">
+                      أصوات أذكى كذبة: {e.funnyVotes}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFX.playTick();
+                        triggerHaptic(25);
+                        onFunnyVote(e.id);
+                      }}
+                      className={`flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                        votedFunny
+                          ? 'border-amber-400 bg-amber-500 text-slate-950'
+                          : 'border-slate-700 bg-slate-900 text-amber-300 hover:border-amber-400'
+                      }`}
+                    >
+                      <Laugh className="h-3.5 w-3.5" />
+                      <span>{votedFunny ? 'أذكى كذبة 🤣 ✓' : 'أذكى كذبة 🤣'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
-              {e.voterNames.length > 0 && (
-                <p className="mt-2 text-xs text-slate-300">
-                  صدّقها: {e.voterNames.join('، ')}
-                </p>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );

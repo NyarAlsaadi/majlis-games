@@ -1,15 +1,24 @@
-const MUTE_KEY = 'majlis_muted_v1';
+const MUTE_SESSION_KEY = 'majlis_muted_session_v1';
 
 class WebAudioFX {
   private ctx: AudioContext | null = null;
   private muted: boolean = false;
+  private hasExplicitPreference = false;
   private unlockBound = false;
 
   constructor() {
     try {
-      this.muted = localStorage.getItem(MUTE_KEY) === '1';
+      const saved = sessionStorage.getItem(MUTE_SESSION_KEY);
+      if (saved === '1' || saved === '0') {
+        this.muted = saved === '1';
+        this.hasExplicitPreference = true;
+      } else {
+        this.muted = false;
+        this.hasExplicitPreference = false;
+      }
     } catch {
       this.muted = false;
+      this.hasExplicitPreference = false;
     }
     this.setupInteractionUnlock();
   }
@@ -49,10 +58,22 @@ class WebAudioFX {
     return this.muted;
   }
 
+  /**
+   * Default audio profile for same-room Majlis stealth:
+   * Host defaults unmuted; joining player phones default muted unless they explicitly toggle.
+   */
+  public applyRoleDefault(isHost: boolean): boolean {
+    if (!this.hasExplicitPreference) {
+      this.muted = !isHost;
+    }
+    return this.muted;
+  }
+
   public setMuted(val: boolean): void {
     this.muted = val;
+    this.hasExplicitPreference = true;
     try {
-      localStorage.setItem(MUTE_KEY, val ? '1' : '0');
+      sessionStorage.setItem(MUTE_SESSION_KEY, val ? '1' : '0');
     } catch {
       // ignore storage failure
     }
@@ -92,6 +113,17 @@ class WebAudioFX {
 
   public playTick(): void {
     this.tone(880, 0.06, 'triangle', 0.05);
+  }
+
+  public playBuzzer(): void {
+    this.tone(185, 0.24, 'sawtooth', 0.12, 0);
+    this.tone(145, 0.28, 'sawtooth', 0.12, 0.12);
+  }
+
+  public playExplosion(): void {
+    this.tone(110, 0.25, 'sawtooth', 0.16, 0);
+    this.tone(72, 0.35, 'square', 0.14, 0.08);
+    this.tone(55, 0.45, 'triangle', 0.16, 0.16);
   }
 
   public playAlert(): void {

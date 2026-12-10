@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HelpCircle } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from './shared/types';
 import { MajlisPeerClient } from './network/peerClient';
 import {
@@ -18,14 +19,42 @@ import { HomeView } from './components/HomeView';
 import { LobbyView } from './components/LobbyView';
 import { HowToPlayView } from './components/HowToPlayView';
 import { HostAdminModal } from './components/HostAdminModal';
+import { RulesModal } from './components/RulesModal';
 import { PodiumView } from './components/PodiumView';
-import { PhotographerGame } from './components/games/PhotographerGame';
-import { NoseyGame } from './components/games/NoseyGame';
-import { ConvincingLieGame } from './components/games/ConvincingLieGame';
-import { FrequencyGame } from './components/games/FrequencyGame';
-import { CrimeSceneGame } from './components/games/CrimeSceneGame';
-import { TradingMarketGame } from './components/games/TradingMarketGame';
-import { AlHadhbCourtGame } from './components/games/AlHadhbCourtGame';
+
+const PhotographerGame = lazy(() =>
+  import('./components/games/PhotographerGame').then((m) => ({ default: m.PhotographerGame }))
+);
+const NoseyGame = lazy(() =>
+  import('./components/games/NoseyGame').then((m) => ({ default: m.NoseyGame }))
+);
+const ConvincingLieGame = lazy(() =>
+  import('./components/games/ConvincingLieGame').then((m) => ({ default: m.ConvincingLieGame }))
+);
+const FrequencyGame = lazy(() =>
+  import('./components/games/FrequencyGame').then((m) => ({ default: m.FrequencyGame }))
+);
+const CrimeSceneGame = lazy(() =>
+  import('./components/games/CrimeSceneGame').then((m) => ({ default: m.CrimeSceneGame }))
+);
+const TradingMarketGame = lazy(() =>
+  import('./components/games/TradingMarketGame').then((m) => ({ default: m.TradingMarketGame }))
+);
+const AlHadhbCourtGame = lazy(() =>
+  import('./components/games/AlHadhbCourtGame').then((m) => ({ default: m.AlHadhbCourtGame }))
+);
+const TabooGame = lazy(() =>
+  import('./components/games/TabooGame').then((m) => ({ default: m.TabooGame }))
+);
+const TimeBombGame = lazy(() =>
+  import('./components/games/TimeBombGame').then((m) => ({ default: m.TimeBombGame }))
+);
+const WhisperChainGame = lazy(() =>
+  import('./components/games/WhisperChainGame').then((m) => ({ default: m.WhisperChainGame }))
+);
+const CodenamesGame = lazy(() =>
+  import('./components/games/CodenamesGame').then((m) => ({ default: m.CodenamesGame }))
+);
 
 export default function App() {
   const peerClientRef = useRef<MajlisPeerClient | null>(null);
@@ -34,6 +63,22 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState<boolean>(() => soundFX.isMuted());
   const [adminOpen, setAdminOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [courtObjectionBanner, setCourtObjectionBanner] = useState<string | null>(null);
+  const [courtGavelNotice, setCourtGavelNotice] = useState<string | null>(null);
+  const [timerAdjustedBanner, setTimerAdjustedBanner] = useState<string | null>(null);
+  const [courtShake, setCourtShake] = useState(false);
+
+  const objectionTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const gavelTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const timerNoticeRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const triggerShake = useCallback(() => {
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    setCourtShake(true);
+    shakeTimerRef.current = setTimeout(() => setCourtShake(false), 550);
+  }, []);
 
   const initialRoomCode = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -52,8 +97,51 @@ export default function App() {
       onHistorySync: (history) => {
         savePlayedHistory(history);
       },
-      onEvidenceBomb: () => {
+      onEvidenceBomb: (bomb) => {
+        if (cancelled) return;
         soundFX.playGavel();
+        triggerShake();
+        if (objectionTimerRef.current) clearTimeout(objectionTimerRef.current);
+        const sideLabel =
+          bomb?.side === 'prosecution'
+            ? 'فريق الادعاء'
+            : bomb?.side === 'defense'
+              ? 'فريق الدفاع'
+              : 'المحكمة';
+        setCourtObjectionBanner(
+          bomb
+            ? `اعتراض! ✋ (${sideLabel} · ${bomb.authorName}): ${bomb.text}`
+            : 'اعتراض! ✋ دليل مفاجئ طُرح في القاعة!'
+        );
+        objectionTimerRef.current = setTimeout(() => {
+          if (!cancelled) setCourtObjectionBanner(null);
+        }, 3800);
+      },
+      onCourtGavel: (payload) => {
+        if (cancelled) return;
+        soundFX.playGavel();
+        triggerShake();
+        if (gavelTimerRef.current) clearTimeout(gavelTimerRef.current);
+        setCourtGavelNotice(
+          payload?.judgeName
+            ? `🔨 هدوء في القاعة! القاضي ${payload.judgeName} يدق المطرقة!`
+            : '🔨 هدوء في القاعة! القاضي يدق المطرقة!'
+        );
+        gavelTimerRef.current = setTimeout(() => {
+          if (!cancelled) setCourtGavelNotice(null);
+        }, 3000);
+      },
+      onTimerAdjusted: (payload) => {
+        if (cancelled) return;
+        if (timerNoticeRef.current) clearTimeout(timerNoticeRef.current);
+        const delta = payload?.deltaSeconds ?? 0;
+        const deltaLabel = delta > 0 ? `+${delta} ث` : delta < 0 ? `${delta} ث` : '';
+        setTimerAdjustedBanner(
+          deltaLabel ? `⏱️ عدّل الهوست الوقت (${deltaLabel})` : '⏱️ عدّل الهوست الوقت'
+        );
+        timerNoticeRef.current = setTimeout(() => {
+          if (!cancelled) setTimerAdjustedBanner(null);
+        }, 3000);
       },
       onKicked: (message) => {
         if (cancelled) return;
@@ -61,7 +149,8 @@ export default function App() {
         clearHostRoomState();
         setRoom(null);
         setAdminOpen(false);
-        setError(message || 'تم إخراجك من الغرفة');
+        setRulesOpen(false);
+        setError(message || 'تم إخراجك من الغرفة من قبل الهوست');
       },
       onError: (message) => {
         if (cancelled) return;
@@ -78,7 +167,10 @@ export default function App() {
           const savedRoom = loadHostRoomState();
           if (savedRoom && savedRoom.code === saved.roomCode) {
             const res = await client.restoreHostRoom(saved, savedRoom);
-            if (!cancelled && !res.ok) {
+            if (!cancelled && res.ok) {
+              soundFX.applyRoleDefault(true);
+              setMuted(soundFX.isMuted());
+            } else if (!cancelled && !res.ok) {
               clearSession();
               clearHostRoomState();
             }
@@ -88,7 +180,10 @@ export default function App() {
           }
         } else {
           const res = await client.reconnectClient(saved);
-          if (!cancelled && !res.ok) {
+          if (!cancelled && res.ok) {
+            soundFX.applyRoleDefault(false);
+            setMuted(soundFX.isMuted());
+          } else if (!cancelled && !res.ok) {
             clearSession();
           }
         }
@@ -103,6 +198,8 @@ export default function App() {
           const res = await client.createRoom('مضيف سريع', '🦁', loadPlayedHistory());
           if (!cancelled) {
             if (res.ok && res.snapshot) {
+              soundFX.applyRoleDefault(true);
+              setMuted(soundFX.isMuted());
               saveSession({
                 roomCode: res.snapshot.roomCode,
                 playerId: res.snapshot.myPlayerId,
@@ -121,9 +218,13 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      if (objectionTimerRef.current) clearTimeout(objectionTimerRef.current);
+      if (gavelTimerRef.current) clearTimeout(gavelTimerRef.current);
+      if (timerNoticeRef.current) clearTimeout(timerNoticeRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
       client.leave();
     };
-  }, [initialRoomCode]);
+  }, [initialRoomCode, triggerShake]);
 
   // Screen Wake Lock during active game sessions so mobile devices don't sleep mid-round
   useEffect(() => {
@@ -167,6 +268,17 @@ export default function App() {
     };
   }, [room?.status]);
 
+  // Clear game-specific modals/banners when returning to lobby
+  useEffect(() => {
+    if (!room || room.status !== 'playing') {
+      setRulesOpen(false);
+      setCourtObjectionBanner(null);
+      setCourtGavelNotice(null);
+      setTimerAdjustedBanner(null);
+      setCourtShake(false);
+    }
+  }, [room?.status]);
+
   // Warn before accidental tab close or back-swipe while inside an active room
   useEffect(() => {
     if (!room || typeof window === 'undefined') return;
@@ -194,6 +306,8 @@ export default function App() {
     const res = await client.createRoom(name, avatar, loadPlayedHistory());
     setLoading(false);
     if (res.ok && res.snapshot) {
+      soundFX.applyRoleDefault(true);
+      setMuted(soundFX.isMuted());
       saveSession({
         roomCode: res.snapshot.roomCode,
         playerId: res.snapshot.myPlayerId,
@@ -217,6 +331,8 @@ export default function App() {
     const res = await client.joinRoom(roomCode, name, avatar);
     setLoading(false);
     if (res.ok && res.snapshot) {
+      soundFX.applyRoleDefault(false);
+      setMuted(soundFX.isMuted());
       saveSession({
         roomCode: res.snapshot.roomCode,
         playerId: res.snapshot.myPlayerId,
@@ -238,6 +354,7 @@ export default function App() {
     clearHostRoomState();
     setRoom(null);
     setAdminOpen(false);
+    setRulesOpen(false);
     setError(null);
   };
 
@@ -275,13 +392,20 @@ export default function App() {
     const gs = room?.gameState;
     if (!gs) return '';
     if (gs.gameId === 'photographer') {
-      return gs.phase === 'upload'
-        ? 'رفع الصور'
-        : gs.phase === 'reveal_discuss'
-          ? 'تأمل الصورة والنقاش'
-          : gs.phase === 'vote'
-            ? 'التصويت على المصوّر'
-            : 'نتيجة الجولة';
+      if (gs.phase === 'upload') {
+        return gs.mode === 'stories'
+          ? 'كتابة السواليف'
+          : gs.mode === 'cocktail'
+            ? 'تجهيز بطاقات الكوكتيل'
+            : 'رفع الصور';
+      }
+      if (gs.phase === 'reveal_discuss') {
+        return gs.currentItemKind === 'story' ? 'قراءة السالفة والنقاش' : 'تأمل الصورة والنقاش';
+      }
+      if (gs.phase === 'vote') {
+        return gs.currentItemKind === 'story' ? 'التصويت على راعي السالفة' : 'التصويت على المصوّر';
+      }
+      return 'نتيجة الجولة';
     }
     if (gs.gameId === 'nosey') {
       return gs.phase === 'input'
@@ -289,17 +413,15 @@ export default function App() {
         : gs.phase === 'interrogate'
           ? 'التحقيق والمناقشة'
           : gs.phase === 'vote'
-            ? 'التصويت على الملقوف'
-            : gs.phase === 'turnaround'
-              ? 'فرصة إنقاذ الملقوف'
-              : 'نتيجة الجولة';
+            ? 'التصويت على الملاقيف'
+            : 'نتيجة الجولة';
     }
     if (gs.gameId === 'convincing_lie') {
       return gs.phase === 'bluff'
         ? 'تأليف الكذبة المقنعة'
         : gs.phase === 'vote'
           ? 'اختر الإجابة الصحيحة'
-          : 'كشف الأكاذيب';
+          : 'كشف الأكاذيب والحقيقة';
     }
     if (gs.gameId === 'frequency') {
       return gs.phase === 'clue'
@@ -314,14 +436,12 @@ export default function App() {
         : gs.phase === 'clue_1'
           ? 'الأدلة الأولى'
           : gs.phase === 'interrogate_1'
-            ? 'الاستجواب الأول'
-            : gs.phase === 'clue_2_sabotage'
-              ? 'الدليل الأخير والتضليل'
+            ? 'الاستجواب والنقاش'
+            : gs.phase === 'clue_2'
+              ? 'الدليل الأخير'
               : gs.phase === 'dual_vote'
                 ? 'الاتهام المزدوج'
-                : gs.phase === 'last_bullet'
-                  ? 'رصاصة الرحمة'
-                  : 'نتيجة التحقيق';
+                : 'نتيجة التحقيق';
     }
     if (gs.gameId === 'trading_market') {
       return gs.phase === 'leaks'
@@ -332,14 +452,44 @@ export default function App() {
     }
     if (gs.gameId === 'al_hadhb_court') {
       return gs.phase === 'indictment'
-        ? 'قراءة القضية'
+        ? 'تحضير القضية'
         : gs.phase === 'pleading'
-          ? 'المرافعة المفتوحة'
-          : gs.phase === 'evidence'
-            ? 'الأدلة المفاجئة'
-            : gs.phase === 'verdict'
-              ? 'النطق بالحكم والتقييم'
-              : 'نتائج المحكمة';
+          ? 'المرافعة الحيّة والأدلة'
+          : gs.phase === 'verdict'
+            ? 'النطق بالحكم والتقييم'
+            : 'نتائج المحكمة';
+    }
+    if (gs.gameId === 'taboo') {
+      return gs.phase === 'setup'
+        ? 'تشكيل الفرق'
+        : gs.phase === 'turn'
+          ? 'شرح الكلمات الممنوعة'
+          : gs.phase === 'turn_result'
+            ? 'ملخص الدور'
+            : 'نتيجة الجولة';
+    }
+    if (gs.gameId === 'time_bomb') {
+      return gs.phase === 'active' ? 'فتيل سري مشتعل 💣' : 'انفجار القنبلة!';
+    }
+    if (gs.gameId === 'whisper_chain') {
+      return gs.phase === 'write_rumor'
+        ? 'كتابة الإشاعة الأولى'
+        : gs.phase === 'relay_step'
+          ? 'حفظ وإعادة صياغة الإشاعة'
+          : gs.phase === 'reveal_chains'
+            ? 'كشف سلسلة الإشاعات'
+            : gs.phase === 'vote_awards'
+              ? 'التصويت للجوائز'
+              : 'نتيجة الجولة';
+    }
+    if (gs.gameId === 'codenames') {
+      return gs.phase === 'setup'
+        ? 'تشكيل الفرق والقادة'
+        : gs.phase === 'clue'
+          ? 'تلميح القائد'
+          : gs.phase === 'guess'
+            ? 'كشف البطاقات'
+            : 'نتيجة الجولة';
     }
     return '';
   })();
@@ -380,6 +530,9 @@ export default function App() {
           room={room}
           error={error}
           onSetRounds={(rounds) => peerClientRef.current?.emit('room:set_rounds', { totalRounds: rounds })}
+          onSetPhotographerMode={(mode) =>
+            peerClientRef.current?.emit('room:set_photographer_mode', { mode })
+          }
           onStartGame={handleStartGame}
         />
       )}
@@ -387,15 +540,32 @@ export default function App() {
       {room && room.status === 'how_to_play' && (
         <HowToPlayView
           room={room}
+          onReady={() => peerClientRef.current?.emit('how_to_play:ready')}
           onSkip={() => peerClientRef.current?.emit('how_to_play:skip')}
         />
       )}
 
       {room && room.status === 'playing' && room.gameState && (
-        <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-5 sm:px-6">
-          {/* Compact Game HUD + Timer */}
+        <main
+          className={`mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-5 sm:px-6 ${
+            courtShake ? 'animate-shake' : ''
+          }`}
+        >
+          {/* Compact Game HUD + Quick Rules Trigger + Timer */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
-            <span className="text-sm font-extrabold text-white">{activeMeta?.title}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-extrabold text-white">{activeMeta?.title}</span>
+              <button
+                type="button"
+                onClick={() => setRulesOpen(true)}
+                data-testid="rules-btn"
+                aria-label="ملخص قوانين اللعبة"
+                title="ملخص القوانين"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-700"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+              </button>
+            </div>
             <span className="tabular-nums">
               الجولة {room.currentRound} من {room.totalRounds} · نقاطك:{' '}
               <strong className="text-amber-400">
@@ -403,6 +573,33 @@ export default function App() {
               </strong>
             </span>
           </div>
+
+          {timerAdjustedBanner && (
+            <div
+              role="status"
+              className="animate-pop-in rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200"
+            >
+              {timerAdjustedBanner}
+            </div>
+          )}
+
+          {courtGavelNotice && (
+            <div
+              role="status"
+              className="animate-pop-in rounded-2xl border-2 border-amber-400 bg-amber-500/20 px-4 py-3 text-center text-sm font-extrabold text-amber-200 shadow-lg"
+            >
+              {courtGavelNotice}
+            </div>
+          )}
+
+          {courtObjectionBanner && (
+            <div
+              role="status"
+              className="animate-pop-in rounded-2xl border-2 border-rose-400 bg-rose-500/25 px-4 py-3 text-center text-sm font-extrabold text-white shadow-lg"
+            >
+              {courtObjectionBanner}
+            </div>
+          )}
 
           <TimerBar
             endsAt={room.phaseEndsAt}
@@ -421,95 +618,155 @@ export default function App() {
             </div>
           )}
 
-          {room.gameState.gameId === 'photographer' && (
-            <PhotographerGame
-              room={room}
-              state={room.gameState}
-              onUploadPhoto={(dataUrl) => emitPromise('photographer:upload', { dataUrl })}
-              onVote={(targetId) => peerClientRef.current?.emit('photographer:vote', { targetId })}
-              onSetRequiredPhotos={(requiredPhotos) =>
-                peerClientRef.current?.emit('photographer:set_required_photos', { requiredPhotos })
-              }
-              onStartPhotosNow={() => peerClientRef.current?.emit('host:start_photos_now')}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-sm font-bold text-slate-300">
+                جاري تحميل اللعبة...
+              </div>
+            }
+          >
+            {room.gameState.gameId === 'photographer' && (
+              <PhotographerGame
+                room={room}
+                state={room.gameState}
+                onUploadPhoto={(dataUrl) => emitPromise('photographer:upload', { dataUrl })}
+                onSubmitStory={(text) => emitPromise('photographer:submit_story', { text })}
+                onVote={(targetId) => peerClientRef.current?.emit('photographer:vote', { targetId })}
+              />
+            )}
 
-          {room.gameState.gameId === 'nosey' && (
-            <NoseyGame
-              room={room}
-              state={room.gameState}
-              onSubmitNumber={(value) => peerClientRef.current?.emit('nosey:submit_number', { value })}
-              onVote={(targetId) => peerClientRef.current?.emit('nosey:vote', { targetId })}
-              onTurnaroundGuess={(questionText) =>
-                peerClientRef.current?.emit('nosey:turnaround_guess', { questionText })
-              }
-            />
-          )}
+            {room.gameState.gameId === 'nosey' && (
+              <NoseyGame
+                room={room}
+                state={room.gameState}
+                onSubmitNumber={(value) => peerClientRef.current?.emit('nosey:submit_number', { value })}
+                onVote={(targetIds) => peerClientRef.current?.emit('nosey:vote', { targetIds })}
+              />
+            )}
 
-          {room.gameState.gameId === 'convincing_lie' && (
-            <ConvincingLieGame
-              room={room}
-              state={room.gameState}
-              onSubmitLie={(text) => emitPromise('lie:submit', { text })}
-              onVote={(choiceId) => peerClientRef.current?.emit('lie:vote', { choiceId })}
-            />
-          )}
+            {room.gameState.gameId === 'convincing_lie' && (
+              <ConvincingLieGame
+                room={room}
+                state={room.gameState}
+                onSubmitLie={(text) => emitPromise('lie:submit', { text })}
+                onVote={(choiceId) => peerClientRef.current?.emit('lie:vote', { choiceId })}
+                onFunnyVote={(choiceId) => peerClientRef.current?.emit('lie:funny_vote', { choiceId })}
+              />
+            )}
 
-          {room.gameState.gameId === 'frequency' && (
-            <FrequencyGame
-              room={room}
-              state={room.gameState}
-              onSubmitClue={(clue) => peerClientRef.current?.emit('frequency:submit_clue', { clue })}
-              onSubmitGuess={(value) => peerClientRef.current?.emit('frequency:submit_guess', { value })}
-            />
-          )}
+            {room.gameState.gameId === 'frequency' && (
+              <FrequencyGame
+                room={room}
+                state={room.gameState}
+                onSubmitClue={(clue) => peerClientRef.current?.emit('frequency:submit_clue', { clue })}
+                onSubmitGuess={(value) =>
+                  peerClientRef.current?.emit('frequency:submit_guess', { value })
+                }
+              />
+            )}
 
-          {room.gameState.gameId === 'crime_scene' && (
-            <CrimeSceneGame
-              room={room}
-              state={room.gameState}
-              onEyewitnessClue={(tile) => peerClientRef.current?.emit('crime:eyewitness_clue', { tile })}
-              onMurdererSabotage={(replaceTile, withTile) =>
-                peerClientRef.current?.emit('crime:murderer_sabotage', { replaceTile, withTile })
-              }
-              onDualVote={(suspectId, tool) =>
-                peerClientRef.current?.emit('crime:dual_vote', { suspectId, tool })
-              }
-              onLastBullet={(targetId) =>
-                peerClientRef.current?.emit('crime:last_bullet', { targetId })
-              }
-            />
-          )}
+            {room.gameState.gameId === 'crime_scene' && (
+              <CrimeSceneGame
+                room={room}
+                state={room.gameState}
+                onEyewitnessClue={(tile) => peerClientRef.current?.emit('crime:eyewitness_clue', { tile })}
+                onDualVote={(suspectId, tool) =>
+                  peerClientRef.current?.emit('crime:dual_vote', { suspectId, tool })
+                }
+              />
+            )}
 
-          {room.gameState.gameId === 'trading_market' && (
-            <TradingMarketGame
-              room={room}
-              state={room.gameState}
-              onProposeTrade={(payload) => emitPromise('market:propose_trade', payload)}
-              onRespondTrade={(offerId, accept) =>
-                emitPromise('market:respond_trade', { offerId, accept })
-              }
-              onCancelTrade={(offerId) =>
-                peerClientRef.current?.emit('market:cancel_trade', { offerId })
-              }
-            />
-          )}
+            {room.gameState.gameId === 'trading_market' && (
+              <TradingMarketGame
+                room={room}
+                state={room.gameState}
+                onProposeTrade={(payload) => emitPromise('market:propose_trade', payload)}
+                onRespondTrade={(offerId, accept) =>
+                  emitPromise('market:respond_trade', { offerId, accept })
+                }
+                onCancelTrade={(offerId) =>
+                  peerClientRef.current?.emit('market:cancel_trade', { offerId })
+                }
+              />
+            )}
 
-          {room.gameState.gameId === 'al_hadhb_court' && (
-            <AlHadhbCourtGame
-              room={room}
-              state={room.gameState}
-              onThrowEvidence={(cardId) =>
-                peerClientRef.current?.emit('court:throw_evidence', { cardId })
-              }
-              onJudgeVerdict={(verdict) =>
-                peerClientRef.current?.emit('court:judge_verdict', { verdict })
-              }
-              onRateStar={(targetId, stars) =>
-                peerClientRef.current?.emit('court:rate_star', { targetId, stars })
-              }
-            />
-          )}
+            {room.gameState.gameId === 'al_hadhb_court' && (
+              <AlHadhbCourtGame
+                room={room}
+                state={room.gameState}
+                onReadyPlead={() => peerClientRef.current?.emit('court:ready_plead')}
+                onThrowEvidence={(cardId) =>
+                  peerClientRef.current?.emit('court:throw_evidence', { cardId })
+                }
+                onGavel={() => peerClientRef.current?.emit('court:gavel')}
+                onJudgeVerdict={(verdict) =>
+                  peerClientRef.current?.emit('court:judge_verdict', { verdict })
+                }
+                onRateStar={(targetId, stars) =>
+                  peerClientRef.current?.emit('court:rate_star', { targetId, stars })
+                }
+              />
+            )}
+
+            {room.gameState.gameId === 'taboo' && (
+              <TabooGame
+                room={room}
+                state={room.gameState}
+                onShuffleTeams={() => peerClientRef.current?.emit('taboo:shuffle_teams')}
+                onSwapTeam={(targetPlayerId) => emitPromise('taboo:swap_team', { targetPlayerId })}
+                onStartRound={() => peerClientRef.current?.emit('taboo:start_round')}
+                onCorrect={() => peerClientRef.current?.emit('taboo:correct')}
+                onSkip={() => peerClientRef.current?.emit('taboo:skip')}
+                onBuzz={() => emitPromise('taboo:buzz', {})}
+              />
+            )}
+
+            {room.gameState.gameId === 'time_bomb' && (
+              <TimeBombGame
+                room={room}
+                state={room.gameState}
+                onPassBomb={(targetId) => emitPromise('bomb:pass', { targetId })}
+                onVeto={() => peerClientRef.current?.emit('bomb:veto')}
+              />
+            )}
+
+            {room.gameState.gameId === 'whisper_chain' && (
+              <WhisperChainGame
+                room={room}
+                state={room.gameState}
+                onSubmitRumor={(text) => emitPromise('whisper:submit_rumor', { text })}
+                onOpenFlash={() => peerClientRef.current?.emit('whisper:open_flash')}
+                onSubmitRewrite={(text) => emitPromise('whisper:submit_rewrite', { text })}
+                onNextChain={() => peerClientRef.current?.emit('whisper:next_chain')}
+                onVoteAwards={(distortedChainId, memoryPlayerId) =>
+                  peerClientRef.current?.emit('whisper:vote_awards', {
+                    distortedChainId,
+                    memoryPlayerId
+                  })
+                }
+              />
+            )}
+
+            {room.gameState.gameId === 'codenames' && (
+              <CodenamesGame
+                room={room}
+                state={room.gameState}
+                onShuffleTeams={() => peerClientRef.current?.emit('codenames:shuffle_teams')}
+                onSwapSpymasters={() => peerClientRef.current?.emit('codenames:swap_spymasters')}
+                onStartRound={() => peerClientRef.current?.emit('codenames:start_round')}
+                onSubmitClue={(word, number) =>
+                  emitPromise('codenames:submit_clue', { word, number })
+                }
+                onToggleSelect={(index) =>
+                  peerClientRef.current?.emit('codenames:toggle_select', { index })
+                }
+                onConfirmReveal={(index) =>
+                  peerClientRef.current?.emit('codenames:confirm_reveal', { index })
+                }
+                onEndTurn={() => emitPromise('codenames:end_turn', {})}
+              />
+            )}
+          </Suspense>
         </main>
       )}
 
@@ -526,6 +783,9 @@ export default function App() {
           open={adminOpen}
           onClose={() => setAdminOpen(false)}
           onSkipPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+          onAdjustTimer={(deltaSeconds) =>
+            peerClientRef.current?.emit('host:adjust_timer', { deltaSeconds })
+          }
           onStartPhotosNow={() => peerClientRef.current?.emit('host:start_photos_now')}
           onKickPlayer={(targetPlayerId) =>
             peerClientRef.current?.emit('host:kick_player', { targetPlayerId })
@@ -534,6 +794,14 @@ export default function App() {
           onSetRounds={(totalRounds) =>
             peerClientRef.current?.emit('room:set_rounds', { totalRounds })
           }
+        />
+      )}
+
+      {room && (
+        <RulesModal
+          gameId={room.selectedGameId}
+          open={rulesOpen}
+          onClose={() => setRulesOpen(false)}
         />
       )}
     </div>

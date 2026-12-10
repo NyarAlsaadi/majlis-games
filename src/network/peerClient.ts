@@ -1,5 +1,5 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import type { PlayedHistory, RoomClientSnapshot } from '../shared/types';
+import type { CourtEvidenceBomb, PlayedHistory, RoomClientSnapshot } from '../shared/types';
 import { HostGameEngine, type RoomInternal } from '../engine/hostEngine';
 import { clearHostRoomState, clearSession, saveHostRoomState, type StoredSession } from '../utils/storage';
 
@@ -47,7 +47,9 @@ type HostToClientMsg =
 export interface PeerCallbacks {
   onState: (snapshot: RoomClientSnapshot) => void;
   onHistorySync: (history: PlayedHistory) => void;
-  onEvidenceBomb: () => void;
+  onEvidenceBomb: (bomb?: CourtEvidenceBomb) => void;
+  onCourtGavel?: (payload?: { judgeName: string }) => void;
+  onTimerAdjusted?: (payload?: { deltaSeconds: number; newPhaseEndsAt: number | null }) => void;
   onKicked: (message: string) => void;
   onError?: (message: string) => void;
 }
@@ -569,7 +571,13 @@ export class MajlisPeerClient {
       if (event === 'room:state') {
         this.callbacks.onState(payload as RoomClientSnapshot);
       } else if (event === 'court:evidence_bomb') {
-        this.callbacks.onEvidenceBomb();
+        this.callbacks.onEvidenceBomb(payload as CourtEvidenceBomb | undefined);
+      } else if (event === 'court:gavel') {
+        this.callbacks.onCourtGavel?.(payload as { judgeName: string } | undefined);
+      } else if (event === 'timer:adjusted') {
+        this.callbacks.onTimerAdjusted?.(
+          payload as { deltaSeconds: number; newPhaseEndsAt: number | null } | undefined
+        );
       }
       return;
     }
@@ -678,7 +686,7 @@ export class MajlisPeerClient {
           this.intentionalLeave = true;
           clearSession();
           clearHostRoomState();
-          this.callbacks.onKicked(msg.message || 'تم إخراجك من الغرفة بواسطة المضيف');
+          this.callbacks.onKicked(msg.message || 'تم إخراجك من الغرفة من قبل الهوست');
           this.cleanup(true);
           return;
         }
@@ -698,13 +706,19 @@ export class MajlisPeerClient {
         if (msg.event === 'room:state') {
           this.callbacks.onState(msg.payload as RoomClientSnapshot);
         } else if (msg.event === 'court:evidence_bomb') {
-          this.callbacks.onEvidenceBomb();
+          this.callbacks.onEvidenceBomb(msg.payload as CourtEvidenceBomb | undefined);
+        } else if (msg.event === 'court:gavel') {
+          this.callbacks.onCourtGavel?.(msg.payload as { judgeName: string } | undefined);
+        } else if (msg.event === 'timer:adjusted') {
+          this.callbacks.onTimerAdjusted?.(
+            msg.payload as { deltaSeconds: number; newPhaseEndsAt: number | null } | undefined
+          );
         } else if (msg.event === 'room:kicked') {
           this.intentionalLeave = true;
           clearSession();
           clearHostRoomState();
           const p = msg.payload as { message?: string } | undefined;
-          this.callbacks.onKicked(p?.message || 'تم إخراجك من الغرفة بواسطة المضيف');
+          this.callbacks.onKicked(p?.message || 'تم إخراجك من الغرفة من قبل الهوست');
           this.cleanup(true);
         }
       }

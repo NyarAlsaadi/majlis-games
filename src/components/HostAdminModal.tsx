@@ -1,4 +1,5 @@
-import { FastForward, Home, UserX, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Clock, FastForward, Home, Play, Settings, UserX, Vote, X } from 'lucide-react';
 import type { RoomClientSnapshot } from '../shared/types';
 
 interface HostAdminModalProps {
@@ -6,53 +7,118 @@ interface HostAdminModalProps {
   open: boolean;
   onClose: () => void;
   onSkipPhase: () => void;
+  onAdjustTimer: (deltaSeconds: number) => void;
   onStartPhotosNow?: () => void;
   onKickPlayer: (targetId: string) => void;
   onEndGame: () => void;
   onSetRounds: (rounds: number) => void;
 }
 
+const TIMER_DELTAS: Array<{ delta: number; label: string }> = [
+  { delta: -30, label: '-30 ث' },
+  { delta: -15, label: '-15 ث' },
+  { delta: 15, label: '+15 ث' },
+  { delta: 30, label: '+30 ث' }
+];
+
 export function HostAdminModal({
   room,
   open,
   onClose,
   onSkipPhase,
+  onAdjustTimer,
   onStartPhotosNow,
   onKickPlayer,
   onEndGame,
   onSetRounds
 }: HostAdminModalProps) {
+  const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmEndGame(false);
+      setConfirmKickId(null);
+    }
+  }, [open]);
+
   if (!open) return null;
 
   const otherPlayers = room.players.filter((p) => p.id !== room.myPlayerId);
+  const gs = room.gameState;
   const canStartPhotosEarly =
     room.status === 'playing' &&
-    room.gameState?.gameId === 'photographer' &&
-    room.gameState.phase === 'upload' &&
-    room.gameState.totalUploadedPhotos > 0 &&
+    gs?.gameId === 'photographer' &&
+    gs.phase === 'upload' &&
+    gs.totalUploadedPhotos > 0 &&
     Boolean(onStartPhotosNow);
+
+  const isTimedPhase =
+    room.status === 'playing' &&
+    (room.phaseEndsAt !== null || (gs?.gameId === 'time_bomb' && gs.phase === 'active'));
+
+  const isDiscussionPhase =
+    room.status === 'playing' &&
+    Boolean(
+      (gs?.gameId === 'nosey' && gs.phase === 'interrogate') ||
+        (gs?.gameId === 'crime_scene' && gs.phase === 'interrogate_1') ||
+        (gs?.gameId === 'photographer' && gs.phase === 'reveal_discuss') ||
+        (gs?.gameId === 'al_hadhb_court' && gs.phase === 'pleading')
+    );
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="قائمة إدارة المضيف"
+      aria-label="تحكم الهوست"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      onClick={onClose}
     >
-      <div className="animate-pop-in w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div
+        className="animate-pop-in max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-5 flex items-center justify-between border-b border-slate-800 pb-3">
-          <h2 className="text-lg font-extrabold text-white">إدارة المضيف</h2>
+          <div className="flex items-center gap-2">
+            <Settings className="h-5 w-5 text-amber-400" />
+            <h2 className="text-lg font-extrabold text-white">تحكم الهوست</h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق الإدارة"
+            aria-label="إغلاق تحكم الهوست"
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-3.5">
+          {isTimedPhase && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5">
+              <div className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
+                <Clock className="h-4 w-4" />
+                <span>⏱️ التحكم بالوقت الحالي</span>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {TIMER_DELTAS.map(({ delta, label }) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() => onAdjustTimer(delta)}
+                    className={`min-h-[42px] rounded-xl border px-2 text-xs font-extrabold tabular-nums transition-colors ${
+                      delta < 0
+                        ? 'border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                        : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {canStartPhotosEarly && (
             <button
               type="button"
@@ -62,8 +128,24 @@ export function HostAdminModal({
               }}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-sky-400"
             >
-              <FastForward className="h-4 w-4" />
-              <span>بدء العرض بالصور الجاهزة الآن</span>
+              <Play className="h-4 w-4 fill-current" />
+              <span>
+                بدء العرض بالمتاح الآن ({gs?.gameId === 'photographer' ? gs.totalUploadedPhotos : 0})
+              </span>
+            </button>
+          )}
+
+          {isDiscussionPhase && (
+            <button
+              type="button"
+              onClick={() => {
+                onSkipPhase();
+                onClose();
+              }}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-emerald-400"
+            >
+              <Vote className="h-4 w-4" />
+              <span>إنهاء النقاش والانتقال للتصويت 🗳️</span>
             </button>
           )}
 
@@ -77,7 +159,7 @@ export function HostAdminModal({
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-extrabold text-slate-950 hover:bg-amber-400"
             >
               <FastForward className="h-4 w-4" />
-              <span>تخطي المؤقت / المرحلة الحالية فوراً</span>
+              <span>تخطي المرحلة الحالية ⏭️</span>
             </button>
           )}
 
@@ -85,13 +167,25 @@ export function HostAdminModal({
             <button
               type="button"
               onClick={() => {
+                if (!confirmEndGame) {
+                  setConfirmEndGame(true);
+                  return;
+                }
                 onEndGame();
                 onClose();
               }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 text-sm font-bold text-rose-200 hover:bg-rose-500/25"
+              className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-extrabold transition-colors ${
+                confirmEndGame
+                  ? 'border-rose-400 bg-rose-500 text-white hover:bg-rose-400'
+                  : 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+              }`}
             >
               <Home className="h-4 w-4" />
-              <span>إنهاء اللعبة والعودة للوبي</span>
+              <span>
+                {confirmEndGame
+                  ? 'هل أنت متأكد؟ اضغط للتأكيد'
+                  : 'إنهاء اللعبة والعودة للوبي 🏠'}
+              </span>
             </button>
           )}
 
@@ -119,35 +213,49 @@ export function HostAdminModal({
 
           <div className="rounded-2xl bg-slate-950 p-4">
             <h3 className="mb-2.5 text-xs font-bold text-slate-400">
-              إدارة اللاعبين (طرد الغائبين أو المنقطعين)
+              طرد لاعب من الغرفة 🚫 (مع متابعة الجولة تلقائياً)
             </h3>
             {otherPlayers.length === 0 ? (
               <p className="text-xs text-slate-500">لا يوجد لاعبون آخرون في الغرفة.</p>
             ) : (
-              <ul className="max-h-52 space-y-2 overflow-y-auto">
-                {otherPlayers.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl bg-slate-900 px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2 text-sm">
-                      <span>{p.avatar}</span>
-                      <span className="font-bold text-slate-200">{p.name}</span>
-                      {!p.connected && (
-                        <span className="text-xs font-bold text-rose-400">· ⚠️ منقطع</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onKickPlayer(p.id)}
-                      aria-label={`طرد ${p.name}`}
-                      className="flex h-9 items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
+              <ul className="max-h-56 space-y-2 overflow-y-auto">
+                {otherPlayers.map((p) => {
+                  const isConfirming = confirmKickId === p.id;
+                  return (
+                    <li
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-900 px-3 py-2"
                     >
-                      <UserX className="h-3.5 w-3.5" />
-                      <span>طرد 🚫</span>
-                    </button>
-                  </li>
-                ))}
+                      <div className="flex min-w-0 items-center gap-2 text-sm">
+                        <span>{p.avatar}</span>
+                        <span className="truncate font-bold text-slate-200">{p.name}</span>
+                        {!p.connected && (
+                          <span className="shrink-0 text-xs font-bold text-rose-400">⚠️ منقطع</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isConfirming) {
+                            setConfirmKickId(p.id);
+                            return;
+                          }
+                          setConfirmKickId(null);
+                          onKickPlayer(p.id);
+                        }}
+                        aria-label={`طرد ${p.name}`}
+                        className={`flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition-colors ${
+                          isConfirming
+                            ? 'bg-rose-500 text-white hover:bg-rose-400'
+                            : 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+                        }`}
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                        <span>{isConfirming ? 'تأكيد الطرد' : 'طرد 🚫'}</span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

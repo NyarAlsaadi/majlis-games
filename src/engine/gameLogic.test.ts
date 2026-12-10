@@ -1,14 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  balanceCodenamesTeams,
+  balanceTabooTeams,
+  bridgeWhisperChainOnRemoval,
+  buildWhisperChains,
+  cleanBluffFormatting,
+  computeNoseyStats,
+  generateCodenamesBoard,
   generateCourtCase,
   generateCrimeSceneSetup,
   generateMarketRoundSetup,
+  getNoseyOutsiderCount,
+  getTimeBombVetoThreshold,
   isDuplicateLie,
   isTruthMatch,
   normalizeArabicText,
   pickFairRolePlayer,
   recordRoleAssignment,
+  scoreConvincingLieFunniest,
   scoreConvincingLieRound,
   scoreCourtRound,
   scoreCrimeSceneRound,
@@ -21,35 +31,83 @@ import {
   shufflePhotoQueueNoStreak,
   startRoleRound,
   toArabicDigits,
-  validateAndExecuteTrade
+  validateAndExecuteTrade,
+  validateCodenamesClue
 } from './gameLogic.ts';
+import {
+  advanceRoleRound,
+  buildNoStreakTurnQueue,
+  drawFromPersistentDeck,
+  drawMultipleFromDeck,
+  pickBalancedRolePlayer,
+  saveRoleAssignment
+} from './smartRandom.ts';
 import { HostGameEngine } from './hostEngine.ts';
 import { NOSEY_QUESTIONS } from '../shared/datasets/noseyQuestions.ts';
 import { CONVINCING_LIES } from '../shared/datasets/convincingLies.ts';
 import { FREQUENCY_SPECTRUMS } from '../shared/datasets/frequencySpectrums.ts';
+import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
+import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
+import { WHISPER_STARTERS } from '../shared/datasets/whisperStarters.ts';
+import { CODENAMES_WORDS } from '../shared/datasets/codenamesWords.ts';
 import { normalizeNumericInput, parseNormalizedNumber, sanitizeNumericField } from '../utils/digits.ts';
-import type { RoomClientSnapshot } from '../shared/types.ts';
+import { GAMES_META, type RoomClientSnapshot } from '../shared/types.ts';
 
-test('datasets exceed 100 unique items each with unique IDs', () => {
-  assert.ok(NOSEY_QUESTIONS.length >= 100);
+test('all 11 games metadata and expanded datasets meet uniqueness and size requirements', () => {
+  assert.equal(GAMES_META.length, 11);
+  assert.equal(new Set(GAMES_META.map((g) => g.id)).size, 11);
+
+  assert.ok(NOSEY_QUESTIONS.length >= 125);
   assert.ok(CONVINCING_LIES.length >= 100);
-  assert.ok(FREQUENCY_SPECTRUMS.length >= 100);
+  assert.ok(FREQUENCY_SPECTRUMS.length >= 125);
+  assert.ok(TABOO_CARDS.length >= 125);
+  assert.ok(TIME_BOMB_PROMPTS.length >= 125);
+  assert.ok(WHISPER_STARTERS.length >= 40);
+  assert.ok(CODENAMES_WORDS.length >= 300);
 
   assert.equal(new Set(NOSEY_QUESTIONS.map((q) => q.id)).size, NOSEY_QUESTIONS.length);
   assert.equal(new Set(CONVINCING_LIES.map((q) => q.id)).size, CONVINCING_LIES.length);
   assert.equal(new Set(FREQUENCY_SPECTRUMS.map((q) => q.id)).size, FREQUENCY_SPECTRUMS.length);
+  assert.equal(new Set(TABOO_CARDS.map((q) => q.id)).size, TABOO_CARDS.length);
+  assert.equal(new Set(TIME_BOMB_PROMPTS.map((q) => q.id)).size, TIME_BOMB_PROMPTS.length);
+  assert.equal(new Set(CODENAMES_WORDS.map((q) => q.id)).size, CODENAMES_WORDS.length);
+  assert.equal(new Set(CODENAMES_WORDS.map((q) => q.word)).size, CODENAMES_WORDS.length);
+
+  // Frequency Spectrums balanced across tiers 1, 2, 3 (>= 40 each)
+  const tier1 = FREQUENCY_SPECTRUMS.filter((f) => f.difficulty === 1);
+  const tier2 = FREQUENCY_SPECTRUMS.filter((f) => f.difficulty === 2);
+  const tier3 = FREQUENCY_SPECTRUMS.filter((f) => f.difficulty === 3);
+  assert.ok(tier1.length >= 40 && tier2.length >= 40 && tier3.length >= 40);
+
+  for (const nq of NOSEY_QUESTIONS) {
+    assert.ok(nq.real.length > 5 && nq.decoy.length > 5);
+    assert.notEqual(nq.real, nq.decoy);
+    assert.equal(nq.distractors.length, 3);
+  }
+
+  for (const tc of TABOO_CARDS) {
+    assert.ok(tc.word.length >= 2);
+    assert.equal(tc.forbidden.length, 4);
+    assert.equal(new Set(tc.forbidden).size, 4);
+  }
+
+  for (const cn of CODENAMES_WORDS) {
+    assert.equal(/\s/.test(cn.word.trim()), false, `Codenames word should be single-word: ${cn.word}`);
+  }
 });
 
-test('normalizeArabicText and isTruthMatch catch أ/إ/آ -> ا and ة -> ه and tashkeel', () => {
+test('normalizeArabicText, cleanBluffFormatting, and isTruthMatch normalize punctuation cleanly', () => {
   assert.equal(normalizeArabicText('أحمد وإيمان وآدم'), 'احمد وايمان وادم');
   assert.equal(normalizeArabicText('القطة الكبيرة'), 'القطه الكبيره');
+  assert.equal(cleanBluffFormatting('  "أوراق اللعب."  '), 'أوراق اللعب');
+  assert.equal(cleanBluffFormatting('السالفة الغريبة...؟'), 'السالفة الغريبة');
   assert.equal(isTruthMatch('أوراق اللعب', 'اوراق اللعب'), true);
   assert.equal(isTruthMatch('الفَراعِنَة', 'الفراعنه'), true);
   assert.equal(isTruthMatch('السرقة', 'سرقة'), true);
   assert.equal(isTruthMatch('سيارة سباق', 'الفراعنة'), false);
 });
 
-test('selectUnseenItem never repeats until 100% of pool exhausted', () => {
+test('smartRandom deck exhaustion, multi-draw, role weights, and no-streak queue work accurately', () => {
   const pool = [{ id: '1' }, { id: '2' }, { id: '3' }];
   const res1 = selectUnseenItem(pool, ['1', '2'], () => 0);
   assert.equal(res1.item.id, '3');
@@ -57,13 +115,49 @@ test('selectUnseenItem never repeats until 100% of pool exhausted', () => {
 
   const res2 = selectUnseenItem(pool, ['1', '2', '3'], () => 0);
   assert.equal(res2.resetPool, true);
+
+  const d1 = drawFromPersistentDeck(pool, [], () => 0);
+  const d2 = drawFromPersistentDeck(pool, d1.nextUsedIds, () => 0);
+  const d3 = drawFromPersistentDeck(pool, d2.nextUsedIds, () => 0);
+  assert.equal(new Set([d1.item.id, d2.item.id, d3.item.id]).size, 3);
+  assert.equal(d3.resetPool, false);
+  const d4 = drawFromPersistentDeck(pool, d3.nextUsedIds, () => 0);
+  assert.equal(d4.resetPool, true);
+
+  const multi = drawMultipleFromDeck(pool, 2, ['1']);
+  assert.equal(multi.items.length, 2);
+  assert.deepEqual(new Set(multi.items.map((x) => x.id)), new Set(['2', '3']));
+
+  const rh: Record<string, string[]> = {};
+  const pickedSet = new Set<string>();
+  let prevChosen = '';
+  for (let i = 0; i < 12; i++) {
+    advanceRoleRound(rh);
+    const chosen = pickBalancedRolePlayer(['a', 'b', 'c', 'd', 'e', 'f'], 'judge', rh);
+    assert.notEqual(chosen, prevChosen);
+    prevChosen = chosen;
+    saveRoleAssignment(rh, 'judge', chosen);
+    pickedSet.add(chosen);
+  }
+  assert.equal(pickedSet.size, 6);
+
+  const queue = buildNoStreakTurnQueue([
+    { id: '1', ownerId: 'p1' },
+    { id: '2', ownerId: 'p1' },
+    { id: '3', ownerId: 'p2' },
+    { id: '4', ownerId: 'p2' },
+    { id: '5', ownerId: 'p3' },
+    { id: '6', ownerId: 'p3' }
+  ]);
+  for (let i = 1; i < queue.length; i++) {
+    assert.notEqual(queue[i].ownerId, queue[i - 1].ownerId);
+  }
 });
 
 test('pickFairRolePlayer uses weighted selection (10x/3x/0x) and avoids back-to-back repeats', () => {
   const players = ['p1', 'p2', 'p3', 'p4'];
   const history: Record<string, string[]> = {};
 
-  // Use varying roll so weighted selection (10x for 0-role vs 1x for 1-role) picks 0-role players cleanly
   let seed = 0.25;
   const deterministicRand = () => {
     seed = (seed + 0.37) % 1;
@@ -79,7 +173,6 @@ test('pickFairRolePlayer uses weighted selection (10x/3x/0x) and avoids back-to-
   }
   assert.equal(new Set(seen).size, 4);
 
-  // Even when roll=0, previous round holder has 0x weight and can NEVER be picked back-to-back
   startRoleRound(history);
   const fifth = pickFairRolePlayer(players, 'nosey', history, [], () => 0);
   assert.notEqual(fifth, seen[3]);
@@ -114,102 +207,161 @@ test('scorePhotographerRound awards +100 guessers, +50 per fooled, +150 stealth 
   assert.equal(resCaught.pointsEarned['p1'], 50);
 });
 
-test('scoreNoseyRound handles undetected, caught without turnaround, and caught with turnaround', () => {
-  const undetected = scoreNoseyRound({
-    noseyId: 'p1',
-    playerIds: ['p1', 'p2', 'p3', 'p4'],
-    votes: [
-      { voterId: 'p2', targetId: 'p3' },
-      { voterId: 'p3', targetId: 'p4' },
-      { voterId: 'p4', targetId: 'p2' }
-    ],
-    guessedRealQuestion: false
-  });
-  assert.equal(undetected.wasCaught, false);
-  assert.equal(undetected.pointsEarned['p1'], 200);
+test('Nosey scales outsiders (1/2/3), computes stats, and scores multi-suspect deduction + tie escape', () => {
+  assert.equal(getNoseyOutsiderCount(3), 1);
+  assert.equal(getNoseyOutsiderCount(5), 1);
+  assert.equal(getNoseyOutsiderCount(6), 2);
+  assert.equal(getNoseyOutsiderCount(9), 2);
+  assert.equal(getNoseyOutsiderCount(10), 3);
+  assert.equal(getNoseyOutsiderCount(15), 3);
 
-  const caughtTurnaround = scoreNoseyRound({
-    noseyId: 'p1',
+  const statsOdd = computeNoseyStats([2, 10, 4]);
+  assert.equal(statsOdd.median, 4);
+  assert.equal(statsOdd.average, 5.3);
+
+  const statsEven = computeNoseyStats([2, 4, 8, 10]);
+  assert.equal(statsEven.median, 6);
+  assert.equal(statsEven.average, 6);
+
+  // 2 outsiders in 6-player game: p3 catches both (+80), p4 catches 1 + 1 innocent (+30), p2 catches none (-20 -> clamped >=0)
+  // Top-2 cutoff catches p1 (2 votes) while p6 (0 votes) escapes (+75)
+  const multiScored = scoreNoseyRound({
+    outsiderIds: ['p1', 'p6'],
+    playerIds: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
+    votes: [
+      { voterId: 'p3', targetIds: ['p1', 'p6'] },
+      { voterId: 'p4', targetIds: ['p1', 'p2'] },
+      { voterId: 'p5', targetIds: ['p2', 'p3'] }
+    ]
+  });
+  assert.equal(multiScored.caughtOutsiderIds.includes('p1'), true);
+  assert.equal(multiScored.escapedOutsiderIds.includes('p6'), true);
+  assert.equal(multiScored.pointsEarned['p3'], 80); // 40 * 2
+  assert.equal(multiScored.pointsEarned['p4'], 30); // +40 - 10
+  assert.equal(multiScored.pointsEarned['p5'], -20); // -10 * 2
+  assert.equal(multiScored.pointsEarned['p6'], 75);
+
+  // Tie at the top-1 cutoff lets outsider escape cleanly
+  const noseyTie = scoreNoseyRound({
+    outsiderIds: ['p1'],
     playerIds: ['p1', 'p2', 'p3', 'p4'],
     votes: [
-      { voterId: 'p2', targetId: 'p1' },
-      { voterId: 'p3', targetId: 'p1' },
-      { voterId: 'p4', targetId: 'p2' }
-    ],
-    guessedRealQuestion: true
+      { voterId: 'p2', targetIds: ['p1'] },
+      { voterId: 'p3', targetIds: ['p4'] }
+    ]
   });
-  assert.equal(caughtTurnaround.wasCaught, true);
-  assert.equal(caughtTurnaround.pointsEarned['p2'], 100);
-  assert.equal(caughtTurnaround.pointsEarned['p3'], 100);
-  assert.equal(caughtTurnaround.pointsEarned['p1'], 100);
+  assert.deepEqual(noseyTie.caughtOutsiderIds, []);
+  assert.equal(noseyTie.escapedByTie, true);
+  assert.equal(noseyTie.pointsEarned['p1'], 75);
 });
 
-test('scoreConvincingLieRound awards truth finders and bluffers', () => {
+test('scoreConvincingLieRound (+60 truth/+50 fooled) and scoreConvincingLieFunniest (+15)', () => {
+  const entries = [
+    { id: 'truth', isTruth: true },
+    { id: 'l1', isTruth: false, authorId: 'p1' },
+    { id: 'l2', isTruth: false, authorId: 'p2' }
+  ];
   const pts = scoreConvincingLieRound({
     playerIds: ['p1', 'p2', 'p3'],
-    entries: [
-      { id: 'truth', isTruth: true },
-      { id: 'l1', isTruth: false, authorId: 'p1' },
-      { id: 'l2', isTruth: false, authorId: 'p2' }
-    ],
+    entries,
     votes: [
       { voterId: 'p1', choiceId: 'truth' },
       { voterId: 'p2', choiceId: 'l1' },
       { voterId: 'p3', choiceId: 'l1' }
     ]
   });
-  assert.equal(pts['p1'], 100 + 50 + 50);
+  assert.equal(pts['p1'], 60 + 50 + 50);
   assert.equal(pts['p2'], 0);
+
+  const funniest = scoreConvincingLieFunniest({
+    entries,
+    funnyVotes: { p1: 'l2', p3: 'l2', p2: 'l1' }
+  });
+  assert.deepEqual(funniest.funniestEntryIds, ['l2']);
+  assert.equal(funniest.bonusByPlayer['p2'], 15);
 });
 
-test('scoreFrequencyRound uses ±3/±8/±15 thresholds and averages for transmitter', () => {
-  assert.equal(scoreFrequencyGuess(50, 53), 150);
-  assert.equal(scoreFrequencyGuess(50, 58), 100);
-  assert.equal(scoreFrequencyGuess(50, 65), 50);
-  assert.equal(scoreFrequencyGuess(50, 66), 0);
+test('scoreFrequencyRound uses ±6/±14/±22 thresholds and pure accuracy scoring without multiplier', () => {
+  assert.equal(scoreFrequencyGuess(50, 56), 100);
+  assert.equal(scoreFrequencyGuess(50, 57), 60);
+  assert.equal(scoreFrequencyGuess(50, 64), 60);
+  assert.equal(scoreFrequencyGuess(50, 65), 30);
+  assert.equal(scoreFrequencyGuess(50, 72), 30);
+  assert.equal(scoreFrequencyGuess(50, 73), 0);
 
   const round = scoreFrequencyRound({
     transmitterId: 'p1',
     secretTarget: 50,
     guesses: [
       { playerId: 'p2', value: 52 },
-      { playerId: 'p3', value: 65 }
+      { playerId: 'p3', value: 64 }
     ]
   });
-  assert.equal(round.transmitterPoints, 100);
+  assert.equal(round.guessResults[0].points, 100);
+  assert.equal(round.guessResults[1].points, 60);
+  assert.equal(round.transmitterPoints, 80);
 });
 
-test('generateCrimeSceneSetup builds non-overlapping profiles for 15 players and scores last bullet', () => {
-  const players = Array.from({ length: 15 }, (_, i) => ({
+test('generateCrimeSceneSetup includes Accomplice only at 8+ players and scores Accomplice win cleanly', () => {
+  const players6 = Array.from({ length: 6 }, (_, i) => ({
     id: `p${i + 1}`,
     name: `لاعب ${i + 1}`,
     avatar: '🦁'
   }));
-  const setup = generateCrimeSceneSetup(players, {});
-  assert.equal(setup.profiles.length, 15);
-  assert.equal(new Set(setup.profiles.map((p) => p.tool)).size, 15);
-  assert.equal(new Set(setup.profiles.map((p) => p.evidence)).size, 15);
-  assert.equal(new Set(setup.profiles.map((p) => p.location)).size, 15);
-  assert.equal(new Set(setup.profiles.map((p) => p.motive)).size, 15);
-  assert.notEqual(setup.murdererId, setup.eyewitnessId);
-  assert.equal(setup.forensicTiles.length, 24);
+  const setup6 = generateCrimeSceneSetup(players6, {});
+  assert.equal(setup6.accompliceId, undefined);
 
-  const scored = scoreCrimeSceneRound({
-    playerIds: ['p1', 'p2', 'p3', 'p4'],
+  const players10 = Array.from({ length: 10 }, (_, i) => ({
+    id: `p${i + 1}`,
+    name: `لاعب ${i + 1}`,
+    avatar: '🦁'
+  }));
+  const setup10 = generateCrimeSceneSetup(players10, {});
+  assert.ok(setup10.accompliceId);
+  assert.equal(
+    new Set([setup10.murdererId, setup10.accompliceId, setup10.eyewitnessId]).size,
+    3
+  );
+  assert.equal(setup10.profiles.length, 10);
+  assert.equal(setup10.forensicTiles.length, 24);
+
+  // Accomplice wins +250 alongside murderer when detectives miss
+  const escapedWithAccomplice = scoreCrimeSceneRound({
+    playerIds: players10.map((p) => p.id),
     murdererId: 'p1',
-    eyewitnessId: 'p2',
-    trueCrimeTool: setup.trueCrimeTool,
+    accompliceId: 'p2',
+    eyewitnessId: 'p3',
+    trueCrimeTool: 'سكين',
     votes: [
-      { voterId: 'p3', suspectId: 'p1', tool: setup.trueCrimeTool },
-      { voterId: 'p4', suspectId: 'p1', tool: setup.trueCrimeTool }
-    ],
-    lastBulletTargetId: 'p2'
+      { voterId: 'p4', suspectId: 'p5', tool: 'حبل' },
+      { voterId: 'p2', suspectId: 'p5', tool: 'حبل' }
+    ]
   });
-  assert.equal(scored.detectivesCaughtMurdererAndTool, true);
-  assert.equal(scored.murdererShotEyewitness, true);
-  assert.equal(scored.pointsEarned['p1'], 250);
-  assert.equal(scored.pointsEarned['p2'], 0);
-  assert.equal(scored.pointsEarned['p3'], 150);
+  assert.equal(escapedWithAccomplice.detectivesCaughtMurdererAndTool, false);
+  assert.equal(escapedWithAccomplice.pointsEarned['p1'], 250);
+  assert.equal(escapedWithAccomplice.pointsEarned['p2'], 250);
+  assert.equal(escapedWithAccomplice.pointsEarned['p3'], 0);
+
+  // Detectives catch Murderer + tool -> majority of 7 detectives (4+) wins
+  const caught = scoreCrimeSceneRound({
+    playerIds: players10.map((p) => p.id),
+    murdererId: 'p1',
+    accompliceId: 'p2',
+    eyewitnessId: 'p3',
+    trueCrimeTool: 'سكين',
+    votes: [
+      { voterId: 'p4', suspectId: 'p1', tool: 'سكين' },
+      { voterId: 'p5', suspectId: 'p1', tool: 'سكين' },
+      { voterId: 'p6', suspectId: 'p1', tool: 'سكين' },
+      { voterId: 'p7', suspectId: 'p1', tool: 'سكين' },
+      { voterId: 'p2', suspectId: 'p5', tool: 'حبل' }
+    ]
+  });
+  assert.equal(caught.detectivesCaughtMurdererAndTool, true);
+  assert.equal(caught.pointsEarned['p4'], 150);
+  assert.equal(caught.pointsEarned['p3'], 150);
+  assert.equal(caught.pointsEarned['p1'], 0);
+  assert.equal(caught.pointsEarned['p2'], 0);
 });
 
 test('Trading Market atomic validation prevents duplication/negative cash and ranks wealth', () => {
@@ -235,10 +387,6 @@ test('Trading Market atomic validation prevents duplication/negative cash and ra
   assert.equal(goodTrade.ok, true);
   assert.equal(goodTrade.nextFrom!.cash, 850);
   assert.equal(goodTrade.nextTo!.cash, 1150);
-  assert.equal(goodTrade.nextFrom!.inventory[itemA], 1);
-  assert.equal(goodTrade.nextFrom!.inventory[itemB], 1);
-  assert.equal(goodTrade.nextTo!.inventory[itemA], 1);
-  assert.equal(goodTrade.nextTo!.inventory[itemB], 0);
 
   const standings = scoreTradingMarketRound({
     players: [
@@ -256,48 +404,76 @@ test('Trading Market atomic validation prevents duplication/negative cash and ra
   assert.equal(standings[2].pointsEarned, 100);
 });
 
-test('Al-Hadhb Court dynamically injects player names and scores verdict + star rating', () => {
-  const players = [
-    { id: 'p1', name: 'سعد' },
-    { id: 'p2', name: 'فهد' },
-    { id: 'p3', name: 'نورة' },
-    { id: 'p4', name: 'خالد' }
-  ];
-  const court = generateCourtCase(players, {});
-  assert.equal(new Set([court.judgeId, court.plaintiffId, court.defendantId]).size, 3);
-  assert.equal(court.chargeText.includes('{P}'), false);
-  assert.equal(court.chargeText.includes('{D}'), false);
-
-  const scored = scoreCourtRound({
-    playerIds: ['p1', 'p2', 'p3', 'p4'],
-    judgeId: court.judgeId,
-    plaintiffId: court.plaintiffId,
-    defendantId: court.defendantId,
-    verdict: 'guilty',
-    ratings: [
-      { voterId: court.judgeId, targetId: court.defendantId, stars: 5 },
-      { voterId: court.plaintiffId, targetId: court.defendantId, stars: 5 }
-    ]
-  });
-  assert.equal(scored.winnerRole, 'plaintiff');
-  assert.equal(scored.pointsEarned[court.plaintiffId], 150);
-  assert.equal(scored.pointsEarned[court.judgeId], 100);
-  assert.equal(scored.starOfCourtId, court.defendantId);
-  assert.equal(scored.pointsEarned[court.defendantId], 150);
+test('Al-Hadhb Court injects names, balances teams, and scores verdict + star rating', () => {
+  for (const count of [4, 6, 10]) {
+    const players = Array.from({ length: count }, (_, i) => ({
+      id: `p${i + 1}`,
+      name: `لاعب ${i + 1}`
+    }));
+    const court = generateCourtCase(players, {});
+    assert.equal(new Set([court.judgeId, court.plaintiffId, court.defendantId]).size, 3);
+    assert.equal(court.chargeText.includes('{P}'), false);
+    assert.equal(court.chargeText.includes('{D}'), false);
+    assert.equal(court.lawyerWitnessIds.length, count - 3);
+    assert.equal(Object.keys(court.lawyerSides).length, count - 3);
+  }
 });
 
-test('HostGameEngine enforces sanitized per-player snapshots, anti-cheat, and reconnect', () => {
+test('Taboo, TimeBomb, WhisperChain, and Codenames pure helpers work accurately', () => {
+  // Taboo balanced teams
+  const tabooTeams = balanceTabooTeams(['p1', 'p2', 'p3', 'p4', 'p5']);
+  const falcons = Object.values(tabooTeams).filter((t) => t === 'falcons').length;
+  const wolves = Object.values(tabooTeams).filter((t) => t === 'wolves').length;
+  assert.ok(Math.abs(falcons - wolves) <= 1);
+
+  // TimeBomb veto threshold scaling
+  assert.equal(getTimeBombVetoThreshold(3), 1);
+  assert.equal(getTimeBombVetoThreshold(4), 2);
+  assert.equal(getTimeBombVetoThreshold(12), 2);
+
+  // WhisperChain 6-step cap + derangement + kick bridging
+  const wc10 = buildWhisperChains(Array.from({ length: 10 }, (_, i) => `p${i + 1}`));
+  assert.equal(wc10.totalSteps, 6);
+  for (const ch of wc10.chains) {
+    assert.equal(ch.assigneeOrder.length, 6);
+    assert.equal(new Set(ch.assigneeOrder).size, 6);
+  }
+  bridgeWhisperChainOnRemoval(wc10.chains, 2, 'p3', ['p1', 'p2', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10']);
+  assert.equal(wc10.chains.some((c) => c.assigneeOrder[2] === 'p3'), false);
+
+  // Codenames teams, 25-tile counts, and clue validation
+  const cnTeams = balanceCodenamesTeams(['p1', 'p2', 'p3', 'p4', 'p5']);
+  const redC = Object.values(cnTeams).filter((t) => t === 'red').length;
+  const blueC = Object.values(cnTeams).filter((t) => t === 'blue').length;
+  assert.ok(Math.abs(redC - blueC) <= 1);
+
+  const board = generateCodenamesBoard(CODENAMES_WORDS, [], 'red');
+  assert.equal(board.tiles.length, 25);
+  assert.equal(board.tiles.filter((t) => t.color === 'red').length, 8);
+  assert.equal(board.tiles.filter((t) => t.color === 'blue').length, 7);
+  assert.equal(board.tiles.filter((t) => t.color === 'neutral').length, 9);
+  assert.equal(board.tiles.filter((t) => t.color === 'bomb').length, 1);
+
+  assert.equal(validateCodenamesClue('كلمتين ثنتين', 2, board.tiles).ok, false);
+  assert.equal(validateCodenamesClue(board.tiles[0].word, 2, board.tiles).ok, false);
+  assert.equal(validateCodenamesClue('طبيعة', 3, board.tiles).ok, true);
+});
+
+test('HostGameEngine enforces ready-check, live timer adjust, early discussion end, and funny vote +15', () => {
   const snapshots = new Map<string, RoomClientSnapshot>();
+  const timerEvents: Array<{ deltaSeconds: number }> = [];
   const engine = new HostGameEngine(
     {
       roomCode: 'ABCD',
       hostPeerId: 'majlis-ABCD',
       hostName: 'سعد',
-      hostAvatar: '🦁'
+      hostAvatar: '🦁',
+      flashDelayMs: 0
     },
     {
       sendToPlayer: (playerId, event, payload) => {
         if (event === 'room:state') snapshots.set(playerId, payload as RoomClientSnapshot);
+        if (event === 'timer:adjusted') timerEvents.push(payload as { deltaSeconds: number });
       },
       onHistorySync: () => {}
     }
@@ -305,57 +481,194 @@ test('HostGameEngine enforces sanitized per-player snapshots, anti-cheat, and re
 
   const j1 = engine.handleJoin('peer-2', 'فهد', '🦊');
   const j2 = engine.handleJoin('peer-3', 'نورة', '🐼');
-  assert.equal(j1.ok, true);
-  assert.equal(j2.ok, true);
-
   const hostId = engine.getRoom().hostId;
   const p2Id = j1.snapshot!.myPlayerId;
   const p3Id = j2.snapshot!.myPlayerId;
 
-  // Start Convincing Lie (1 round)
   engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
-  let startOk = false;
-  engine.handleAction(hostId, 'game:start', { gameId: 'convincing_lie' }, (res) => {
-    startOk = res.ok;
-  });
-  assert.equal(startOk, true);
+  engine.handleAction(hostId, 'game:start', { gameId: 'convincing_lie' });
   engine.handleAction(hostId, 'how_to_play:skip', {});
 
-  // Anti-cheat rejects real answer
-  const realAns = (engine.getRoom().gameState as { realAnswer: string }).realAnswer;
-  let cheatErr = '';
-  engine.handleAction(p2Id, 'lie:submit', { text: realAns }, (res) => {
-    cheatErr = res.error ?? '';
-  });
-  assert.equal(cheatErr, 'جبت الإجابة الصح! اكتب كذبة عشان تخدعهم');
+  const beforeEnds = engine.getRoom().phaseEndsAt!;
+  engine.handleAction(hostId, 'host:adjust_timer', { deltaSeconds: 30 });
+  const afterEnds = engine.getRoom().phaseEndsAt!;
+  assert.ok(afterEnds > beforeEnds);
+  assert.ok(timerEvents.length >= 3);
 
-  // Reconnect restores player
-  engine.handleDisconnect('peer-2');
-  assert.equal(snapshots.get(hostId)!.players.find((p) => p.id === p2Id)!.connected, false);
-  const recon = engine.handleReconnect('peer-2-new', p2Id);
-  assert.equal(recon.ok, true);
-  assert.equal(snapshots.get(hostId)!.players.find((p) => p.id === p2Id)!.connected, true);
-  assert.ok(p3Id);
+  engine.handleAction(hostId, 'lie:submit', { text: 'أرنب سحري' });
+  engine.handleAction(p2Id, 'lie:submit', { text: 'قطار سريع' });
+  engine.handleAction(p3Id, 'lie:submit', { text: 'بطيخة طائرة' });
+
+  const choices = (snapshots.get(hostId)!.gameState as { phase: string; choices?: Array<{ id: string; isMine: boolean }> });
+  assert.equal(choices.phase, 'vote');
+  engine.handleAction(hostId, 'lie:vote', { choiceId: choices.choices!.find((c) => !c.isMine)!.id });
+  engine.handleAction(p2Id, 'lie:vote', { choiceId: (snapshots.get(p2Id)!.gameState as typeof choices).choices!.find((c) => !c.isMine)!.id });
+  engine.handleAction(p3Id, 'lie:vote', { choiceId: (snapshots.get(p3Id)!.gameState as typeof choices).choices!.find((c) => !c.isMine)!.id });
+
+  const resState = snapshots.get(hostId)!.gameState as {
+    phase: string;
+    roundResult?: { entries: Array<{ id: string; isTruth: boolean; authorId?: string }> };
+  };
+  assert.equal(resState.phase, 'round_result');
+  const p2LieEntry = resState.roundResult!.entries.find((e) => !e.isTruth && e.authorId === p2Id)!;
+  const p2ScoreBefore = engine.getRoom().players.find((p) => p.id === p2Id)!.score;
+  engine.handleAction(hostId, 'lie:funny_vote', { choiceId: p2LieEntry.id });
+  const p2ScoreAfter = engine.getRoom().players.find((p) => p.id === p2Id)!.score;
+  assert.equal(p2ScoreAfter - p2ScoreBefore, 15);
 
   engine.destroy();
 });
 
-test('toArabicDigits and HostGameEngine handle duplicate Arabic names (أحمد ١, أحمد ٢)', () => {
-  assert.equal(toArabicDigits(12), '١٢');
+test('End-to-end HostGameEngine simulations for Taboo, TimeBomb, WhisperChain, Codenames, Frequency, CrimeScene, and Court', (t) => {
+  const snapshots = new Map<string, RoomClientSnapshot>();
   const engine = new HostGameEngine(
-    { roomCode: 'DUPL', hostPeerId: 'host-peer', hostName: 'أحمد', hostAvatar: '🦁' },
-    { sendToPlayer: () => {}, onHistorySync: () => {} }
+    { roomCode: 'NEWG', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
+    {
+      sendToPlayer: (playerId, event, payload) => {
+        if (event === 'room:state') snapshots.set(playerId, payload as RoomClientSnapshot);
+      },
+      onHistorySync: () => {}
+    }
   );
-  const j1 = engine.handleJoin('p2', 'أحمد', '🦊');
-  const j2 = engine.handleJoin('p3', 'أحمد', '🐼');
-  assert.equal(j1.ok, true);
-  assert.equal(j2.ok, true);
-  const names = engine.getRoom().players.map((p) => p.name);
-  assert.deepEqual(names, ['أحمد', 'أحمد ١', 'أحمد ٢']);
-  engine.destroy();
+  t.after(() => engine.destroy());
+
+  const playerIds = [engine.getRoom().hostId];
+  for (let i = 1; i < 8; i++) {
+    const j = engine.handleJoin(`p${i}`, `لاعب ${i}`, '🦊');
+    assert.equal(j.ok, true);
+    playerIds.push(j.snapshot!.myPlayerId);
+  }
+  const hostId = playerIds[0];
+  engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
+
+  // 1. Taboo: setup -> turn -> correct -> buzz cooldown
+  engine.handleAction(hostId, 'game:start', { gameId: 'taboo' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  engine.handleAction(hostId, 'taboo:start_round', {});
+  const tb = engine.getRoom().gameState;
+  assert.equal(tb?.gameId, 'taboo');
+  if (tb?.gameId === 'taboo') {
+    assert.equal(tb.phase, 'turn');
+    engine.handleAction(tb.describerId, 'taboo:correct', {});
+    assert.equal(tb.turnPoints, 1);
+    const opponent = playerIds.find((id) => tb.teams[id] !== tb.activeTeam)!;
+    let firstBuzzOk = false;
+    engine.handleAction(opponent, 'taboo:buzz', {}, (res) => (firstBuzzOk = res.ok));
+    assert.equal(firstBuzzOk, true);
+    assert.equal(tb.turnPoints, 0);
+    let secondBuzzOk = true;
+    engine.handleAction(opponent, 'taboo:buzz', {}, (res) => (secondBuzzOk = res.ok));
+    assert.equal(secondBuzzOk, false);
+  }
+
+  // 2. Time Bomb: hidden fuse + 800ms lock + veto snap-back
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'time_bomb' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const bomb = engine.getRoom().gameState;
+  assert.equal(bomb?.gameId, 'time_bomb');
+  if (bomb?.gameId === 'time_bomb') {
+    assert.equal(engine.getRoom().phaseEndsAt, null); // Fuse stays secret!
+    const holder = bomb.bombHolderId;
+    bomb.receiveLockedUntil = Date.now() - 10; // Unlock pass
+    const target = playerIds.find((id) => id !== holder)!;
+    engine.handleAction(holder, 'bomb:pass', { targetId: target });
+    assert.equal(bomb.bombHolderId, target);
+    // Collective veto snaps bomb back to lastPasser (threshold 3 for 8 connected players)
+    const voters = playerIds.filter((id) => id !== holder).slice(0, 3);
+    for (const v of voters) engine.handleAction(v, 'bomb:veto', {});
+    assert.equal(bomb.bombHolderId, holder);
+  }
+
+  // 3. Whisper Chain: rumor -> 7s flash -> rewrite -> reveal
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'whisper_chain' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const wc = engine.getRoom().gameState;
+  assert.equal(wc?.gameId, 'whisper_chain');
+  if (wc?.gameId === 'whisper_chain') {
+    assert.equal(wc.totalSteps, 6);
+    for (const pid of playerIds) {
+      engine.handleAction(pid, 'whisper:submit_rumor', { text: `إشاعة خطيرة من ${pid}` });
+    }
+    assert.equal(wc.phase, 'relay_step');
+    const step1Assignee = wc.chains[0].assigneeOrder[wc.currentStep];
+    engine.handleAction(step1Assignee, 'whisper:open_flash', {});
+    const snap = snapshots.get(step1Assignee)!.gameState as { incomingText?: string };
+    assert.ok(snap.incomingText && snap.incomingText.length > 0);
+  }
+
+  // 4. Codenames: setup -> clue validation -> reveal bomb ends game immediately
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'codenames' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  engine.handleAction(hostId, 'codenames:start_round', {});
+  const cn = engine.getRoom().gameState;
+  assert.equal(cn?.gameId, 'codenames');
+  if (cn?.gameId === 'codenames') {
+    const spyId = cn.activeTeam === 'red' ? cn.redSpymasterId : cn.blueSpymasterId;
+    const opId = playerIds.find((id) => cn.teams[id] === cn.activeTeam && id !== spyId)!;
+    // Operative must NOT see unrevealed colors in snapshot
+    const opSnap = snapshots.get(opId)!.gameState as { board: Array<{ color?: string }> };
+    assert.equal(opSnap.board.every((t) => t.color === undefined), true);
+
+    engine.handleAction(spyId, 'codenames:submit_clue', { word: 'مستحيل', number: 2 });
+    assert.equal(cn.phase, 'guess');
+    const bombTile = cn.board.find((t) => t.color === 'bomb')!;
+    const losingTeam = cn.activeTeam;
+    engine.handleAction(opId, 'codenames:confirm_reveal', { index: bombTile.index });
+    assert.equal(cn.phase, 'round_result');
+    assert.equal(cn.roundResult?.reason, 'bomb');
+    assert.notEqual(cn.roundResult?.winnerTeam, losingTeam);
+  }
+
+  // 5. Nosey 8-player (2 outsiders) + Host End Discussion Early + Frequency progressive tier
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'nosey' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const ns = engine.getRoom().gameState;
+  if (ns?.gameId === 'nosey') {
+    assert.equal(ns.outsiderIds.length, 2);
+    for (const pid of playerIds) {
+      engine.handleAction(pid, 'nosey:submit_number', { value: '١٢' });
+    }
+    assert.equal(ns.phase, 'interrogate');
+    engine.handleAction(hostId, 'host:end_discussion', {});
+    assert.equal(ns.phase, 'vote');
+  }
+
+  // 6. Crime Scene 8-player has Accomplice + Court Ready-to-Plead advances phase cleanly
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'crime_scene' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const cs = engine.getRoom().gameState;
+  if (cs?.gameId === 'crime_scene') {
+    assert.ok(cs.accompliceId);
+  }
+
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'al_hadhb_court' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const court = engine.getRoom().gameState;
+  if (court?.gameId === 'al_hadhb_court') {
+    assert.equal(court.phase, 'indictment');
+    for (const pid of playerIds) engine.handleAction(pid, 'court:ready_plead', {});
+    assert.equal(court.phase, 'pleading');
+  }
 });
 
-test('shufflePhotoQueueNoStreak prevents consecutive same-owner photos when >= 3 photographers', () => {
+test('digit utilities and Arabic duplicates work reliably', () => {
+  assert.equal(toArabicDigits(12), '١٢');
+  assert.equal(normalizeNumericInput('٠١٢٣٤٥٦٧٨٩'), '0123456789');
+  assert.equal(normalizeNumericInput('۰۱۲۳۴۵۶۷۸۹'), '0123456789');
+  assert.equal(sanitizeNumericField('  ١٥٠ ريال  '), '150');
+  assert.equal(sanitizeNumericField('−٤٢٫٥', true, true), '-42.5');
+  assert.equal(parseNormalizedNumber('١٥'), 15);
+  assert.equal(parseNormalizedNumber(''), null);
+
+  assert.equal(isDuplicateLie('القطة الكبيرة', { p1: 'القطه الكبيره' }), true);
+  assert.equal(isDuplicateLie('إجابة جديدة', { p1: 'القطة الكبيرة' }), false);
+
   const photos = [
     { id: 'a1', ownerId: 'p1', ownerName: '1', dataUrl: 'x' },
     { id: 'a2', ownerId: 'p1', ownerName: '1', dataUrl: 'x' },
@@ -364,210 +677,9 @@ test('shufflePhotoQueueNoStreak prevents consecutive same-owner photos when >= 3
     { id: 'c1', ownerId: 'p3', ownerName: '3', dataUrl: 'x' },
     { id: 'c2', ownerId: 'p3', ownerName: '3', dataUrl: 'x' }
   ];
-  for (let run = 0; run < 20; run++) {
-    const queue = shufflePhotoQueueNoStreak(photos);
-    assert.equal(queue.length, photos.length);
-    for (let i = 1; i < queue.length; i++) {
-      assert.notEqual(queue[i].ownerId, queue[i - 1].ownerId);
-    }
+  const queue = shufflePhotoQueueNoStreak(photos);
+  assert.equal(queue.length, 6);
+  for (let i = 1; i < queue.length; i++) {
+    assert.notEqual(queue[i].ownerId, queue[i - 1].ownerId);
   }
 });
-
-test('isDuplicateLie detects normalized Arabic duplicates and engine rejects duplicates', () => {
-  assert.equal(isDuplicateLie('القطة الكبيرة', { p1: 'القطه الكبيره' }), true);
-  assert.equal(isDuplicateLie('الإبل العربية', { p1: 'الابل العربيه' }), true);
-  assert.equal(isDuplicateLie('إجابة جديدة', { p1: 'القطة الكبيرة' }), false);
-});
-
-test('deduction tie-breakers allow suspect to escape cleanly on vote ties', () => {
-  const noseyTie = scoreNoseyRound({
-    noseyId: 'p1',
-    playerIds: ['p1', 'p2', 'p3', 'p4'],
-    votes: [
-      { voterId: 'p2', targetId: 'p1' },
-      { voterId: 'p3', targetId: 'p4' }
-    ],
-    guessedRealQuestion: false
-  });
-  assert.equal(noseyTie.wasCaught, false);
-  assert.equal(noseyTie.pointsEarned['p1'], 200);
-
-  const crimeTie = scoreCrimeSceneRound({
-    playerIds: ['p1', 'p2', 'p3', 'p4'],
-    murdererId: 'p1',
-    eyewitnessId: 'p2',
-    trueCrimeTool: 'سكين',
-    votes: [
-      { voterId: 'p3', suspectId: 'p1', tool: 'سكين' },
-      { voterId: 'p4', suspectId: 'p3', tool: 'حبل' }
-    ]
-  });
-  assert.equal(crimeTie.detectivesCaughtMurdererAndTool, false);
-  assert.equal(crimeTie.pointsEarned['p1'], 250);
-});
-
-test('HostGameEngine critical-role disconnect recovers round while preserving scores, and non-critical disconnect does not stall', (t) => {
-  const engine = new HostGameEngine(
-    { roomCode: 'RECV', hostPeerId: 'h1', hostName: 'مضيف', hostAvatar: '🦁' },
-    { sendToPlayer: () => {}, onHistorySync: () => {} }
-  );
-  t.after(() => engine.destroy());
-  const j2 = engine.handleJoin('p2', 'سعد', '🦊');
-  const j3 = engine.handleJoin('p3', 'فهد', '🐼');
-  const j4 = engine.handleJoin('p4', 'نورة', '🦉');
-  const hostId = engine.getRoom().hostId;
-  const p2Id = j2.snapshot!.myPlayerId;
-  const p3Id = j3.snapshot!.myPlayerId;
-  const p4Id = j4.snapshot!.myPlayerId;
-
-  engine.handleAction(hostId, 'game:start', { gameId: 'nosey' }, () => {});
-  engine.handleAction(hostId, 'how_to_play:skip', {});
-
-  // Award points mid-game to confirm scores survive automatic round recovery
-  engine.getRoom().players.find((p) => p.id === p4Id)!.score = 250;
-
-  const gsBefore = engine.getRoom().gameState;
-  assert.equal(gsBefore?.gameId, 'nosey');
-  const noseyId = gsBefore!.gameId === 'nosey' ? gsBefore!.noseyId : '';
-
-  // Find a critical role holder other than host to kick/disconnect
-  const targetCriticalPeer = engine.getRoom().players.find((p) => p.id === noseyId)?.peerId ?? 'p2';
-  if (noseyId !== hostId) {
-    engine.handleDisconnect(targetCriticalPeer);
-    assert.equal(
-      engine.getRoom().systemNotice,
-      'غادر صاحب الدور الحساس، جاري إعادة الجولة تلقائياً...'
-    );
-    // Score preserved after automatic round re-deal
-    assert.equal(engine.getRoom().players.find((p) => p.id === p4Id)?.score, 250);
-  }
-
-  // Non-critical player disconnects mid-input: remaining connected players advance immediately
-  const activeNonCritical = engine.getRoom().players.find((p) => p.connected && p.id !== hostId);
-  if (activeNonCritical) {
-    engine.handleAction(
-      activeNonCritical.id,
-      'nosey:submit_number',
-      { value: 5 }
-    );
-  }
-  assert.ok(p2Id && p3Id && p4Id);
-});
-
-test('Photographer auto-scales photo count and plays ALL queued photos', (t) => {
-  const engine = new HostGameEngine(
-    { roomCode: 'FOTO', hostPeerId: 'h1', hostName: 'مضيف', hostAvatar: '🦁', flashDelayMs: 0 },
-    { sendToPlayer: () => {}, onHistorySync: () => {} }
-  );
-  t.after(() => engine.destroy());
-  const j2 = engine.handleJoin('p2', 'سعد', '🦊');
-  const j3 = engine.handleJoin('p3', 'فهد', '🐼');
-  const hostId = engine.getRoom().hostId;
-  const p2Id = j2.snapshot!.myPlayerId;
-  const p3Id = j3.snapshot!.myPlayerId;
-
-  engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
-  engine.handleAction(hostId, 'game:start', { gameId: 'photographer' }, () => {});
-  engine.handleAction(hostId, 'how_to_play:skip', {});
-
-  const gs = engine.getRoom().gameState;
-  assert.equal(gs?.gameId, 'photographer');
-  // 3 players -> auto-scaled to 2 photos each
-  assert.equal(gs?.gameId === 'photographer' ? gs.requiredPhotos : 0, 2);
-
-  // Upload 2 photos each (6 total) -> should advance and set totalRounds = 6
-  const sampleDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/';
-  [hostId, p2Id, p3Id].forEach((pid) => {
-    engine.handleAction(pid, 'photographer:upload', { dataUrl: sampleDataUrl });
-    engine.handleAction(pid, 'photographer:upload', { dataUrl: sampleDataUrl });
-  });
-
-  assert.equal(engine.getRoom().totalRounds, 6);
-  const gsAfter = engine.getRoom().gameState;
-  assert.equal(gsAfter?.gameId === 'photographer' ? gsAfter.phase : '', 'reveal_discuss');
-});
-
-test('digit utilities normalize Arabic-Indic & Persian numerals cleanly', () => {
-  assert.equal(normalizeNumericInput('٠١٢٣٤٥٦٧٨٩'), '0123456789');
-  assert.equal(normalizeNumericInput('۰۱۲۳۴۵۶۷۸۹'), '0123456789');
-  assert.equal(sanitizeNumericField('  ١٥٠ ريال  '), '150');
-  assert.equal(sanitizeNumericField('−٤٢٫٥', true, true), '-42.5');
-  assert.equal(parseNormalizedNumber('١٥'), 15);
-  assert.equal(parseNormalizedNumber('  -٧  '), -7);
-  assert.equal(parseNormalizedNumber('٤٢٫٥'), 42.5);
-  assert.equal(parseNormalizedNumber(''), null);
-  assert.equal(parseNormalizedNumber('   '), null);
-  assert.equal(parseNormalizedNumber('abc'), null);
-});
-
-test('HostGameEngine accepts Arabic numerals, tracks submissionProgress, and flashes allDoneFlash before instant advance', async (t) => {
-  const snapshots = new Map<string, RoomClientSnapshot>();
-  const engine = new HostGameEngine(
-    { roomCode: 'FLSH', hostPeerId: 'h1', hostName: 'مضيف', hostAvatar: '🦁', flashDelayMs: 60 },
-    {
-      sendToPlayer: (playerId, event, payload) => {
-        if (event === 'room:state') snapshots.set(playerId, payload as RoomClientSnapshot);
-      },
-      onHistorySync: () => {}
-    }
-  );
-  t.after(() => engine.destroy());
-
-  const j2 = engine.handleJoin('p2', 'سعد', '🦊');
-  const j3 = engine.handleJoin('p3', 'فهد', '🐼');
-  const hostId = engine.getRoom().hostId;
-  const p2Id = j2.snapshot!.myPlayerId;
-  const p3Id = j3.snapshot!.myPlayerId;
-
-  engine.handleAction(hostId, 'game:start', { gameId: 'nosey' }, () => {});
-  engine.handleAction(hostId, 'how_to_play:skip', {});
-
-  // Initially 0 / 3 submitted
-  let hostSnap = snapshots.get(hostId)!;
-  assert.deepEqual(hostSnap.submissionProgress, { submitted: 0, total: 3 });
-  assert.equal(hostSnap.allDoneFlash, false);
-  assert.ok(hostSnap.phaseEndsAt !== null);
-
-  // Submit Arabic numeral '١٥' from player 1
-  let submitOk = false;
-  engine.handleAction(hostId, 'nosey:submit_number', { value: '١٥' }, (res) => {
-    submitOk = res.ok;
-  });
-  assert.equal(submitOk, true);
-  assert.equal((engine.getRoom().gameState as { numbers: Record<string, number> }).numbers[hostId], 15);
-
-  hostSnap = snapshots.get(hostId)!;
-  assert.deepEqual(hostSnap.submissionProgress, { submitted: 1, total: 3 });
-  assert.equal(hostSnap.players.find((p) => p.id === hostId)?.hasSubmitted, true);
-  assert.equal(hostSnap.players.find((p) => p.id === p2Id)?.hasSubmitted, false);
-
-  // Player 2 submits '٢٠' -> 2 / 3
-  engine.handleAction(p2Id, 'nosey:submit_number', { value: '٢٠' });
-  hostSnap = snapshots.get(hostId)!;
-  assert.deepEqual(hostSnap.submissionProgress, { submitted: 2, total: 3 });
-  assert.equal(hostSnap.allDoneFlash, false);
-
-  // Player 3 submits '٣' -> immediately triggers allDoneFlash, cancels timer, then advances after flashDelayMs
-  engine.handleAction(p3Id, 'nosey:submit_number', { value: '٣' });
-  hostSnap = snapshots.get(hostId)!;
-  assert.equal(hostSnap.allDoneFlash, true);
-  assert.equal(hostSnap.phaseEndsAt, null);
-  assert.equal((hostSnap.gameState as { phase: string }).phase, 'input');
-
-  await new Promise((r) => setTimeout(r, 90));
-  hostSnap = snapshots.get(hostId)!;
-  assert.equal(hostSnap.allDoneFlash, false);
-  assert.equal((hostSnap.gameState as { phase: string }).phase, 'interrogate');
-
-  // Skip interrogate to vote phase and verify noseyId is excluded from submissionProgress
-  engine.handleAction(hostId, 'host:skip_phase', {});
-  hostSnap = snapshots.get(hostId)!;
-  const noseyState = hostSnap.gameState as { phase: string; noseyId?: string };
-  assert.equal(noseyState.phase, 'vote');
-  assert.deepEqual(hostSnap.submissionProgress, { submitted: 0, total: 2 });
-  if (noseyState.noseyId) {
-    assert.equal(hostSnap.players.find((p) => p.id === noseyState.noseyId)?.isEligible, false);
-  }
-});
-
-

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, EyeOff, Play, Upload } from 'lucide-react';
+import { Camera, CheckCircle2, EyeOff, Lightbulb, PenLine, Quote, Send, Upload } from 'lucide-react';
 import type { PhotographerClientState, RoomClientSnapshot } from '../../shared/types';
 import { compressImageForUpload } from '../../utils/imageCompress';
 import { soundFX } from '../../utils/sound';
@@ -10,28 +10,39 @@ interface Props {
   room: RoomClientSnapshot;
   state: PhotographerClientState;
   onUploadPhoto: (dataUrl: string) => Promise<{ ok: boolean; error?: string }>;
+  onSubmitStory: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onVote: (targetId: string) => void;
-  onSetRequiredPhotos: (requiredPhotos: number) => void;
-  onStartPhotosNow: () => void;
 }
+
+const STORY_PROMPTS: string[] = [
+  'أغرب موقف صار لك في السفر أو المطار ومحد يصدّقك فيه...',
+  'مقلب سويته أو انلعب عليك وأنت صغير وللحين تذكره...',
+  'أكبر إحراج صار لك في عزيمة أو جمعة رسمية...',
+  'أكثر مرة تسرعت فيها ودفعت الثمن غالي بس طلعت بموقف يضحك...',
+  'رسالة أرسلتها بالخطأ للشخص الغلط وصار بعدها رعب...',
+  'كذبة بيضاء اضطريت تكملها لنهاية اليوم عشان ما تنكشف...'
+];
 
 export function PhotographerGame({
   room,
   state,
   onUploadPhoto,
-  onVote,
-  onSetRequiredPhotos,
-  onStartPhotosNow
+  onSubmitStory,
+  onVote
 }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [storyText, setStoryText] = useState('');
+  const [promptIdx, setPromptIdx] = useState(0);
+  const [storyError, setStoryError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const isHost = room.hostId === room.myPlayerId;
 
   useEffect(() => {
     setIsSubmitting(false);
-  }, [state.phase, state.currentPhotoIndex, state.myVoteTargetId]);
+    setUploadError(null);
+    setStoryError(null);
+  }, [state.phase, state.currentPhotoIndex, state.myVoteTargetId, state.uploadedStoryCount]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -57,67 +68,79 @@ export function PhotographerGame({
     }
   };
 
+  const handleStorySend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = storyText.trim();
+    if (isSubmitting || trimmed.length < 4) {
+      setStoryError('اكتب سالفة واضحة من ٤ أحرف على الأقل');
+      return;
+    }
+    setStoryError(null);
+    setIsSubmitting(true);
+    const res = await onSubmitStory(trimmed);
+    setIsSubmitting(false);
+    if (!res.ok) {
+      setStoryError(res.error || 'تعذر إرسال السالفة');
+      soundFX.playAlert();
+    } else {
+      setStoryText('');
+      soundFX.playSuccess();
+      triggerHaptic(35);
+    }
+  };
+
   if (state.phase === 'upload') {
-    const done = state.uploadedCount >= state.requiredPhotos;
+    const photoQuota = state.mode === 'cocktail' ? 1 : state.mode === 'photos' ? state.requiredPhotos : 0;
+    const storyQuota = state.mode === 'cocktail' ? 1 : state.mode === 'stories' ? state.requiredPhotos : 0;
+    const needsPhoto = state.uploadedPhotoCount < photoQuota;
+    const needsStory = state.uploadedStoryCount < storyQuota;
+    const done = !needsPhoto && !needsStory;
+
+    const headerTitle =
+      state.mode === 'stories'
+        ? 'اكتب سالفتك السرية'
+        : state.mode === 'cocktail'
+          ? 'وضع الكوكتيل: صورة + سالفة'
+          : 'ارفع صورك للمسابقة';
+
     return (
       <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
         <div className="text-center">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
-            <Camera className="h-7 w-7" />
+            {state.mode === 'stories' ? <PenLine className="h-7 w-7" /> : <Camera className="h-7 w-7" />}
           </div>
-          <h2 className="text-2xl font-extrabold text-white">ارفع صورك للمسابقة</h2>
+          <h2 className="text-2xl font-extrabold text-white">{headerTitle}</h2>
           <p className="mt-1 text-sm text-slate-300">
-            المطلوب: <span className="font-bold text-amber-400 tabular-nums">{state.requiredPhotos}</span> صورة من جوالك (تُضغط وتُحذف بعد اللعبة تلقائياً)
+            {state.mode === 'photos' && (
+              <>
+                المطلوب: <span className="font-bold text-amber-400 tabular-nums">{photoQuota}</span> صورة من جوالك (تُضغط وتُحذف بعد اللعبة تلقائياً)
+              </>
+            )}
+            {state.mode === 'stories' && (
+              <>
+                المطلوب: <span className="font-bold text-amber-400 tabular-nums">{storyQuota}</span> سالفة أو موقف غريب دون كشف اسمك
+              </>
+            )}
+            {state.mode === 'cocktail' && (
+              <>ارفع صورة واحدة واكتب سالفة واحدة — وستُخلط بطاقات الجميع عشوائياً!</>
+            )}
           </p>
         </div>
 
-        {isHost && (
-          <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-300">
-                عدد الصور لكل لاعب (تلقائي حسب العدد — يمكنك التعديل):
-              </span>
-              <div className="flex gap-1.5">
-                {[1, 2].map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    onClick={() => onSetRequiredPhotos(count)}
-                    className={`min-h-[36px] rounded-xl px-3 text-xs font-extrabold tabular-nums transition-colors ${
-                      state.requiredPhotos === count
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {count === 1 ? 'صورة واحدة' : 'صورتان'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={state.totalUploadedPhotos === 0}
-              onClick={onStartPhotosNow}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>بدء بالصور الجاهزة ({state.totalUploadedPhotos} صورة مرفوعة)</span>
-            </button>
-          </div>
-        )}
-
-        <div className="rounded-2xl bg-slate-950 p-4 text-center">
-          <p className="text-sm font-bold text-slate-300 tabular-nums">
-            تم رفع {state.uploadedCount} من {state.requiredPhotos}
-          </p>
+        {/* Upload / Story Progress Summary */}
+        <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-slate-950 p-3.5 text-sm font-bold text-slate-300 tabular-nums">
+          {photoQuota > 0 && (
+            <span>
+              الصور: <strong className="text-sky-400">{state.uploadedPhotoCount}</strong> / {photoQuota}
+            </span>
+          )}
+          {photoQuota > 0 && storyQuota > 0 && <span className="text-slate-600">·</span>}
+          {storyQuota > 0 && (
+            <span>
+              السواليف: <strong className="text-amber-400">{state.uploadedStoryCount}</strong> / {storyQuota}
+            </span>
+          )}
         </div>
-
-        {uploadError && (
-          <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-sm font-bold text-rose-200">
-            {uploadError}
-          </div>
-        )}
 
         <input
           ref={fileRef}
@@ -130,22 +153,114 @@ export function PhotographerGame({
         {done ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-4 font-bold text-emerald-300">
             <CheckCircle2 className="h-5 w-5" />
-            <span>تم رفع صورك بنجاح! بانتظار البقية...</span>
+            <span>تم استلام مشاركتك بنجاح! بانتظار البقية...</span>
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={compressing || isSubmitting}
-            onClick={() => fileRef.current?.click()}
-            className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
-          >
-            <Upload className="h-5 w-5" />
-            <span>{compressing ? 'جاري ضغط الصورة...' : 'اختر صورة من الجوال أو الكاميرا'}</span>
-          </button>
+          <div className="space-y-4">
+            {/* Photo Upload Box */}
+            {photoQuota > 0 && (
+              <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+                <div className="flex items-center justify-between text-xs font-bold text-sky-400">
+                  <span>📸 رفع صورة</span>
+                  <span className="tabular-nums">
+                    {state.uploadedPhotoCount} / {photoQuota}
+                  </span>
+                </div>
+                {uploadError && (
+                  <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                    {uploadError}
+                  </div>
+                )}
+                {!needsPhoto ? (
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-xs font-extrabold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>تم رفع الصورة المطلوبة ✓</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={compressing || isSubmitting}
+                    onClick={() => fileRef.current?.click()}
+                    className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
+                  >
+                    <Upload className="h-5 w-5" />
+                    <span>{compressing ? 'جاري ضغط الصورة...' : 'اختر صورة من الجوال أو الكاميرا'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Written Story Box */}
+            {storyQuota > 0 && (
+              <form
+                onSubmit={handleStorySend}
+                className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-amber-400">
+                    ✍️ اكتب سالفتك ({state.uploadedStoryCount} / {storyQuota})
+                  </span>
+                  {needsStory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPrompt = STORY_PROMPTS[promptIdx % STORY_PROMPTS.length];
+                        setPromptIdx((i) => (i + 1) % STORY_PROMPTS.length);
+                        setStoryText(nextPrompt);
+                        if (storyError) setStoryError(null);
+                      }}
+                      className="flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+                    >
+                      <Lightbulb className="h-3.5 w-3.5" />
+                      <span>💡 عطني فكرة</span>
+                    </button>
+                  )}
+                </div>
+
+                {!needsStory ? (
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-xs font-extrabold text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>تم إرسال السالفة بنجاح ✓</span>
+                  </div>
+                ) : (
+                  <>
+                    <textarea
+                      rows={3}
+                      maxLength={240}
+                      value={storyText}
+                      onChange={(e) => {
+                        setStoryText(e.target.value);
+                        if (storyError) setStoryError(null);
+                      }}
+                      placeholder="اكتب سالفة غريبة أو موقف صار لك دون ذكر اسمك..."
+                      className="w-full rounded-2xl border border-slate-700 bg-slate-950 p-3.5 text-base font-bold leading-relaxed text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                      <span>لا تذكر اسمك داخل النص!</span>
+                      <span>{storyText.length} / 240</span>
+                    </div>
+                    {storyError && (
+                      <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                        {storyError}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={isSubmitting || storyText.trim().length < 4}
+                      className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                    >
+                      <Send className="h-5 w-5" />
+                      <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال السالفة'}</span>
+                    </button>
+                  </>
+                )}
+              </form>
+            )}
+          </div>
         )}
 
         <div className="border-t border-slate-800 pt-4">
-          <p className="mb-2 text-xs font-bold text-slate-400">حالة رفع اللاعبين</p>
+          <p className="mb-2 text-xs font-bold text-slate-400">حالة تجهيز اللاعبين</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {room.players.map((p) => (
               <div
@@ -158,9 +273,9 @@ export function PhotographerGame({
                 {!p.connected ? (
                   <span className="text-rose-400">⚠️ منقطع</span>
                 ) : p.hasSubmitted ? (
-                  <span className="text-emerald-400">✅ تم رفع الصورة</span>
+                  <span className="text-emerald-400">✅ جاهز</span>
                 ) : (
-                  <span className="text-amber-300">⏳ جاري الرفع...</span>
+                  <span className="text-amber-300">⏳ يجهز البطاقة...</span>
                 )}
               </div>
             ))}
@@ -170,40 +285,63 @@ export function PhotographerGame({
     );
   }
 
+  const isStory = state.currentItemKind === 'story';
+
   return (
     <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
       <div className="flex items-center justify-between text-xs font-extrabold text-sky-300">
         <span className="tabular-nums">
-          الصورة {state.currentPhotoIndex + 1} من {state.totalPhotos}
+          بطاقة {state.currentPhotoIndex + 1} من {state.totalPhotos}
+        </span>
+        <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-slate-300">
+          {isStory ? '✍️ سالفة' : '📸 صورة'}
         </span>
       </div>
 
-      {state.currentPhotoDataUrl && (
+      {!isStory && state.currentPhotoDataUrl && (
         <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black/50 p-1">
           <img
             src={state.currentPhotoDataUrl}
             alt="صورة الجولة"
             referrerPolicy="no-referrer"
-            className="w-full max-h-[58dvh] object-contain rounded-2xl bg-black/50"
+            className="max-h-[58dvh] w-full rounded-2xl bg-black/50 object-contain"
           />
+        </div>
+      )}
+
+      {isStory && state.currentStoryText && (
+        <div className="animate-pop-in relative overflow-hidden rounded-3xl border border-amber-500/40 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-6 sm:p-8">
+          <Quote className="mb-3 h-7 w-7 text-amber-400/70" />
+          <p className="text-xl font-extrabold leading-relaxed text-white sm:text-2xl">
+            &quot;{state.currentStoryText}&quot;
+          </p>
+          <p className="mt-4 text-xs font-bold text-amber-400/80">
+            من صاحب هذه السالفة بينكم؟ 🕵️
+          </p>
         </div>
       )}
 
       {state.phase === 'reveal_discuss' && (
         <div className="space-y-3 rounded-2xl bg-slate-950 p-5 text-center">
-          <h2 className="text-xl font-extrabold text-white">تأملوا الصورة وناقشوا!</h2>
+          <h2 className="text-xl font-extrabold text-white">
+            {isStory ? 'اقرؤوا السالفة وناقشوا!' : 'تأملوا الصورة وناقشوا!'}
+          </h2>
           <p className="mt-1 text-sm text-slate-300">
-            من في المجلس التقط هذه الصورة؟ استجوبوا بعضكم قبل بدء التصويت.
+            {isStory
+              ? 'من في المجلس يملك هذا الموقف؟ استجوبوا بعضكم قبل بدء التصويت.'
+              : 'من في المجلس التقط هذه الصورة؟ استجوبوا بعضكم قبل بدء التصويت.'}
           </p>
           {state.isActualPhotographer && (
             <SecretRoleReveal
-              title="حالتك السرية في هذه الصورة"
+              title={isStory ? 'حالتك السرية في هذه السالفة' : 'حالتك السرية في هذه الصورة'}
               hideLabel="إخفاء الدور 👁️"
               showLabel="إظهار الدور 👁️"
               className="text-right"
             >
               <p className="text-sm font-bold text-amber-400">
-                تذكير سري: هذه صورتك! تظاهر أنك تفكر مثلهم ولا تكشف نفسك.
+                {isStory
+                  ? 'تذكير سري: هذه سالفتك! تظاهر بالاندهاش والاستغراب ولا تكشف نفسك.'
+                  : 'تذكير سري: هذه صورتك! تظاهر أنك تفكر مثلهم ولا تكشف نفسك.'}
               </p>
             </SecretRoleReveal>
           )}
@@ -214,12 +352,18 @@ export function PhotographerGame({
         <div className="space-y-4">
           <div className="text-center">
             <h2 className="text-xl font-extrabold text-white">
-              {state.isActualPhotographer ? 'تصويت تمويه 🎭' : 'من هو المصوّر؟'}
+              {state.isActualPhotographer
+                ? 'تصويت تمويه 🎭'
+                : isStory
+                  ? 'من راعي السالفة؟'
+                  : 'من هو المصوّر؟'}
             </h2>
             <p className="mt-1 text-sm text-slate-300">
               {state.isActualPhotographer
-                ? 'أنت المصوّر الحقيقي! اختر أي لاعب آخر للتمويه حتى لا يلاحظ أحد خمولك.'
-                : 'اختر اللاعب الذي تعتقد أنه صاحب الصورة.'}
+                ? 'أنت صاحب البطاقة الحقيقي! اختر أي لاعب آخر للتمويه حتى لا يلاحظ أحد خمولك.'
+                : isStory
+                  ? 'اختر اللاعب الذي تعتقد أنه صاحب السالفة.'
+                  : 'اختر اللاعب الذي تعتقد أنه صاحب الصورة.'}
             </p>
           </div>
 
@@ -266,7 +410,9 @@ export function PhotographerGame({
       {state.phase === 'round_result' && state.roundResult && (
         <div className="animate-pop-in space-y-4 rounded-2xl bg-slate-950 p-5">
           <div className="text-center">
-            <p className="text-xs font-bold text-sky-400">المصوّر الحقيقي</p>
+            <p className="text-xs font-bold text-sky-400">
+              {state.roundResult.itemKind === 'story' ? 'راعي السالفة الحقيقي' : 'المصوّر الحقيقي'}
+            </p>
             <h2 className="mt-1 text-2xl font-extrabold text-white">
               {state.roundResult.photographerName}
             </h2>
@@ -288,7 +434,11 @@ export function PhotographerGame({
                   <strong className="text-amber-300">{v.targetName}</strong>
                 </span>
                 <span className="text-xs font-bold text-slate-400">
-                  {v.isDecoy ? 'تمويه 🎭' : v.targetId === state.roundResult?.photographerId ? 'إجابة صحيحة ✓' : 'انخدع'}
+                  {v.isDecoy
+                    ? 'تمويه 🎭'
+                    : v.targetId === state.roundResult?.photographerId
+                      ? 'إجابة صحيحة ✓'
+                      : 'انخدع'}
                 </span>
               </div>
             ))}

@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  Ban,
+  Bomb,
   Camera,
   Check,
   Copy,
   Crown,
+  Ear,
   Eye,
+  KeyRound,
   MessageSquareQuote,
   Play,
   Radio,
@@ -14,11 +18,17 @@ import {
   Store,
   Users
 } from 'lucide-react';
-import { GAMES_META, type GameId, type RoomClientSnapshot } from '../shared/types';
+import {
+  GAMES_META,
+  type GameId,
+  type PhotographerMode,
+  type RoomClientSnapshot
+} from '../shared/types';
 
 interface LobbyViewProps {
   room: RoomClientSnapshot;
   onSetRounds: (rounds: number) => void;
+  onSetPhotographerMode: (mode: PhotographerMode) => void;
   onStartGame: (gameId: GameId) => void;
   error: string | null;
 }
@@ -30,12 +40,23 @@ const GAME_ICONS: Record<GameId, React.ReactNode> = {
   frequency: <Radio className="h-6 w-6 text-violet-400" />,
   crime_scene: <Eye className="h-6 w-6 text-rose-400" />,
   trading_market: <Store className="h-6 w-6 text-orange-400" />,
-  al_hadhb_court: <Scale className="h-6 w-6 text-teal-400" />
+  al_hadhb_court: <Scale className="h-6 w-6 text-teal-400" />,
+  taboo: <Ban className="h-6 w-6 text-cyan-400" />,
+  time_bomb: <Bomb className="h-6 w-6 text-rose-400" />,
+  whisper_chain: <Ear className="h-6 w-6 text-indigo-400" />,
+  codenames: <KeyRound className="h-6 w-6 text-blue-400" />
 };
+
+const PHOTOGRAPHER_MODES: Array<{ id: PhotographerMode; label: string }> = [
+  { id: 'photos', label: '📸 وضع الصور' },
+  { id: 'stories', label: '✍️ وضع السواليف' },
+  { id: 'cocktail', label: '🎲 وضع الكوكتيل' }
+];
 
 export function LobbyView({
   room,
   onSetRounds,
+  onSetPhotographerMode,
   onStartGame,
   error
 }: LobbyViewProps) {
@@ -59,9 +80,8 @@ export function LobbyView({
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left/Right Column: Room Info, QR Code & Players */}
+        {/* Column 1: Room Info, QR Code & Players */}
         <aside className="space-y-6 lg:col-span-4">
-          {/* QR & Room Code Card */}
           <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
             <p className="text-sm font-semibold text-slate-400">
               امسح الباركود أو أدخل كود الغرفة
@@ -209,15 +229,12 @@ export function LobbyView({
               const disabled = !isHost || !enoughPlayers;
 
               return (
-                <button
+                <div
                   key={game.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onStartGame(game.id)}
-                  className={`group flex flex-col justify-between rounded-3xl border p-5 text-right transition-all ${
+                  className={`flex flex-col justify-between rounded-3xl border p-5 text-right transition-all ${
                     disabled
-                      ? 'cursor-not-allowed border-slate-800/80 bg-slate-900/50 opacity-65'
-                      : 'border-slate-800 bg-slate-900 hover:-translate-y-0.5 hover:border-amber-500/50 hover:bg-slate-800/80'
+                      ? 'border-slate-800/80 bg-slate-900/50 opacity-75'
+                      : 'border-slate-800 bg-slate-900 hover:border-amber-500/50'
                   }`}
                 >
                   <div>
@@ -233,25 +250,58 @@ export function LobbyView({
                     <p className="mt-1 text-sm leading-relaxed text-slate-300">
                       {game.subtitle}
                     </p>
+
+                    {/* Game 1 Mode Selector inside Lobby */}
+                    {game.id === 'photographer' && (
+                      <div className="mt-3 rounded-2xl bg-slate-950/90 p-2.5">
+                        <p className="mb-2 text-[11px] font-bold text-slate-400">
+                          {isHost ? 'اختر وضع الجولة:' : 'الوضع المحدد للجولة:'}
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {PHOTOGRAPHER_MODES.map((m) => {
+                            const active = room.photographerMode === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() => onSetPhotographerMode(m.id)}
+                                className={`min-h-[44px] rounded-xl px-2 py-2 leading-tight text-[11px] font-extrabold transition-colors ${
+                                  active
+                                    ? 'bg-sky-500 text-slate-950'
+                                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800 disabled:opacity-60'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs font-bold">
+                  <div className="mt-4 border-t border-slate-800/80 pt-3">
                     {!enoughPlayers ? (
-                      <span className="text-rose-400">
+                      <span className="text-xs font-bold text-rose-400">
                         {game.minPlayers === 4
                           ? 'تتطلب ٤ لاعبين على الأقل'
                           : `تتطلب ${game.minPlayers} لاعبين على الأقل`}
                       </span>
                     ) : isHost ? (
-                      <span className="flex items-center gap-1.5 text-amber-400 group-hover:text-amber-300">
+                      <button
+                        type="button"
+                        onClick={() => onStartGame(game.id)}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl bg-amber-500/15 px-4 text-xs font-extrabold text-amber-400 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                      >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        ابدأ اللعبة الآن
-                      </span>
+                        <span>ابدأ اللعبة الآن</span>
+                      </button>
                     ) : (
-                      <span className="text-slate-400">بانتظار المضيف</span>
+                      <span className="text-xs font-bold text-slate-400">بانتظار المضيف</span>
                     )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

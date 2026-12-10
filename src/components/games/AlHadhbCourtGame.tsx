@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Gavel, Scale, Star, Zap } from 'lucide-react';
+import { Gavel, Scale, Star, Users, Zap } from 'lucide-react';
 import type { AlHadhbCourtClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
@@ -7,7 +7,9 @@ import { triggerHaptic } from '../../utils/haptics';
 interface Props {
   room: RoomClientSnapshot;
   state: AlHadhbCourtClientState;
+  onReadyPlead: () => void;
   onThrowEvidence: (cardId: string) => void;
+  onGavel: () => void;
   onJudgeVerdict: (verdict: 'guilty' | 'innocent') => void;
   onRateStar: (targetId: string, stars: number) => void;
 }
@@ -15,7 +17,9 @@ interface Props {
 export function AlHadhbCourtGame({
   room,
   state,
+  onReadyPlead,
   onThrowEvidence,
+  onGavel,
   onJudgeVerdict,
   onRateStar
 }: Props) {
@@ -23,6 +27,7 @@ export function AlHadhbCourtGame({
   const [selectedStarTarget, setSelectedStarTarget] = useState<string>(otherPlayers[0]?.id ?? '');
   const [stars, setStars] = useState<number>(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [gavelCooldown, setGavelCooldown] = useState(false);
 
   useEffect(() => {
     if (!otherPlayers.some((p) => p.id === selectedStarTarget)) {
@@ -44,7 +49,16 @@ export function AlHadhbCourtGame({
         ? 'المدعي 🗣️'
         : state.myRole === 'defendant'
           ? 'المدعى عليه 🛡️'
-          : 'محامي / شاهد ⚡';
+          : state.myLawyerSide === 'prosecution'
+            ? 'محامي / شاهد فريق الادعاء ⚡'
+            : 'محامي / شاهد فريق الدفاع 🛡️';
+
+  const prosecutionSupport = room.players.filter(
+    (p) => state.lawyerSides?.[p.id] === 'prosecution'
+  );
+  const defenseSupport = room.players.filter(
+    (p) => state.lawyerSides?.[p.id] === 'defense'
+  );
 
   return (
     <div className="space-y-5">
@@ -58,13 +72,53 @@ export function AlHadhbCourtGame({
           <span className="text-sm font-extrabold text-amber-400">دورك: {roleArabic}</span>
         </div>
 
-        <div className="mb-4 flex flex-wrap gap-3 text-xs font-bold text-slate-300">
-          <span>القاضي: <strong className="text-white">{state.judgeName}</strong></span>
-          <span>·</span>
-          <span>المدعي: <strong className="text-emerald-400">{state.plaintiffName}</strong></span>
-          <span>·</span>
-          <span>المدعى عليه: <strong className="text-rose-400">{state.defendantName}</strong></span>
+        {/* Full Teams Lineup */}
+        <div className="mb-4 grid gap-2.5 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+            <p className="font-bold text-slate-400">منصة القضاء ⚖️</p>
+            <p className="mt-1 font-extrabold text-white">{state.judgeName}</p>
+          </div>
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+            <p className="font-bold text-emerald-400">فريق الادعاء 🗣️</p>
+            <p className="mt-1 font-extrabold text-white">{state.plaintiffName}</p>
+            {prosecutionSupport.length > 0 && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] font-bold text-emerald-200">
+                <Users className="h-3 w-3 shrink-0" />
+                <span>{prosecutionSupport.map((p) => p.name).join('، ')}</span>
+              </p>
+            )}
+          </div>
+          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs">
+            <p className="font-bold text-rose-400">فريق الدفاع 🛡️</p>
+            <p className="mt-1 font-extrabold text-white">{state.defendantName}</p>
+            {defenseSupport.length > 0 && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] font-bold text-rose-200">
+                <Users className="h-3 w-3 shrink-0" />
+                <span>{defenseSupport.map((p) => p.name).join('، ')}</span>
+              </p>
+            )}
+          </div>
         </div>
+
+        {/* Judge Gavel Action (Order in the Court!) */}
+        {state.myRole === 'judge' && state.phase !== 'round_result' && (
+          <button
+            type="button"
+            disabled={gavelCooldown}
+            onClick={() => {
+              if (gavelCooldown) return;
+              setGavelCooldown(true);
+              soundFX.playGavel();
+              triggerHaptic(45);
+              onGavel();
+              setTimeout(() => setGavelCooldown(false), 1500);
+            }}
+            className="mb-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/60 bg-amber-500/15 px-4 text-sm font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            <Gavel className="h-4 w-4" />
+            <span>مطرقة القاضي 🔨 (هدوء في القاعة!)</span>
+          </button>
+        )}
 
         <div className="space-y-3 rounded-2xl bg-slate-950 p-5">
           <div>
@@ -78,14 +132,39 @@ export function AlHadhbCourtGame({
             <p className="mt-1 text-sm font-bold text-slate-200">{state.compensationText}</p>
           </div>
         </div>
+
+        {state.phase === 'indictment' && (() => {
+          const isReady = Boolean(room.players.find((p) => p.id === room.myPlayerId)?.hasSubmitted);
+          return (
+            <div className="mt-4">
+              {isReady ? (
+                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-center text-xs font-extrabold text-emerald-300">
+                  تم تأكيد جاهزيتك للمرافعة ✓ بانتظار البقية...
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFX.playSuccess();
+                    triggerHaptic(30);
+                    onReadyPlead();
+                  }}
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-teal-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-teal-400"
+                >
+                  جاهز للمرافعة 👍
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Surprise Evidence Cards for Lawyers & Witnesses */}
-      {(state.phase === 'pleading' || state.phase === 'evidence') &&
+      {state.phase === 'pleading' &&
         state.myEvidenceCards.length > 0 && (
           <div className="rounded-3xl border border-amber-500/40 bg-slate-900 p-5">
             <h3 className="mb-3 text-base font-extrabold text-amber-300">
-              أوراق الأدلة المفاجئة الخاصة بك
+              أوراق الأدلة المفاجئة الخاصة بك (ارمِها لدعم فريقك!)
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               {state.myEvidenceCards.map((card) => (
@@ -110,7 +189,7 @@ export function AlHadhbCourtGame({
                     }`}
                   >
                     <Zap className="h-4 w-4" />
-                    <span>{card.thrown ? 'تم رمي الدليل ✓' : 'ارمِ الدليل ⚡'}</span>
+                    <span>{card.thrown ? 'تم رمي الدليل ✓' : 'اعتراض! ارمِ الدليل ⚡'}</span>
                   </button>
                 </div>
               ))}
@@ -130,10 +209,21 @@ export function AlHadhbCourtGame({
                 key={bomb.id}
                 className="animate-pop-in rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-sm font-bold text-white"
               >
-                <span className="text-xs font-extrabold text-amber-300">
-                  [{bomb.authorName}]:{' '}
-                </span>
-                {bomb.text}
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-extrabold text-amber-300">[{bomb.authorName}]</span>
+                  {bomb.side && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        bomb.side === 'prosecution'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-rose-500/20 text-rose-200'
+                      }`}
+                    >
+                      {bomb.side === 'prosecution' ? 'فريق الادعاء ⚡' : 'فريق الدفاع 🛡️'}
+                    </span>
+                  )}
+                </div>
+                <p>{bomb.text}</p>
               </div>
             ))}
           </div>
@@ -214,7 +304,7 @@ export function AlHadhbCourtGame({
                   aria-label="اختر أفضل ممثل في المحكمة"
                   value={selectedStarTarget}
                   onChange={(e) => setSelectedStarTarget(e.target.value)}
-                  className="min-h-[46px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-sm font-bold text-white"
+                  className="min-h-[46px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base font-bold text-white"
                 >
                   {otherPlayers.map((p) => (
                     <option key={p.id} value={p.id}>

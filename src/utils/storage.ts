@@ -23,7 +23,11 @@ export function createEmptyHistory(): PlayedHistory {
     frequency: [],
     crime_scene: [],
     trading_market: [],
-    al_hadhb_court: []
+    al_hadhb_court: [],
+    taboo: [],
+    time_bomb: [],
+    whisper_chain: [],
+    codenames: []
   };
 }
 
@@ -112,8 +116,8 @@ export function saveHostRoomState(room: RoomInternal): void {
               ...room,
               gameState: {
                 ...room.gameState,
-                uploadedByPlayer: {},
-                photoQueue: []
+                uploadedPhotos: {},
+                itemQueue: []
               }
             }
           : room;

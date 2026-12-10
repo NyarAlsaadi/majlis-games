@@ -12,6 +12,12 @@ interface Props {
   onSubmitGuess: (val: number) => void;
 }
 
+const DIFFICULTY_LABEL: Record<1 | 2 | 3, string> = {
+  1: 'سهل',
+  2: 'متوسط',
+  3: 'عميق'
+};
+
 export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Props) {
   const [clueInput, setClueInput] = useState('');
   const [sliderVal, setSliderVal] = useState(50);
@@ -41,14 +47,17 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
   if (state.phase === 'clue') {
     return (
       <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Radio className="h-6 w-6 text-violet-400" />
             <h2 className="text-xl font-extrabold text-white">مقياس التردد</h2>
           </div>
-          <span className="text-xs font-bold text-slate-400">
-            المرسل: {state.transmitterName}
-          </span>
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-violet-300">
+              المستوى: {DIFFICULTY_LABEL[state.difficulty]}
+            </span>
+            <span className="text-slate-400">المرسل: {state.transmitterName}</span>
+          </div>
         </div>
 
         {renderSpectrumHeader()}
@@ -59,7 +68,7 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
               title="الهدف السري المطلوب"
               hideLabel="إخفاء الهدف 👁️"
               showLabel="إظهار الهدف 👁️"
-              className="border-violet-500/40 bg-violet-500/10 text-center"
+              className="text-center"
             >
               <p className="mt-1 text-4xl font-extrabold text-amber-400 tabular-nums">
                 {state.secretTarget}%
@@ -124,8 +133,12 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
       <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
         {renderSpectrumHeader()}
 
-        <div className="rounded-2xl border border-violet-500/40 bg-violet-500/15 p-5 text-center">
-          <p className="text-xs font-bold text-violet-300">تلميح {state.transmitterName}</p>
+        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
+          <div className="flex items-center justify-center gap-2 text-xs font-bold text-violet-300">
+            <span>تلميح {state.transmitterName}</span>
+            <span>·</span>
+            <span>المستوى: {DIFFICULTY_LABEL[state.difficulty]}</span>
+          </div>
           <h2 className="mt-1 text-2xl font-extrabold text-white">&quot;{state.clue}&quot;</h2>
         </div>
 
@@ -154,7 +167,19 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
                 onChange={(e) => setSliderVal(Number(e.target.value))}
                 className="majlis-slider w-full rounded-full bg-gradient-to-r from-sky-500 via-amber-400 to-rose-500"
               />
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-bold text-slate-400 tabular-nums">
+                <span>0%</span>
+                <span>25%</span>
+                <span>50%</span>
+                <span>75%</span>
+                <span>100%</span>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-slate-400">
+                <span className="text-sky-400">← نحو {state.leftLabel}</span>
+                <span className="text-rose-400">نحو {state.rightLabel} →</span>
+              </div>
             </div>
+
             <button
               type="button"
               disabled={isSubmitting}
@@ -191,13 +216,11 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
           </div>
 
           <div dir="ltr" className="relative h-8 w-full rounded-full bg-gradient-to-r from-sky-500/60 via-amber-400/60 to-rose-500/60">
-            {/* Target Needle */}
             <div
               className="absolute top-0 h-8 w-2 rounded-full bg-white shadow-lg"
               style={{ left: `calc(${r.secretTarget}% - 4px)` }}
               title={`الهدف ${r.secretTarget}%`}
             />
-            {/* Player Needles */}
             {r.guesses.map((g) => (
               <div
                 key={g.playerId}
@@ -222,8 +245,10 @@ export function FrequencyGame({ room, state, onSubmitClue, onSubmitGuess }: Prop
               key={g.playerId}
               className="flex items-center justify-between rounded-xl bg-slate-950 px-4 py-2.5 text-sm"
             >
-              <span className="font-bold text-white">
-                {g.avatar} {g.playerName}
+              <span className="flex items-center gap-2 font-bold text-white">
+                <span>
+                  {g.avatar} {g.playerName}
+                </span>
               </span>
               <span className="text-slate-300 tabular-nums">
                 {g.value}% · <strong className="text-amber-400">+{g.points} نقطة</strong>
