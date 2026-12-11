@@ -146,6 +146,10 @@ class WebAudioFX {
     this.tone(587.33, 0.1, 'triangle', 0.08, 0);
     this.tone(880, 0.18, 'triangle', 0.09, 0.08);
   }
+
+  public playSimonTone(freqHz: number, durationMs = 260): void {
+    this.tone(freqHz, Math.max(0.12, durationMs / 1000), 'sine', 0.12, 0);
+  }
 }
 
 export const soundFX = new WebAudioFX();

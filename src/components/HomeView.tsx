@@ -1,21 +1,61 @@
 import { useState } from 'react';
-import { DoorOpen, PlusCircle, Sparkles } from 'lucide-react';
+import {
+  Brain,
+  Compass,
+  DoorOpen,
+  Grid3X3,
+  HelpCircle,
+  Palette,
+  Play,
+  PlusCircle,
+  Sparkles,
+  Swords,
+  Trophy,
+  Zap,
+  Hash,
+  Crown
+} from 'lucide-react';
 import { AVATARS } from '../shared/types';
+import {
+  SOLO_GAMES_META,
+  type SoloGameId,
+  type SoloStatsMap
+} from '../shared/soloTypes';
+
+const SOLO_GAME_ICONS: Record<SoloGameId, React.ReactNode> = {
+  wordle: <Sparkles className="h-5 w-5 text-emerald-400" />,
+  sudoku: <Grid3X3 className="h-5 w-5 text-sky-400" />,
+  dallah_2048: <Crown className="h-5 w-5 text-amber-400" />,
+  chimp_test: <Brain className="h-5 w-5 text-violet-400" />,
+  simon_says: <Zap className="h-5 w-5 text-cyan-400" />,
+  stroop: <Palette className="h-5 w-5 text-rose-400" />,
+  millionaire: <Trophy className="h-5 w-5 text-amber-300" />,
+  guess_place: <Compass className="h-5 w-5 text-teal-400" />,
+  fact_or_rumor: <HelpCircle className="h-5 w-5 text-fuchsia-400" />
+};
 
 interface HomeViewProps {
   initialRoomCode?: string;
   loading: boolean;
   error: string | null;
+  soloStats: SoloStatsMap;
   onCreateRoom: (name: string, avatar: string) => void;
   onJoinRoom: (roomCode: string, name: string, avatar: string) => void;
+  onOpenSolo: (gameId: SoloGameId) => void;
+  onOpenDuelCreate: (gameId: SoloGameId) => void;
+  onOpenDuelJoin: () => void;
 }
 
 export function HomeView({
   initialRoomCode = '',
   loading,
   error,
+  soloStats,
   onCreateRoom,
-  onJoinRoom
+  onJoinRoom,
+  onOpenSolo,
+  onOpenDuelCreate,
+  onOpenDuelJoin
 }: HomeViewProps) {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [name, setName] = useState('');
@@ -192,6 +232,83 @@ export function HomeView({
           </form>
         </section>
       </div>
+
+      {/* 9-Game Solo & 1v1 Head-to-Head Duel Suite */}
+      <section
+        aria-labelledby="solo-suite-heading"
+        className="mt-10 rounded-3xl border border-slate-800 bg-slate-900/75 p-6 sm:p-8"
+      >
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <h2 id="solo-suite-heading" className="text-xl font-extrabold text-white sm:text-2xl">
+              🧠 ألعاب سولو وتحدي ١ ضد ١ — ٩ ألعاب
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">
+              العب فردياً لتسجيل أرقامك القياسية أو تحدَّ منافساً واحداً في نفس التوقيت وبنفس الأسئلة والمستويات
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenDuelJoin}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-sky-500/50 bg-sky-500/15 px-4 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+          >
+            <Hash className="h-4 w-4" />
+            <span>انضمام لتحدي بكود</span>
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {SOLO_GAMES_META.map((game) => {
+            const st = soloStats[game.id];
+            const hasStats = st.gamesPlayed > 0 || st.bestScore > 0 || st.duelWins > 0;
+            return (
+              <div
+                key={game.id}
+                className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-slate-950/90 p-5 transition-colors hover:border-slate-700"
+              >
+                <div>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-900">
+                      {SOLO_GAME_ICONS[game.id]}
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      {game.categoryLabel} · {game.modeNote}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-extrabold text-white">{game.title}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-300">{game.subtitle}</p>
+                  <p className="mt-2.5 text-[11px] font-bold text-amber-300/90 tabular-nums">
+                    {hasStats
+                      ? `أفضل نتيجة: ${st.bestScore.toLocaleString('en-US')}${
+                          st.bestStreak > 0 ? ` · سلسلة: ${st.bestStreak}` : ''
+                        }${st.duelWins > 0 ? ` · انتصارات ١ ضد ١: ${st.duelWins}` : ''}`
+                      : game.duelSummary}
+                  </p>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSolo(game.id)}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-amber-500/15 px-3 text-xs font-extrabold text-amber-400 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>العب سولو</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDuelCreate(game.id)}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    <span>تحدي ١ ضد ١</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </main>
   );
 }

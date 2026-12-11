@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from './shared/types';
+import type { SoloGameId, SoloStatsMap } from './shared/soloTypes';
 import { MajlisPeerClient } from './network/peerClient';
 import {
   clearHostRoomState,
@@ -11,6 +12,7 @@ import {
   savePlayedHistory,
   saveSession
 } from './utils/storage';
+import { loadSoloStats, recordSoloOutcome } from './utils/soloStorage';
 import { soundFX } from './utils/sound';
 import { TopBar } from './components/TopBar';
 import { TimerBar } from './components/TimerBar';
@@ -21,6 +23,8 @@ import { HowToPlayView } from './components/HowToPlayView';
 import { HostAdminModal } from './components/HostAdminModal';
 import { RulesModal } from './components/RulesModal';
 import { PodiumView } from './components/PodiumView';
+import { SoloSuiteOverlay } from './components/solo/SoloSuiteOverlay';
+import { DuelArenaShell } from './components/solo/DuelArenaShell';
 
 const PhotographerGame = lazy(() =>
   import('./components/games/PhotographerGame').then((m) => ({ default: m.PhotographerGame }))
@@ -97,6 +101,24 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return (params.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   }, []);
+
+  const initialDuelCode = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('duel') || '').replace(/[^0-9]/g, '').slice(0, 4);
+  }, []);
+
+  const [soloStats, setSoloStats] = useState<SoloStatsMap>(() => loadSoloStats());
+  const [soloOverlay, setSoloOverlay] = useState<{
+    view: 'solo' | 'duel_create' | 'duel_join';
+    gameId: SoloGameId;
+    code?: string;
+  } | null>(() =>
+    initialDuelCode && !initialRoomCode
+      ? { view: 'duel_join', gameId: 'wordle', code: initialDuelCode }
+      : null
+  );
+  const recordedLobbyDuelRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -319,6 +341,33 @@ export default function App() {
       setCourtShake(false);
     }
   }, [room?.status]);
+
+  // Record finished in-lobby 1v1 duel outcome to soloStats once per matchSeed
+  useEffect(() => {
+    const duel = room?.activeDuel;
+    if (!room || !duel || duel.status !== 'finished' || !duel.winnerId) return;
+    const isParticipant =
+      duel.challengerId === room.myPlayerId || duel.opponentId === room.myPlayerId;
+    if (!isParticipant) return;
+    const key = `${duel.duelId}-${duel.matchSeed}-${duel.winnerId}`;
+    if (recordedLobbyDuelRef.current === key) return;
+    recordedLobbyDuelRef.current = key;
+    const myProg =
+      duel.challengerId === room.myPlayerId ? duel.challengerProgress : duel.opponentProgress;
+    const duelResult =
+      duel.winnerId === 'draw'
+        ? 'draw'
+        : duel.winnerId === room.myPlayerId
+          ? 'win'
+          : 'loss';
+    setSoloStats(
+      recordSoloOutcome(duel.gameId, {
+        score: myProg.score,
+        streak: myProg.tieValue,
+        duelResult
+      })
+    );
+  }, [room]);
 
   // Warn before accidental tab close or back-swipe while inside an active room
   useEffect(() => {
@@ -586,27 +635,107 @@ export default function App() {
         </div>
       )}
 
-      {!room && (
+      {!room && soloOverlay && (
+        <SoloSuiteOverlay
+          initialView={soloOverlay.view}
+          initialGameId={soloOverlay.gameId}
+          initialDuelCode={soloOverlay.code}
+          stats={soloStats}
+          onStatsUpdated={setSoloStats}
+          onExit={() => setSoloOverlay(null)}
+        />
+      )}
+
+      {!room && !soloOverlay && (
         <HomeView
           initialRoomCode={initialRoomCode}
           loading={loading}
           error={error}
+          soloStats={soloStats}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onOpenSolo={(gameId) => setSoloOverlay({ view: 'solo', gameId })}
+          onOpenDuelCreate={(gameId) => setSoloOverlay({ view: 'duel_create', gameId })}
+          onOpenDuelJoin={() => setSoloOverlay({ view: 'duel_join', gameId: 'wordle' })}
         />
       )}
 
-      {room && room.status === 'lobby' && (
-        <LobbyView
-          room={room}
-          error={error}
-          onSetRounds={(rounds) => peerClientRef.current?.emit('room:set_rounds', { totalRounds: rounds })}
-          onSetPhotographerMode={(mode) =>
-            peerClientRef.current?.emit('room:set_photographer_mode', { mode })
-          }
-          onStartGame={handleStartGame}
-        />
-      )}
+      {room &&
+        room.status === 'lobby' &&
+        room.activeDuel &&
+        (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
+        (room.activeDuel.challengerId === room.myPlayerId ||
+          room.activeDuel.opponentId === room.myPlayerId) && (() => {
+          const duel = room.activeDuel!;
+          const iAmChallenger = duel.challengerId === room.myPlayerId;
+          const myProg = iAmChallenger ? duel.challengerProgress : duel.opponentProgress;
+          const oppProg = iAmChallenger ? duel.opponentProgress : duel.challengerProgress;
+          const oppId = iAmChallenger ? duel.opponentId : duel.challengerId;
+          const oppPlayer = room.players.find((p) => p.id === oppId);
+          const winner =
+            duel.winnerId === 'draw'
+              ? 'draw'
+              : duel.winnerId === room.myPlayerId
+                ? 'me'
+                : duel.winnerId
+                  ? 'opponent'
+                  : null;
+
+          return (
+            <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+              <DuelArenaShell
+                gameId={duel.gameId}
+                matchSeed={duel.matchSeed}
+                difficulty={duel.difficulty || 'medium'}
+                startedAt={duel.startedAt ?? null}
+                status={duel.status === 'finished' ? 'finished' : 'active'}
+                myName={iAmChallenger ? duel.challengerName : duel.opponentName}
+                myAvatar={iAmChallenger ? duel.challengerAvatar : duel.opponentAvatar}
+                myProgress={myProg}
+                opponentName={iAmChallenger ? duel.opponentName : duel.challengerName}
+                opponentAvatar={iAmChallenger ? duel.opponentAvatar : duel.challengerAvatar}
+                opponentConnected={oppPlayer?.connected ?? false}
+                opponentProgress={oppProg}
+                winner={winner}
+                winReason={duel.winReason ?? null}
+                onProgress={(progress) =>
+                  peerClientRef.current?.emit('duel:progress', { progress })
+                }
+                onRequestRematch={() => peerClientRef.current?.emit('duel:rematch')}
+                onExit={() => peerClientRef.current?.emit('duel:close')}
+              />
+            </main>
+          );
+        })()}
+
+      {room &&
+        room.status === 'lobby' &&
+        !(
+          room.activeDuel &&
+          (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
+          (room.activeDuel.challengerId === room.myPlayerId ||
+            room.activeDuel.opponentId === room.myPlayerId)
+        ) && (
+          <LobbyView
+            room={room}
+            error={error}
+            onSetRounds={(rounds) =>
+              peerClientRef.current?.emit('room:set_rounds', { totalRounds: rounds })
+            }
+            onSetPhotographerMode={(mode) =>
+              peerClientRef.current?.emit('room:set_photographer_mode', { mode })
+            }
+            onStartGame={handleStartGame}
+            onCreateDuel={(gameId, opponentId, difficulty) => {
+              void emitPromise('duel:create', { gameId, opponentId, difficulty }).then((res) => {
+                if (!res?.ok && res?.error) setError(res.error);
+              });
+            }}
+            onAcceptDuel={() => peerClientRef.current?.emit('duel:accept')}
+            onDeclineDuel={() => peerClientRef.current?.emit('duel:decline')}
+            onCloseDuel={() => peerClientRef.current?.emit('duel:close')}
+          />
+        )}
 
       {room && room.status === 'how_to_play' && (
         <HowToPlayView

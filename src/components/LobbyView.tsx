@@ -19,7 +19,10 @@ import {
   Radio,
   Scale,
   Search,
-  Users
+  Swords,
+  Trophy,
+  Users,
+  X
 } from 'lucide-react';
 import {
   GAMES_META,
@@ -28,6 +31,11 @@ import {
   type PhotographerMode,
   type RoomClientSnapshot
 } from '../shared/types';
+import {
+  SOLO_GAMES_META,
+  type SoloGameId,
+  type SudokuDifficulty
+} from '../shared/soloTypes';
 import { toArabicDigits } from '../engine/gameLogic';
 
 interface LobbyViewProps {
@@ -35,6 +43,10 @@ interface LobbyViewProps {
   onSetRounds: (rounds: number) => void;
   onSetPhotographerMode: (mode: PhotographerMode) => void;
   onStartGame: (gameId: GameId) => void;
+  onCreateDuel: (gameId: SoloGameId, opponentId: string, difficulty: SudokuDifficulty) => void;
+  onAcceptDuel: () => void;
+  onDeclineDuel: () => void;
+  onCloseDuel: () => void;
   error: string | null;
 }
 
@@ -98,11 +110,22 @@ export function LobbyView({
   onSetRounds,
   onSetPhotographerMode,
   onStartGame,
+  onCreateDuel,
+  onAcceptDuel,
+  onDeclineDuel,
+  onCloseDuel,
   error
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
+  const [duelDrawerOpen, setDuelDrawerOpen] = useState(false);
+  const [duelGameId, setDuelGameId] = useState<SoloGameId>('wordle');
+  const [duelOpponentId, setDuelOpponentId] = useState('');
+  const [duelDifficulty, setDuelDifficulty] = useState<SudokuDifficulty>('medium');
   const isHost = room.hostId === room.myPlayerId;
+  const connectedRivals = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
+  const activeDuel = room.activeDuel ?? null;
+  const duelMeta = activeDuel ? SOLO_GAMES_META.find((g) => g.id === activeDuel.gameId) : null;
   const joinUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`
@@ -240,8 +263,211 @@ export function LobbyView({
           </div>
         </aside>
 
-        {/* Main Column: 15-Game Selector Organized in 3 Categories + Filter Tabs */}
+        {/* Main Column: 15-Game Selector Organized in 3 Categories + In-Lobby 1v1 Quick Challenge */}
         <section className="space-y-5 lg:col-span-8">
+          {/* Pending or Live In-Lobby 1v1 Duel Spectator / Invite Banner */}
+          {activeDuel && activeDuel.status === 'pending' && (
+            <div className="animate-pop-in rounded-3xl border-2 border-sky-400/60 bg-sky-500/15 p-4 sm:p-5">
+              {activeDuel.opponentId === room.myPlayerId ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-extrabold text-white">
+                      ⚔️ يتحداك {activeDuel.challengerAvatar} {activeDuel.challengerName} في لعبة{' '}
+                      <span className="text-sky-300">{duelMeta?.title}</span>!
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-300">{duelMeta?.duelSummary}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onAcceptDuel}
+                      className="min-h-[44px] rounded-xl bg-sky-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                    >
+                      قبول التحدي ⚔️
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDeclineDuel}
+                      className="min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
+                    >
+                      رفض
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-sky-200">
+                    ⚔️ تحدي معلّق: {activeDuel.challengerName} ضد {activeDuel.opponentName} في ({duelMeta?.title}) — بانتظار القبول...
+                  </p>
+                  {(activeDuel.challengerId === room.myPlayerId || isHost) && (
+                    <button
+                      type="button"
+                      onClick={onDeclineDuel}
+                      className="min-h-[36px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
+                    >
+                      إلغاء الدعوة
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeDuel && (activeDuel.status === 'active' || activeDuel.status === 'finished') && (
+            <div className="rounded-3xl border border-sky-500/40 bg-slate-900 p-4">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-sky-300">
+                  <Swords className="h-4 w-4" />
+                  <span>
+                    مباراة مباشرة في المجلس: {duelMeta?.title}
+                    {activeDuel.status === 'finished' ? ' (انتهت)' : ' (جارية الآن)'}
+                  </span>
+                </div>
+                {(isHost || activeDuel.status === 'finished') && (
+                  <button
+                    type="button"
+                    onClick={onCloseDuel}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-bold text-slate-300"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>إغلاق</span>
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-xs">
+                  <span className="font-bold text-white">
+                    {activeDuel.challengerAvatar} {activeDuel.challengerName}
+                    {activeDuel.winnerId === activeDuel.challengerId && (
+                      <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-400" />
+                    )}
+                  </span>
+                  <span className="font-extrabold text-amber-400 tabular-nums">
+                    {activeDuel.challengerProgress.stageLabel} · {activeDuel.challengerProgress.score}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-xs">
+                  <span className="font-bold text-white">
+                    {activeDuel.opponentAvatar} {activeDuel.opponentName}
+                    {activeDuel.winnerId === activeDuel.opponentId && (
+                      <Trophy className="mr-1 inline h-3.5 w-3.5 text-amber-400" />
+                    )}
+                  </span>
+                  <span className="font-extrabold text-sky-400 tabular-nums">
+                    {activeDuel.opponentProgress.stageLabel} · {activeDuel.opponentProgress.score}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Compact Collapsible In-Lobby 1v1 Quick Challenge Launcher */}
+          {(!activeDuel || activeDuel.status === 'finished') && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Swords className="h-4 w-4 text-sky-400" />
+                  <span className="text-sm font-extrabold text-white">
+                    تحدي ١ ضد ١ داخل المجلس (٩ ألعاب)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!duelOpponentId && connectedRivals[0]) {
+                      setDuelOpponentId(connectedRivals[0].id);
+                    }
+                    setDuelDrawerOpen((o) => !o);
+                  }}
+                  className="min-h-[38px] rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 text-xs font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
+                >
+                  {duelDrawerOpen ? 'إخفاء' : 'تحدّ عضواً الآن ⚔️'}
+                </button>
+              </div>
+
+              {duelDrawerOpen && (
+                <div className="mt-4 space-y-3 border-t border-slate-800 pt-3">
+                  {connectedRivals.length === 0 ? (
+                    <p className="text-xs font-bold text-slate-400">
+                      انتظر دخول لاعب آخر للغرفة لتحديه ١ ضد ١ بينما يتفرج البقية.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                            اختر اللعبة (٩ ألعاب)
+                          </label>
+                          <select
+                            value={duelGameId}
+                            onChange={(e) => setDuelGameId(e.target.value as SoloGameId)}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-bold text-white"
+                          >
+                            {SOLO_GAMES_META.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.title} — {g.modeNote}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                            اختر الخصم المتصل
+                          </label>
+                          <select
+                            value={duelOpponentId || connectedRivals[0]?.id || ''}
+                            onChange={(e) => setDuelOpponentId(e.target.value)}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-bold text-white"
+                          >
+                            {connectedRivals.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.avatar} {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {duelGameId === 'sudoku' && (
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
+                          <span>الصعوبة:</span>
+                          {(['easy', 'medium', 'hard'] as const).map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => setDuelDifficulty(lvl)}
+                              className={`min-h-[34px] rounded-lg px-2.5 text-xs font-extrabold ${
+                                duelDifficulty === lvl
+                                  ? 'bg-sky-500 text-slate-950'
+                                  : 'bg-slate-950 text-slate-300'
+                              }`}
+                            >
+                              {lvl === 'easy' ? 'سهل' : lvl === 'medium' ? 'متوسط' : 'صعب'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = duelOpponentId || connectedRivals[0]?.id;
+                          if (!targetId) return;
+                          onCreateDuel(duelGameId, targetId, duelDifficulty);
+                          setDuelDrawerOpen(false);
+                        }}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                      >
+                        <Swords className="h-4 w-4" />
+                        <span>إرسال دعوة التحدي</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-2xl font-extrabold text-white">مكتبة ألعاب المجلس (١٥ لعبة)</h1>

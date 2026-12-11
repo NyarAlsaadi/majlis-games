@@ -913,6 +913,8 @@ export type ActiveGameClientState =
   | PoisonHoneyClientState
   | SafeCrackClientState;
 
+import type { LobbyDuelState } from './soloTypes';
+
 export interface RoomClientSnapshot {
   roomCode: string;
   hostId: string;
@@ -927,6 +929,7 @@ export interface RoomClientSnapshot {
   players: PlayerPublic[];
   readyPlayerIds?: string[];
   gameState: ActiveGameClientState | null;
+  activeDuel?: LobbyDuelState | null;
   submissionProgress?: { submitted: number; total: number } | null;
   hideSubmissionProgress?: boolean;
   allDoneFlash?: boolean;

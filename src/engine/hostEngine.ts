@@ -91,6 +91,15 @@ import {
   toArabicDigits,
   validateCodenamesClue
 } from './gameLogic.ts';
+import {
+  SOLO_GAMES_META,
+  type DuelProgressUpdate,
+  type LobbyDuelState,
+  type SoloGameId,
+  type SudokuDifficulty
+} from '../shared/soloTypes.ts';
+import { generateMatchSeed } from '../utils/seededRandom.ts';
+import { resolveDuelWinner } from './soloGamesLogic.ts';
 import { normalizeDigits, parseNormalizedNumber } from '../utils/digits.ts';
 
 export interface PlayerInternal {
@@ -395,6 +404,7 @@ export interface RoomInternal {
   roleHistory: Record<string, string[]>;
   playedHistory: PlayedHistory;
   gameState: ServerGameState | null;
+  activeDuel?: LobbyDuelState | null;
   phaseEndsAt: number | null;
   phaseTotalSeconds: number;
   phaseToken: number;
@@ -458,6 +468,8 @@ export class HostGameEngine {
   private transport: HostTransport;
   private timer?: ReturnType<typeof setTimeout>;
   private flashTimer?: ReturnType<typeof setTimeout>;
+  private duelDisconnectTimer?: ReturnType<typeof setTimeout>;
+  private duelDisconnectedPlayerId?: string;
   private currentPhaseExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
@@ -709,6 +721,9 @@ export class HostGameEngine {
     }
     existing.peerId = peerId;
     existing.connected = true;
+    if (this.duelDisconnectedPlayerId === existing.id) {
+      this.clearDuelDisconnectTimer();
+    }
     this.touch();
     const snapshot = this.buildSnapshot(existing.id);
     this.broadcastRoom();
@@ -720,6 +735,10 @@ export class HostGameEngine {
     if (!p || !p.connected) return;
     p.connected = false;
     this.touch();
+
+    if (this.room.status === 'lobby' && this.room.activeDuel) {
+      this.handleLobbyDuelPlayerDisconnected(p.id);
+    }
 
     if (this.room.status === 'how_to_play') {
       if (this.checkReadyGateComplete()) return;
@@ -887,6 +906,9 @@ export class HostGameEngine {
 
     if (event === 'room:leave') {
       if (isHost) return;
+      if (this.room.activeDuel && (this.room.activeDuel.challengerId === playerId || this.room.activeDuel.opponentId === playerId)) {
+        this.forfeitLobbyDuelParticipant(playerId);
+      }
       this.room.players = this.room.players.filter((p) => p.id !== playerId);
       this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== playerId);
       this.touch();
@@ -899,6 +921,152 @@ export class HostGameEngine {
         }
         if (this.checkAutoAdvance()) return;
       }
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:create') {
+      if (this.room.status !== 'lobby') {
+        cb?.({ ok: false, error: 'التحديات الفردية متاحة فقط داخل اللوبي' });
+        return;
+      }
+      const existing = this.room.activeDuel;
+      if (existing && existing.status !== 'finished') {
+        cb?.({ ok: false, error: 'يوجد تحدي ١ ضد ١ قائم حالياً في الغرفة' });
+        return;
+      }
+      const gameId = payload?.gameId as SoloGameId;
+      if (!SOLO_GAMES_META.some((g) => g.id === gameId)) {
+        cb?.({ ok: false, error: 'اللعبة غير صالحة' });
+        return;
+      }
+      const opponentId = typeof payload?.opponentId === 'string' ? payload.opponentId : '';
+      const opponent = this.room.players.find((p) => p.id === opponentId && p.connected && p.id !== playerId);
+      if (!opponent) {
+        cb?.({ ok: false, error: 'اختر خصماً متصلاً لبدء التحدي' });
+        return;
+      }
+      const rawDiff = payload?.difficulty as SudokuDifficulty | undefined;
+      const difficulty: SudokuDifficulty = rawDiff === 'easy' || rawDiff === 'hard' ? rawDiff : 'medium';
+
+      this.clearDuelDisconnectTimer();
+      this.room.activeDuel = {
+        duelId: genId(),
+        gameId,
+        matchSeed: generateMatchSeed(),
+        difficulty,
+        challengerId: player.id,
+        challengerName: player.name,
+        challengerAvatar: player.avatar,
+        opponentId: opponent.id,
+        opponentName: opponent.name,
+        opponentAvatar: opponent.avatar,
+        status: 'pending',
+        challengerProgress: { stageLabel: 'جاهز', score: 0, finished: false },
+        opponentProgress: { stageLabel: 'بانتظار القبول...', score: 0, finished: false }
+      };
+      this.touch();
+      this.broadcastRoom();
+      cb?.({ ok: true });
+      return;
+    }
+
+    if (event === 'duel:accept') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'pending' || duel.opponentId !== playerId) return;
+      this.clearDuelDisconnectTimer();
+      duel.status = 'active';
+      duel.startedAt = Date.now();
+      duel.matchSeed = generateMatchSeed();
+      duel.challengerProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
+      duel.opponentProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
+      duel.winnerId = undefined;
+      duel.winReason = undefined;
+      this.touch();
+      this.broadcastRoom();
+      cb?.({ ok: true });
+      return;
+    }
+
+    if (event === 'duel:decline') {
+      const duel = this.room.activeDuel;
+      if (!duel) return;
+      if (duel.challengerId !== playerId && duel.opponentId !== playerId && !isHost) return;
+      this.clearDuelDisconnectTimer();
+      this.room.activeDuel = null;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:progress') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'active') return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId) return;
+      const rawProg = payload?.progress as DuelProgressUpdate | undefined;
+      if (!rawProg || typeof rawProg.score !== 'number') return;
+
+      const cleanProg: DuelProgressUpdate = {
+        stageLabel: String(rawProg.stageLabel || '').slice(0, 40),
+        score: Number.isFinite(rawProg.score) ? rawProg.score : 0,
+        finished: Boolean(rawProg.finished),
+        won: typeof rawProg.won === 'boolean' ? rawProg.won : undefined,
+        tieValue: typeof rawProg.tieValue === 'number' ? rawProg.tieValue : undefined,
+        elapsedMs: typeof rawProg.elapsedMs === 'number' ? rawProg.elapsedMs : undefined,
+        detailText: typeof rawProg.detailText === 'string' ? rawProg.detailText.slice(0, 80) : undefined
+      };
+
+      if (playerId === duel.challengerId) {
+        duel.challengerProgress = cleanProg;
+      } else {
+        duel.opponentProgress = cleanProg;
+      }
+
+      if (duel.challengerProgress.finished && duel.opponentProgress.finished) {
+        const res = resolveDuelWinner(
+          duel.gameId,
+          duel.challengerId,
+          duel.challengerProgress,
+          duel.opponentId,
+          duel.opponentProgress
+        );
+        duel.status = 'finished';
+        duel.winnerId = res.winnerId;
+        duel.winReason = res.reason;
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:rematch') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'finished') return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
+      this.clearDuelDisconnectTimer();
+      duel.status = 'active';
+      duel.matchSeed = generateMatchSeed();
+      duel.startedAt = Date.now();
+      duel.challengerProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
+      duel.opponentProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
+      duel.winnerId = undefined;
+      duel.winReason = undefined;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:close') {
+      const duel = this.room.activeDuel;
+      if (!duel) return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
+      this.clearDuelDisconnectTimer();
+      if (duel.status === 'active' && !isHost) {
+        this.forfeitLobbyDuelParticipant(playerId);
+      } else {
+        this.room.activeDuel = null;
+      }
+      this.touch();
       this.broadcastRoom();
       return;
     }
@@ -954,6 +1122,8 @@ export class HostGameEngine {
         this.room.totalRounds = configuredRounds;
       }
 
+      this.clearDuelDisconnectTimer();
+      this.room.activeDuel = null;
       this.room.selectedGameId = meta.id;
       this.room.currentRound = 1;
       this.room.status = 'how_to_play';
@@ -1078,6 +1248,9 @@ export class HostGameEngine {
         }
       }
 
+      if (this.room.activeDuel && (this.room.activeDuel.challengerId === targetId || this.room.activeDuel.opponentId === targetId)) {
+        this.forfeitLobbyDuelParticipant(targetId);
+      }
       this.room.players = this.room.players.filter((p) => p.id !== targetId);
       this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== targetId);
       this.touch();
@@ -2947,11 +3120,65 @@ export class HostGameEngine {
       })),
       readyPlayerIds: this.room.readyPlayerIds,
       gameState: this.buildClientGameState(viewerId),
+      activeDuel: this.room.activeDuel ?? null,
       submissionProgress,
       hideSubmissionProgress,
       allDoneFlash: Boolean(this.room.allDoneFlash),
       systemNotice: this.room.systemNotice ?? null
     };
+  }
+
+  private clearDuelDisconnectTimer(): void {
+    if (this.duelDisconnectTimer) {
+      clearTimeout(this.duelDisconnectTimer);
+      this.duelDisconnectTimer = undefined;
+    }
+    this.duelDisconnectedPlayerId = undefined;
+  }
+
+  private forfeitLobbyDuelParticipant(leaverId: string): void {
+    const duel = this.room.activeDuel;
+    if (!duel) return;
+    this.clearDuelDisconnectTimer();
+    if (duel.status === 'pending') {
+      this.room.activeDuel = null;
+      return;
+    }
+    if (duel.status === 'active') {
+      const res = resolveDuelWinner(
+        duel.gameId,
+        duel.challengerId,
+        duel.challengerProgress,
+        duel.opponentId,
+        duel.opponentProgress,
+        leaverId
+      );
+      duel.status = 'finished';
+      duel.winnerId = res.winnerId;
+      duel.winReason = res.reason;
+    }
+  }
+
+  private handleLobbyDuelPlayerDisconnected(playerId: string): void {
+    const duel = this.room.activeDuel;
+    if (!duel) return;
+    if (duel.challengerId !== playerId && duel.opponentId !== playerId) return;
+    if (duel.status === 'pending') {
+      this.room.activeDuel = null;
+      return;
+    }
+    if (duel.status !== 'active') return;
+    this.clearDuelDisconnectTimer();
+    this.duelDisconnectedPlayerId = playerId;
+    this.duelDisconnectTimer = setTimeout(() => {
+      const current = this.room.activeDuel;
+      const p = this.room.players.find((pl) => pl.id === playerId);
+      if (current && current.status === 'active' && (!p || !p.connected)) {
+        this.forfeitLobbyDuelParticipant(playerId);
+        this.touch();
+        this.broadcastRoom();
+      }
+    }, 10500);
   }
 
   private broadcastRoom(): void {
