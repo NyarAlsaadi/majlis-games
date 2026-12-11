@@ -1,0 +1,433 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Brain,
+  Check,
+  Copy,
+  Crown,
+  DoorOpen,
+  Hash,
+  RefreshCw,
+  Swords,
+  Trash2,
+  UserPen
+} from 'lucide-react';
+import { AVATARS, type GameId } from '../shared/types';
+import type { SoloGameId, SoloStatsMap } from '../shared/soloTypes';
+import {
+  GAMES_CATALOG,
+  type CatalogFilterTab,
+  type CatalogGameEntry
+} from '../data/gamesCatalog';
+import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
+import type { SavedPlayerProfile, StoredSession } from '../utils/storage';
+import { GameCatalogBrowser } from './GameCatalogBrowser';
+
+interface LandingScreenProps {
+  initialRoomCode?: string;
+  loading: boolean;
+  error: string | null;
+  soloStats: SoloStatsMap;
+  savedProfile: SavedPlayerProfile;
+  recentSession: StoredSession | null;
+  catalogCategory: CatalogFilterTab;
+  joinInputFocusTick?: number;
+  bookmarkedGameId?: GameId | null;
+  onSaveProfile: (profile: SavedPlayerProfile) => void;
+  onCatalogCategoryChange: (next: CatalogFilterTab) => void;
+  onCreateRoom: (name: string, avatar: string) => void;
+  onJoinRoom: (roomCode: string, name: string, avatar: string) => void;
+  onReconnectSession: () => void;
+  onDismissSession: () => void;
+  onSelectCatalogGame: (game: CatalogGameEntry) => void;
+  onOpenSolo: (gameId: SoloGameId) => void;
+  onOpenDuelCreate: (gameId: SoloGameId) => void;
+  onOpenDuelJoin: () => void;
+  onExploreSolo: () => void;
+}
+
+export function LandingScreen({
+  initialRoomCode = '',
+  loading,
+  error,
+  soloStats,
+  savedProfile,
+  recentSession,
+  catalogCategory,
+  joinInputFocusTick = 0,
+  bookmarkedGameId = null,
+  onSaveProfile,
+  onCatalogCategoryChange,
+  onCreateRoom,
+  onJoinRoom,
+  onReconnectSession,
+  onDismissSession,
+  onSelectCatalogGame,
+  onOpenSolo,
+  onOpenDuelCreate,
+  onOpenDuelJoin,
+  onExploreSolo
+}: LandingScreenProps) {
+  const [name, setName] = useState(savedProfile.name);
+  const [avatar, setAvatar] = useState(savedProfile.avatar || '🦁');
+  const [editingProfileInCreate, setEditingProfileInCreate] = useState(!savedProfile.name.trim());
+  const [roomCode, setRoomCode] = useState(() => normalizeRoomCodeInput(initialRoomCode));
+  const [copiedSessionCode, setCopiedSessionCode] = useState(false);
+
+  const joinInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setName(savedProfile.name);
+    setAvatar(savedProfile.avatar || '🦁');
+    if (!savedProfile.name.trim()) {
+      setEditingProfileInCreate(true);
+    }
+  }, [savedProfile.name, savedProfile.avatar]);
+
+  useEffect(() => {
+    if (joinInputFocusTick > 0) {
+      joinInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => joinInputRef.current?.focus(), 250);
+    }
+  }, [joinInputFocusTick]);
+
+  const bookmarkedMeta = bookmarkedGameId
+    ? GAMES_CATALOG.find((g) => g.id === bookmarkedGameId)
+    : null;
+
+  const commitProfileAndCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    onSaveProfile({ name: cleanName, avatar });
+    setEditingProfileInCreate(false);
+    onCreateRoom(cleanName, avatar);
+  };
+
+  const commitProfileAndJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = normalizeRoomCodeInput(roomCode);
+    const cleanName = name.trim();
+    if (cleanCode.length !== 4 || !cleanName) return;
+    onSaveProfile({ name: cleanName, avatar });
+    onJoinRoom(cleanCode, cleanName, avatar);
+  };
+
+  const copyRecentCode = async () => {
+    if (!recentSession) return;
+    try {
+      await navigator.clipboard.writeText(recentSession.roomCode);
+      setCopiedSessionCode(true);
+      setTimeout(() => setCopiedSessionCode(false), 1800);
+    } catch {
+      setCopiedSessionCode(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8">
+      {/* Smart Active-Session Reconnect Banner */}
+      {recentSession && (
+        <section
+          data-testid="reconnect-banner"
+          aria-label="العودة للغرفة السابقة"
+          className="animate-pop-in flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-emerald-500/45 bg-emerald-500/12 px-5 py-4"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-2xl">
+              {recentSession.avatar || '🦁'}
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-white sm:text-base">
+                العودة للغرفة السابقة (#
+                <span dir="ltr" className="font-black text-emerald-300 tabular-nums">
+                  {recentSession.roomCode}
+                </span>
+                ) 🔄
+              </p>
+              <p className="mt-0.5 text-xs font-semibold text-emerald-200/85">
+                {recentSession.playerName} · {recentSession.isHost ? 'مضيف الغرفة 👑' : 'لاعب متصل'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onReconnectSession}
+              data-testid="reconnect-enter-btn"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>إعادة الدخول</span>
+            </button>
+            <button
+              type="button"
+              onClick={copyRecentCode}
+              aria-label="نسخ كود الغرفة السابقة"
+              className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900/90 px-3 text-xs font-bold text-slate-200 hover:bg-slate-800"
+            >
+              {copiedSessionCode ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>نُسخ</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>نسخ</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onDismissSession}
+              data-testid="reconnect-dismiss-btn"
+              aria-label="مسح الغرفة السابقة"
+              className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>مسح</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Concise Hero Header */}
+      <section className="text-center sm:text-right">
+        <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
+          مجلس الألعاب — <span className="text-amber-400">٢٤ لعبة</span> جاهزة للبدء فوراً
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي ١ ضد ١ بدون تحميل.
+        </p>
+      </section>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-sm font-bold text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* 3 Primary Entry Cards */}
+      <section
+        aria-label="طرق الدخول واللعب"
+        className="grid items-stretch gap-4 lg:grid-cols-3"
+      >
+        {/* Entry Card 1: Create New Majlis */}
+        <form
+          onSubmit={commitProfileAndCreate}
+          data-testid="entry-card-create"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-amber-500/35 bg-slate-900 p-5 sm:p-6"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-white">إنشاء مجلس جديد 👑</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  افتح غرفة خاصة بدور المضيف وشارك الكود أو الباركود مع الحضور.
+                </p>
+              </div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-2xl">
+                {avatar}
+              </div>
+            </div>
+
+            {savedProfile.name.trim() && !editingProfileInCreate ? (
+              <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <span className="text-lg">{savedProfile.avatar}</span>
+                  <span>{savedProfile.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingProfileInCreate(true)}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold text-amber-300 hover:bg-slate-800"
+                >
+                  <UserPen className="h-3.5 w-3.5" />
+                  <span>تغيير</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <input
+                  id="create-nickname-input"
+                  type="text"
+                  maxLength={20}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  data-testid="create-name-input"
+                  placeholder="اكتب اسمك في المجلس..."
+                  className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  required
+                />
+                <div className="grid grid-cols-6 gap-1.5">
+                  {AVATARS.slice(0, 6).map((emo) => (
+                    <button
+                      key={emo}
+                      type="button"
+                      onClick={() => setAvatar(emo)}
+                      aria-label={`شخصية ${emo}`}
+                      aria-pressed={avatar === emo}
+                      className={`flex h-10 items-center justify-center rounded-xl border text-lg transition-transform active:scale-95 ${
+                        avatar === emo
+                          ? 'border-amber-400 bg-amber-500/20'
+                          : 'border-slate-800 bg-slate-950 hover:border-slate-700'
+                      }`}
+                    >
+                      {emo}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || !name.trim()}
+            data-testid="create-room-btn"
+            className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Crown className="h-4 w-4" />
+            <span>{loading ? 'جاري فتح المجلس...' : 'إنشاء المجلس الآن'}</span>
+          </button>
+        </form>
+
+        {/* Entry Card 2: Join Room by 4-Digit Code */}
+        <form
+          onSubmit={commitProfileAndJoin}
+          data-testid="entry-card-join"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-white">انضمام لمجلس بكود 🎟️</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  أدخل كود الغرفة المكوّن من ٤ خانات (أرقام عربية أو إنجليزية).
+                </p>
+              </div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+                <DoorOpen className="h-5 w-5" />
+              </div>
+            </div>
+
+            {bookmarkedMeta && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200">
+                {bookmarkedMeta.icon} جاهز للانضمام للعب: {bookmarkedMeta.title}
+              </p>
+            )}
+
+            <div>
+              <label htmlFor="join-room-code-input" className="sr-only">
+                كود الغرفة (٤ أرقام)
+              </label>
+              <input
+                ref={joinInputRef}
+                id="join-room-code-input"
+                type="text"
+                inputMode="numeric"
+                enterKeyHint="go"
+                maxLength={4}
+                dir="ltr"
+                value={roomCode}
+                onChange={(e) => setRoomCode(normalizeRoomCodeInput(e.target.value))}
+                data-testid="join-code-input"
+                placeholder="1234"
+                className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-2xl font-black tracking-[0.35em] text-emerald-400 placeholder:tracking-normal placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+                required
+              />
+            </div>
+
+            {!savedProfile.name.trim() && (
+              <input
+                type="text"
+                maxLength={20}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                data-testid="join-name-input"
+                placeholder="اكتب اسمك للانضمام..."
+                className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                required
+              />
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || !name.trim() || normalizeRoomCodeInput(roomCode).length !== 4}
+            data-testid="join-room-btn"
+            className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 px-4 text-sm font-extrabold text-emerald-300 transition-colors hover:bg-emerald-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <DoorOpen className="h-4 w-4" />
+            <span>{loading ? 'جاري الدخول...' : 'دخول الغرفة'}</span>
+          </button>
+        </form>
+
+        {/* Entry Card 3: Solo & 1v1 Duels */}
+        <div
+          data-testid="entry-card-solo"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-sky-500/30 bg-slate-900 p-5 sm:p-6"
+        >
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-white">
+                  العب سولو أو تحدي ١ ضد ١ 🧠⚔️
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  ٩ ألعاب ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
+                </p>
+              </div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
+                <Brain className="h-5 w-5" />
+              </div>
+            </div>
+
+            <p className="rounded-2xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-slate-300">
+              ووردل العربي، سودوكو ٩×٩، الدلة ٢٠٤٨، المليونير، خمن المكان، وذاكرة الشمبانزي — بأرقام قياسية محفوظة.
+            </p>
+          </div>
+
+          <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+            <button
+              type="button"
+              onClick={onExploreSolo}
+              data-testid="explore-solo-btn"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-sky-500 px-3 text-xs font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
+            >
+              <Swords className="h-4 w-4" />
+              <span>تصفح الـ ٩ ألعاب</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDuelJoin}
+              data-testid="quick-duel-join-btn"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+            >
+              <Hash className="h-4 w-4" />
+              <span>دخول تحدي بكود</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive 24-Game Catalog Browser */}
+      <GameCatalogBrowser
+        id="games-catalog-section"
+        context="landing"
+        soloStats={soloStats}
+        categoryFilter={catalogCategory}
+        onCategoryFilterChange={onCatalogCategoryChange}
+        onSelectGame={onSelectCatalogGame}
+        onPlaySolo={onOpenSolo}
+        onChallengeDuel={onOpenDuelCreate}
+        onOpenDuelJoin={onOpenDuelJoin}
+      />
+    </main>
+  );
+}

@@ -4,7 +4,13 @@ import type { RoomInternal } from '../engine/hostEngine';
 const HISTORY_KEY = 'majlis_played_history_v1';
 const SESSION_KEY = 'majlis_session_v1';
 const HOST_ROOM_KEY = 'majlis_host_room_v1';
+const PLAYER_PROFILE_KEY = 'majlis_player_profile_v1';
 const SESSION_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+export interface SavedPlayerProfile {
+  name: string;
+  avatar: string;
+}
 
 export interface StoredSession {
   roomCode: string;
@@ -158,3 +164,42 @@ export function clearHostRoomState(): void {
     // ignore
   }
 }
+
+export function loadPlayerProfile(): SavedPlayerProfile {
+  try {
+    const raw = localStorage.getItem(PLAYER_PROFILE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedPlayerProfile>;
+      if (typeof parsed.name === 'string' || typeof parsed.avatar === 'string') {
+        return {
+          name: (parsed.name || '').trim().slice(0, 20),
+          avatar: parsed.avatar || '🦁'
+        };
+      }
+    }
+    const session = loadSession();
+    if (session?.playerName) {
+      return {
+        name: session.playerName.trim().slice(0, 20),
+        avatar: session.avatar || '🦁'
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { name: '', avatar: '🦁' };
+}
+
+export function savePlayerProfile(profile: SavedPlayerProfile): SavedPlayerProfile {
+  const clean: SavedPlayerProfile = {
+    name: profile.name.trim().slice(0, 20),
+    avatar: profile.avatar || '🦁'
+  };
+  try {
+    localStorage.setItem(PLAYER_PROFILE_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore storage errors
+  }
+  return clean;
+}
+

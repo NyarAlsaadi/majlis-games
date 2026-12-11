@@ -45,6 +45,8 @@ interface SoloSuiteOverlayProps {
   initialView: 'solo' | 'duel_create' | 'duel_join';
   initialGameId: SoloGameId;
   initialDuelCode?: string;
+  initialName?: string;
+  initialAvatar?: string;
   stats: SoloStatsMap;
   onStatsUpdated: (next: SoloStatsMap) => void;
   onExit: () => void;
@@ -54,6 +56,8 @@ export function SoloSuiteOverlay({
   initialView,
   initialGameId,
   initialDuelCode = '',
+  initialName = '',
+  initialAvatar = '🦁',
   stats,
   onStatsUpdated,
   onExit
@@ -69,8 +73,8 @@ export function SoloSuiteOverlay({
   const [duelTab, setDuelTab] = useState<'create' | 'join'>(
     initialView === 'duel_join' || initialDuelCode ? 'join' : 'create'
   );
-  const [playerName, setPlayerName] = useState('لاعب المجلس');
-  const [playerAvatar, setPlayerAvatar] = useState('🦁');
+  const [playerName, setPlayerName] = useState(initialName.trim() || 'لاعب المجلس');
+  const [playerAvatar, setPlayerAvatar] = useState(initialAvatar || '🦁');
   const [joinCode, setJoinCode] = useState(normalizeDuelDigits(initialDuelCode));
   const [copiedLink, setCopiedLink] = useState(false);
 

@@ -2,9 +2,10 @@ import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { CourtObjectionBanner, PlayedHistory, RoomClientSnapshot } from '../shared/types';
 import { HostGameEngine, type RoomInternal } from '../engine/hostEngine';
 import { clearHostRoomState, clearSession, saveHostRoomState, type StoredSession } from '../utils/storage';
+import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
+export { normalizeRoomCodeInput };
 
 const ROOM_PREFIX = 'majlis-';
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CHUNK_SIZE = 16 * 1024; // 16KB safe WebRTC DataChannel frame size for iOS Safari
 const HEARTBEAT_INTERVAL_MS = 4000;
 const HEARTBEAT_TIMEOUT_MS = 10500;
@@ -66,11 +67,7 @@ export interface PeerCallbacks {
 }
 
 function randomRoomCode(): string {
-  let code = '';
-  for (let i = 0; i < 4; i++) {
-    code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  }
-  return code;
+  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 function genReqId(): string {
@@ -221,9 +218,9 @@ export class MajlisPeerClient {
     name: string,
     avatar: string
   ): Promise<{ ok: boolean; snapshot?: RoomClientSnapshot; error?: string }> {
-    const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z]/g, '');
+    const cleanCode = normalizeRoomCodeInput(roomCode);
     if (cleanCode.length !== 4) {
-      return { ok: false, error: 'كود الغرفة يجب أن يتكون من 4 حروف' };
+      return { ok: false, error: 'كود الغرفة يجب أن يتكون من ٤ خانات' };
     }
     if (!name.trim()) {
       return { ok: false, error: 'الرجاء كتابة اسمك أولاً' };

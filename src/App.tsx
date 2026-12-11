@@ -1,23 +1,28 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HelpCircle } from 'lucide-react';
+import { HelpCircle, X } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from './shared/types';
 import type { SoloGameId, SoloStatsMap } from './shared/soloTypes';
 import { MajlisPeerClient } from './network/peerClient';
+import { normalizeRoomCodeInput } from './utils/arabicNormalize';
 import {
   clearHostRoomState,
   clearSession,
   loadHostRoomState,
   loadPlayedHistory,
+  loadPlayerProfile,
   loadSession,
   savePlayedHistory,
-  saveSession
+  savePlayerProfile,
+  saveSession,
+  type SavedPlayerProfile,
+  type StoredSession
 } from './utils/storage';
 import { loadSoloStats, recordSoloOutcome } from './utils/soloStorage';
 import { soundFX } from './utils/sound';
 import { TopBar } from './components/TopBar';
 import { TimerBar } from './components/TimerBar';
 import { SubmissionProgressPill } from './components/SubmissionProgressPill';
-import { HomeView } from './components/HomeView';
+import { LandingScreen } from './components/LandingScreen';
 import { LobbyView } from './components/LobbyView';
 import { HowToPlayView } from './components/HowToPlayView';
 import { HostAdminModal } from './components/HostAdminModal';
@@ -25,6 +30,9 @@ import { RulesModal } from './components/RulesModal';
 import { PodiumView } from './components/PodiumView';
 import { SoloSuiteOverlay } from './components/solo/SoloSuiteOverlay';
 import { DuelArenaShell } from './components/solo/DuelArenaShell';
+import { GamePreviewModal } from './components/GamePreviewModal';
+import { GameCatalogBrowser } from './components/GameCatalogBrowser';
+import type { CatalogFilterTab, CatalogGameEntry } from './data/gamesCatalog';
 
 const PhotographerGame = lazy(() =>
   import('./components/games/PhotographerGame').then((m) => ({ default: m.PhotographerGame }))
@@ -80,6 +88,14 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(() => soundFX.isMuted());
   const [adminOpen, setAdminOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [savedProfile, setSavedProfile] = useState<SavedPlayerProfile>(() => loadPlayerProfile());
+  const [recentSession, setRecentSession] = useState<StoredSession | null>(() => loadSession());
+  const [catalogCategory, setCatalogCategory] = useState<CatalogFilterTab>('all');
+  const [previewGame, setPreviewGame] = useState<CatalogGameEntry | null>(null);
+  const [lobbyCatalogOpen, setLobbyCatalogOpen] = useState(false);
+  const [preselectedGameId, setPreselectedGameId] = useState<GameId | null>(null);
+  const [bookmarkedGameId, setBookmarkedGameId] = useState<GameId | null>(null);
+  const [joinFocusTick, setJoinFocusTick] = useState(0);
   const [courtObjectionBanner, setCourtObjectionBanner] = useState<string | null>(null);
   const [courtGavelNotice, setCourtGavelNotice] = useState<string | null>(null);
   const [timerAdjustedBanner, setTimerAdjustedBanner] = useState<string | null>(null);
@@ -99,7 +115,7 @@ export default function App() {
   const initialRoomCode = useMemo(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams(window.location.search);
-    return (params.get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    return normalizeRoomCodeInput(params.get('room') || '');
   }, []);
 
   const initialDuelCode = useMemo(() => {
@@ -210,6 +226,10 @@ export default function App() {
         if (cancelled) return;
         clearSession();
         clearHostRoomState();
+        setRecentSession(null);
+        setPreselectedGameId(null);
+        setLobbyCatalogOpen(false);
+        setPreviewGame(null);
         setRoom(null);
         setAdminOpen(false);
         setRulesOpen(false);
@@ -233,21 +253,23 @@ export default function App() {
             if (!cancelled && res.ok) {
               soundFX.applyRoleDefault(true);
               setMuted(soundFX.isMuted());
+              setRecentSession(null);
             } else if (!cancelled && !res.ok) {
-              clearSession();
-              clearHostRoomState();
+              setRecentSession(saved);
             }
           } else {
             clearSession();
             clearHostRoomState();
+            if (!cancelled) setRecentSession(null);
           }
         } else {
           const res = await client.reconnectClient(saved);
           if (!cancelled && res.ok) {
             soundFX.applyRoleDefault(false);
             setMuted(soundFX.isMuted());
+            setRecentSession(null);
           } else if (!cancelled && !res.ok) {
-            clearSession();
+            setRecentSession(saved);
           }
         }
         if (!cancelled) setLoading(false);
@@ -263,13 +285,16 @@ export default function App() {
             if (res.ok && res.snapshot) {
               soundFX.applyRoleDefault(true);
               setMuted(soundFX.isMuted());
-              saveSession({
+              const nextSession: StoredSession = {
                 roomCode: res.snapshot.roomCode,
                 playerId: res.snapshot.myPlayerId,
                 playerName: 'مضيف سريع',
                 avatar: '🦁',
-                isHost: true
-              });
+                isHost: true,
+                timestamp: Date.now()
+              };
+              saveSession(nextSession);
+              setRecentSession(null);
             }
             setLoading(false);
           }
@@ -331,6 +356,13 @@ export default function App() {
     };
   }, [room?.status]);
 
+  // Scroll to top when entering a room (Lobby / Game) so Spotlight & Room Code are immediately visible
+  useEffect(() => {
+    if (room?.roomCode && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [room?.roomCode]);
+
   // Clear game-specific modals/banners when returning to lobby
   useEffect(() => {
     if (!room || room.status !== 'playing') {
@@ -339,6 +371,9 @@ export default function App() {
       setCourtGavelNotice(null);
       setTimerAdjustedBanner(null);
       setCourtShake(false);
+    }
+    if (room && room.status !== 'lobby') {
+      setLobbyCatalogOpen(false);
     }
   }, [room?.status]);
 
@@ -388,11 +423,18 @@ export default function App() {
     setMuted(next);
   };
 
+  const handleSaveProfile = useCallback((profile: SavedPlayerProfile) => {
+    const saved = savePlayerProfile(profile);
+    setSavedProfile(saved);
+  }, []);
+
   const handleCreateRoom = useCallback(async (name: string, avatar: string) => {
     const client = peerClientRef.current;
     if (!client) return;
     setLoading(true);
     setError(null);
+    const saved = savePlayerProfile({ name, avatar });
+    setSavedProfile(saved);
     const res = await client.createRoom(name, avatar, loadPlayedHistory());
     setLoading(false);
     if (res.ok && res.snapshot) {
@@ -405,6 +447,7 @@ export default function App() {
         avatar,
         isHost: true
       });
+      setRecentSession(null);
       setRoom(res.snapshot);
       soundFX.playSuccess();
     } else {
@@ -413,11 +456,22 @@ export default function App() {
     }
   }, []);
 
+  const handleCreateRoomForGame = useCallback(
+    async (gameId: GameId, name: string, avatar: string) => {
+      setPreselectedGameId(gameId);
+      setPreviewGame(null);
+      await handleCreateRoom(name, avatar);
+    },
+    [handleCreateRoom]
+  );
+
   const handleJoinRoom = useCallback(async (roomCode: string, name: string, avatar: string) => {
     const client = peerClientRef.current;
     if (!client) return;
     setLoading(true);
     setError(null);
+    const saved = savePlayerProfile({ name, avatar });
+    setSavedProfile(saved);
     const res = await client.joinRoom(roomCode, name, avatar);
     setLoading(false);
     if (res.ok && res.snapshot) {
@@ -430,6 +484,8 @@ export default function App() {
         avatar,
         isHost: false
       });
+      setRecentSession(null);
+      setBookmarkedGameId(null);
       setRoom(res.snapshot);
       soundFX.playSuccess();
     } else {
@@ -438,10 +494,68 @@ export default function App() {
     }
   }, []);
 
+  const handleReconnectSession = useCallback(async () => {
+    const client = peerClientRef.current;
+    const target = recentSession || loadSession();
+    if (!client || !target) return;
+    setLoading(true);
+    setError(null);
+
+    if (target.isHost) {
+      const savedRoom = loadHostRoomState();
+      if (!savedRoom || savedRoom.code !== target.roomCode) {
+        clearSession();
+        clearHostRoomState();
+        setRecentSession(null);
+        setLoading(false);
+        setError('انتهت صلاحية بيانات الغرفة السابقة على هذا الجهاز.');
+        return;
+      }
+      const res = await client.restoreHostRoom(target, savedRoom);
+      setLoading(false);
+      if (res.ok && res.snapshot) {
+        soundFX.applyRoleDefault(true);
+        setMuted(soundFX.isMuted());
+        saveSession({ ...target, timestamp: Date.now() });
+        setRecentSession(null);
+        setRoom(res.snapshot);
+        soundFX.playSuccess();
+      } else {
+        setError(res.error || 'تعذر استعادة الغرفة السابقة حالياً.');
+        soundFX.playAlert();
+      }
+      return;
+    }
+
+    const res = await client.reconnectClient(target);
+    setLoading(false);
+    if (res.ok && res.snapshot) {
+      soundFX.applyRoleDefault(false);
+      setMuted(soundFX.isMuted());
+      saveSession({ ...target, timestamp: Date.now() });
+      setRecentSession(null);
+      setRoom(res.snapshot);
+      soundFX.playSuccess();
+    } else {
+      setError(res.error || 'تعذر الوصول للغرفة السابقة — قد يكون المضيف قد أغلقها.');
+      soundFX.playAlert();
+    }
+  }, [recentSession]);
+
+  const handleDismissSession = useCallback(() => {
+    clearSession();
+    clearHostRoomState();
+    setRecentSession(null);
+  }, []);
+
   const handleLeaveRoom = () => {
     peerClientRef.current?.leave();
     clearSession();
     clearHostRoomState();
+    setRecentSession(null);
+    setPreselectedGameId(null);
+    setLobbyCatalogOpen(false);
+    setPreviewGame(null);
     setRoom(null);
     setAdminOpen(false);
     setRulesOpen(false);
@@ -460,9 +574,22 @@ export default function App() {
       setError(res?.error || 'تعذر بدء اللعبة');
       soundFX.playAlert();
     } else {
+      setPreselectedGameId(null);
+      setLobbyCatalogOpen(false);
+      setPreviewGame(null);
       soundFX.playReveal();
     }
   };
+
+  const scrollToCatalog = useCallback((filterCategory?: CatalogFilterTab) => {
+    if (filterCategory) setCatalogCategory(filterCategory);
+    setTimeout(() => {
+      document.getElementById('games-catalog-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }, 60);
+  }, []);
 
   const emitPromise = <T extends { ok: boolean; error?: string } = { ok: boolean; error?: string }>(
     event: string,
@@ -619,9 +746,21 @@ export default function App() {
       <TopBar
         room={room}
         muted={muted}
+        savedProfile={savedProfile}
+        onSaveProfile={handleSaveProfile}
         onToggleMute={handleToggleMute}
         onOpenAdmin={() => setAdminOpen(true)}
         onLeaveRoom={handleLeaveRoom}
+        onQuickBrowse={
+          !room
+            ? () => {
+                setSoloOverlay(null);
+                scrollToCatalog();
+              }
+            : room.status === 'lobby'
+              ? () => setLobbyCatalogOpen(true)
+              : undefined
+        }
       />
 
       {room?.systemNotice && (
@@ -640,6 +779,8 @@ export default function App() {
           initialView={soloOverlay.view}
           initialGameId={soloOverlay.gameId}
           initialDuelCode={soloOverlay.code}
+          initialName={savedProfile.name}
+          initialAvatar={savedProfile.avatar}
           stats={soloStats}
           onStatsUpdated={setSoloStats}
           onExit={() => setSoloOverlay(null)}
@@ -647,16 +788,27 @@ export default function App() {
       )}
 
       {!room && !soloOverlay && (
-        <HomeView
+        <LandingScreen
           initialRoomCode={initialRoomCode}
           loading={loading}
           error={error}
           soloStats={soloStats}
+          savedProfile={savedProfile}
+          recentSession={recentSession}
+          catalogCategory={catalogCategory}
+          joinInputFocusTick={joinFocusTick}
+          bookmarkedGameId={bookmarkedGameId}
+          onSaveProfile={handleSaveProfile}
+          onCatalogCategoryChange={setCatalogCategory}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onReconnectSession={handleReconnectSession}
+          onDismissSession={handleDismissSession}
+          onSelectCatalogGame={(game) => setPreviewGame(game)}
           onOpenSolo={(gameId) => setSoloOverlay({ view: 'solo', gameId })}
           onOpenDuelCreate={(gameId) => setSoloOverlay({ view: 'duel_create', gameId })}
           onOpenDuelJoin={() => setSoloOverlay({ view: 'duel_join', gameId: 'wordle' })}
+          onExploreSolo={() => scrollToCatalog('solo_1v1')}
         />
       )}
 
@@ -719,6 +871,10 @@ export default function App() {
           <LobbyView
             room={room}
             error={error}
+            preselectedGameId={preselectedGameId}
+            onClearPreselectedGame={() => setPreselectedGameId(null)}
+            onPreviewGame={(entry) => setPreviewGame(entry)}
+            onOpenCatalogBrowser={() => setLobbyCatalogOpen(true)}
             onSetRounds={(rounds) =>
               peerClientRef.current?.emit('room:set_rounds', { totalRounds: rounds })
             }
@@ -1090,6 +1246,77 @@ export default function App() {
           onClose={() => setRulesOpen(false)}
         />
       )}
+
+      {/* Full In-Lobby Catalog Browser Modal */}
+      {room && room.status === 'lobby' && lobbyCatalogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="دليل وتصفح الألعاب"
+          data-testid="lobby-catalog-modal"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-5"
+          onClick={() => setLobbyCatalogOpen(false)}
+        >
+          <div
+            className="animate-pop-in relative max-h-[90dvh] w-full max-w-5xl overflow-y-auto rounded-3xl border border-slate-800 bg-[#0f172a]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLobbyCatalogOpen(false)}
+              aria-label="إغلاق الدليل"
+              data-testid="close-lobby-catalog-btn"
+              className="sticky left-4 top-4 z-10 float-left ml-4 mt-4 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <GameCatalogBrowser
+              context="lobby"
+              soloStats={soloStats}
+              isHost={room.hostId === room.myPlayerId}
+              roomPlayerCount={room.players.length}
+              onSelectGame={(entry) => setPreviewGame(entry)}
+              onQuickStartInLobby={(gameId) => {
+                void handleStartGame(gameId);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Rich Game Preview & Rules Modal (Landing + Lobby) */}
+      <GamePreviewModal
+        game={previewGame}
+        open={Boolean(previewGame)}
+        context={room ? 'lobby' : 'landing'}
+        soloStats={soloStats}
+        savedProfile={savedProfile}
+        loading={loading}
+        isHost={room ? room.hostId === room.myPlayerId : false}
+        roomPlayerCount={room ? room.players.length : 0}
+        onClose={() => setPreviewGame(null)}
+        onSaveProfile={handleSaveProfile}
+        onPlaySolo={
+          !room
+            ? (gameId) => setSoloOverlay({ view: 'solo', gameId })
+            : undefined
+        }
+        onChallengeDuel={
+          !room
+            ? (gameId) => setSoloOverlay({ view: 'duel_create', gameId })
+            : undefined
+        }
+        onCreateRoomForGame={(gameId, name, avatar) => {
+          void handleCreateRoomForGame(gameId, name, avatar);
+        }}
+        onFocusJoinWithGame={(gameId) => {
+          setBookmarkedGameId(gameId);
+          setJoinFocusTick((t) => t + 1);
+        }}
+        onSelectGameInLobby={(gameId) => {
+          void handleStartGame(gameId);
+        }}
+      />
     </div>
   );
 }

@@ -99,3 +99,27 @@ export function startsWithNormalizedArabicLetter(word: string, targetLetter: str
 
   return false;
 }
+
+const ARABIC_DIGIT_MAP: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9'
+};
+
+export function normalizeRoomCodeInput(raw: string): string {
+  return raw
+    .split('')
+    .map((ch) => ARABIC_DIGIT_MAP[ch] ?? ch)
+    .join('')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4);
+}
+

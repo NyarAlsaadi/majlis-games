@@ -10,6 +10,7 @@ import {
   Copy,
   Crown,
   Eye,
+  HelpCircle,
   Hexagon,
   KeyRound,
   ListChecks,
@@ -19,6 +20,7 @@ import {
   Radio,
   Scale,
   Search,
+  Sparkles,
   Swords,
   Trophy,
   Users,
@@ -37,9 +39,14 @@ import {
   type SudokuDifficulty
 } from '../shared/soloTypes';
 import { toArabicDigits } from '../engine/gameLogic';
+import { GAMES_CATALOG, type CatalogGameEntry } from '../data/gamesCatalog';
 
 interface LobbyViewProps {
   room: RoomClientSnapshot;
+  preselectedGameId?: GameId | null;
+  onClearPreselectedGame?: () => void;
+  onPreviewGame?: (entry: CatalogGameEntry) => void;
+  onOpenCatalogBrowser?: () => void;
   onSetRounds: (rounds: number) => void;
   onSetPhotographerMode: (mode: PhotographerMode) => void;
   onStartGame: (gameId: GameId) => void;
@@ -107,6 +114,10 @@ const CATEGORY_SECTIONS: Array<{
 
 export function LobbyView({
   room,
+  preselectedGameId = null,
+  onClearPreselectedGame,
+  onPreviewGame,
+  onOpenCatalogBrowser,
   onSetRounds,
   onSetPhotographerMode,
   onStartGame,
@@ -126,6 +137,12 @@ export function LobbyView({
   const connectedRivals = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
   const activeDuel = room.activeDuel ?? null;
   const duelMeta = activeDuel ? SOLO_GAMES_META.find((g) => g.id === activeDuel.gameId) : null;
+  const preselectedMeta = preselectedGameId
+    ? GAMES_META.find((g) => g.id === preselectedGameId)
+    : null;
+  const preselectedEntry = preselectedGameId
+    ? GAMES_CATALOG.find((g) => g.id === preselectedGameId)
+    : null;
   const joinUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`
@@ -265,6 +282,72 @@ export function LobbyView({
 
         {/* Main Column: 15-Game Selector Organized in 3 Categories + In-Lobby 1v1 Quick Challenge */}
         <section className="space-y-5 lg:col-span-8">
+          {/* Pre-selected Game Spotlight Banner (when created from Catalog Preview Modal) */}
+          {preselectedMeta && preselectedEntry && (
+            <div
+              data-testid="preselected-game-spotlight"
+              className="animate-pop-in rounded-3xl border-2 border-amber-400/70 bg-amber-500/12 p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-2xl">
+                    {preselectedEntry.icon}
+                  </div>
+                  <div>
+                    <p className="flex items-center gap-1 text-[11px] font-extrabold text-amber-300">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>اللعبة المختارة من الدليل</span>
+                    </p>
+                    <h2 className="text-base font-extrabold text-white sm:text-lg">
+                      {preselectedMeta.title}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-300">{preselectedMeta.subtitle}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {onPreviewGame && (
+                    <button
+                      type="button"
+                      onClick={() => onPreviewGame(preselectedEntry)}
+                      className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400 hover:text-amber-300"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
+                      <span>؟ شرح</span>
+                    </button>
+                  )}
+
+                  {isHost && room.players.length >= preselectedMeta.minPlayers ? (
+                    <button
+                      type="button"
+                      onClick={() => onStartGame(preselectedMeta.id)}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>ابدأ الآن</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs font-bold text-amber-200 tabular-nums">
+                      تتطلب {toArabicDigits(preselectedMeta.minPlayers)} لاعبين (متصل:{' '}
+                      {toArabicDigits(room.players.length)})
+                    </span>
+                  )}
+
+                  {onClearPreselectedGame && (
+                    <button
+                      type="button"
+                      onClick={onClearPreselectedGame}
+                      aria-label="إزالة التحديد"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Pending or Live In-Lobby 1v1 Duel Spectator / Invite Banner */}
           {activeDuel && activeDuel.status === 'pending' && (
             <div className="animate-pop-in rounded-3xl border-2 border-sky-400/60 bg-sky-500/15 p-4 sm:p-5">
@@ -477,13 +560,25 @@ export function LobbyView({
                   : 'بانتظار المضيف لاختيار اللعبة وبدء الجولة...'}
               </p>
             </div>
-            <span className="text-xs font-semibold text-slate-400 tabular-nums">
-              {room.totalRounds === 1
-                ? 'جولة واحدة محددة'
-                : room.totalRounds === 2
-                  ? 'جولتان محددتان'
-                  : `${room.totalRounds} جولات محددة`}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenCatalogBrowser && (
+                <button
+                  type="button"
+                  onClick={onOpenCatalogBrowser}
+                  data-testid="lobby-open-catalog-btn"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                >
+                  <span>📖 دليل وتصفح الألعاب</span>
+                </button>
+              )}
+              <span className="text-xs font-semibold text-slate-400 tabular-nums">
+                {room.totalRounds === 1
+                  ? 'جولة واحدة محددة'
+                  : room.totalRounds === 2
+                    ? 'جولتان محددتان'
+                    : `${room.totalRounds} جولات محددة`}
+              </span>
+            </div>
           </div>
 
           {/* Category Filter Tabs */}
@@ -537,14 +632,18 @@ export function LobbyView({
                     {sectionGames.map((game) => {
                       const enoughPlayers = room.players.length >= game.minPlayers;
                       const disabled = !isHost || !enoughPlayers;
+                      const isSpotlighted = preselectedGameId === game.id;
+                      const catalogEntry = GAMES_CATALOG.find((c) => c.id === game.id);
 
                       return (
                         <div
                           key={game.id}
                           className={`flex flex-col justify-between rounded-3xl border p-5 text-right transition-all ${
-                            disabled
-                              ? 'border-slate-800/80 bg-slate-900/50 opacity-75'
-                              : 'border-slate-800 bg-slate-900 hover:border-amber-500/50'
+                            isSpotlighted
+                              ? 'border-amber-400 bg-slate-900 ring-2 ring-amber-400/60'
+                              : disabled
+                                ? 'border-slate-800/80 bg-slate-900/50 opacity-75'
+                                : 'border-slate-800 bg-slate-900 hover:border-amber-500/50'
                           }`}
                         >
                           <div>
@@ -552,9 +651,22 @@ export function LobbyView({
                               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950">
                                 {GAME_ICONS[game.id]}
                               </div>
-                              <span className="text-xs font-bold text-slate-400 tabular-nums">
-                                {game.minPlayers}–{game.maxPlayers} لاعبين
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-slate-400 tabular-nums">
+                                  {game.minPlayers}–{game.maxPlayers} لاعبين
+                                </span>
+                                {onPreviewGame && catalogEntry && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewGame(catalogEntry)}
+                                    data-testid={`lobby-guide-${game.id}`}
+                                    aria-label={`شرح لعبة ${game.title}`}
+                                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-[11px] font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-800"
+                                  >
+                                    <span>؟ شرح</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
                             <h3 className="text-lg font-extrabold text-white">{game.title}</h3>
