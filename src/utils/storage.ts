@@ -18,16 +18,20 @@ export interface StoredSession {
 export function createEmptyHistory(): PlayedHistory {
   return {
     photographer: [],
-    nosey: [],
     convincing_lie: [],
     frequency: [],
+    time_bomb: [],
+    herd_mentality: [],
+    mind_reader: [],
+    categories_stop: [],
+    nosey: [],
     crime_scene: [],
-    trading_market: [],
     al_hadhb_court: [],
     taboo: [],
-    time_bomb: [],
-    whisper_chain: [],
-    codenames: []
+    codenames: [],
+    chess_clock: [],
+    poison_honey: [],
+    safe_crack: []
   };
 }
 

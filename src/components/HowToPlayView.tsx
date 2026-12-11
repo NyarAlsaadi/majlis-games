@@ -1,4 +1,4 @@
-import { CheckCircle2, HelpCircle, Target, ThumbsUp, Trophy, Zap } from 'lucide-react';
+import { CheckCircle2, HelpCircle, Lightbulb, Target, ThumbsUp, Trophy, Zap } from 'lucide-react';
 import { GAMES_META, type RoomClientSnapshot } from '../shared/types';
 import { soundFX } from '../utils/sound';
 import { triggerHaptic } from '../utils/haptics';
@@ -30,7 +30,9 @@ export function HowToPlayView({ room, onReady, onSkip }: HowToPlayViewProps) {
               <HelpCircle className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-xs font-bold text-amber-400">كيف نلعب؟</p>
+              <p className="text-xs font-bold text-amber-400">
+                {meta.competitionBadge} · {meta.interactionBadge}
+              </p>
               <h1 className="text-xl font-extrabold text-white sm:text-2xl">{meta.title}</h1>
             </div>
           </div>
@@ -43,8 +45,16 @@ export function HowToPlayView({ room, onReady, onSkip }: HowToPlayViewProps) {
           </div>
         </div>
 
-        {/* Structured Rules: Goal, How to Play, Scoring */}
+        {/* Structured Rules: Session Guide, Goal, How to Play, Scoring */}
         <div className="space-y-3 text-sm leading-relaxed">
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+              <Lightbulb className="h-4 w-4" />
+              <span>💡 كيف تمشي الجلسة؟</span>
+            </p>
+            <p className="font-semibold text-amber-100">{meta.sessionGuide}</p>
+          </div>
+
           <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4">
             <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
               <Target className="h-4 w-4" />

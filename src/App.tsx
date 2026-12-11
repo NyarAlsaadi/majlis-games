@@ -37,9 +37,6 @@ const FrequencyGame = lazy(() =>
 const CrimeSceneGame = lazy(() =>
   import('./components/games/CrimeSceneGame').then((m) => ({ default: m.CrimeSceneGame }))
 );
-const TradingMarketGame = lazy(() =>
-  import('./components/games/TradingMarketGame').then((m) => ({ default: m.TradingMarketGame }))
-);
 const AlHadhbCourtGame = lazy(() =>
   import('./components/games/AlHadhbCourtGame').then((m) => ({ default: m.AlHadhbCourtGame }))
 );
@@ -49,11 +46,26 @@ const TabooGame = lazy(() =>
 const TimeBombGame = lazy(() =>
   import('./components/games/TimeBombGame').then((m) => ({ default: m.TimeBombGame }))
 );
-const WhisperChainGame = lazy(() =>
-  import('./components/games/WhisperChainGame').then((m) => ({ default: m.WhisperChainGame }))
-);
 const CodenamesGame = lazy(() =>
   import('./components/games/CodenamesGame').then((m) => ({ default: m.CodenamesGame }))
+);
+const HerdMentalityGame = lazy(() =>
+  import('./components/games/HerdMentalityGame').then((m) => ({ default: m.HerdMentalityGame }))
+);
+const MindReaderGame = lazy(() =>
+  import('./components/games/MindReaderGame').then((m) => ({ default: m.MindReaderGame }))
+);
+const CategoriesStopGame = lazy(() =>
+  import('./components/games/CategoriesStopGame').then((m) => ({ default: m.CategoriesStopGame }))
+);
+const ChessClockGame = lazy(() =>
+  import('./components/games/ChessClockGame').then((m) => ({ default: m.ChessClockGame }))
+);
+const PoisonHoneyGame = lazy(() =>
+  import('./components/games/PoisonHoneyGame').then((m) => ({ default: m.PoisonHoneyGame }))
+);
+const SafeCrackGame = lazy(() =>
+  import('./components/games/SafeCrackGame').then((m) => ({ default: m.SafeCrackGame }))
 );
 
 export default function App() {
@@ -255,7 +267,7 @@ export default function App() {
     };
   }, [initialRoomCode, triggerShake]);
 
-  // Screen Wake Lock during active game sessions so mobile devices don't sleep mid-round
+  // Screen Wake Lock during active game sessions
   useEffect(() => {
     const active = Boolean(room && (room.status === 'playing' || room.status === 'how_to_play'));
     if (!active || typeof navigator === 'undefined') return;
@@ -472,13 +484,6 @@ export default function App() {
                 ? 'الاتهام المزدوج'
                 : 'نتيجة التحقيق';
     }
-    if (gs.gameId === 'trading_market') {
-      return gs.phase === 'leaks'
-        ? 'التسريبات السرية'
-        : gs.phase === 'trading'
-          ? 'السوق المفتوح للتداول'
-          : 'إغلاق السوق';
-    }
     if (gs.gameId === 'al_hadhb_court') {
       return gs.phase === 'indictment'
         ? 'انكشاف القضية وتحضير المذكرات'
@@ -498,18 +503,7 @@ export default function App() {
             : 'نتيجة الجولة';
     }
     if (gs.gameId === 'time_bomb') {
-      return gs.phase === 'active' ? 'فتيل سري مشتعل 💣' : 'انفجار القنبلة!';
-    }
-    if (gs.gameId === 'whisper_chain') {
-      return gs.phase === 'write_rumor'
-        ? 'كتابة الإشاعة الأولى'
-        : gs.phase === 'relay_step'
-          ? 'حفظ وإعادة صياغة الإشاعة'
-          : gs.phase === 'reveal_chains'
-            ? 'كشف سلسلة الإشاعات'
-            : gs.phase === 'vote_awards'
-              ? 'التصويت للجوائز'
-              : 'نتيجة الجولة';
+      return gs.phase === 'active' ? 'عداد القنبلة المتزامن 💣' : 'انفجار القنبلة!';
     }
     if (gs.gameId === 'codenames') {
       return gs.phase === 'setup'
@@ -519,6 +513,54 @@ export default function App() {
           : gs.phase === 'guess'
             ? 'كشف البطاقات'
             : 'نتيجة الجولة';
+    }
+    if (gs.gameId === 'herd_mentality') {
+      return gs.phase === 'answer'
+        ? 'كتابة جواب الأغلبية'
+        : gs.phase === 'cluster_review'
+          ? 'تجميع ومراجعة الإجابات'
+          : 'نتيجة الأغلبية';
+    }
+    if (gs.gameId === 'mind_reader') {
+      return gs.phase === 'star_pick'
+        ? 'اختيار نجم الجولة ⭐'
+        : gs.phase === 'guess'
+          ? 'قراءة أفكار النجم'
+          : 'كشف اختيار النجم';
+    }
+    if (gs.gameId === 'categories_stop') {
+      return gs.phase === 'setup'
+        ? 'اختيار الفئات الأربع'
+        : gs.phase === 'play'
+          ? 'تعبئة الكلمات والسباق'
+          : gs.phase === 'review'
+            ? 'مراجعة الإجابات والاعتراض'
+            : 'نتائج الجولة';
+    }
+    if (gs.gameId === 'chess_clock') {
+      return gs.phase === 'setup'
+        ? 'توزيع الفرق'
+        : gs.phase === 'duel'
+          ? 'مواجهة ساعة الشطرنج ⏱️'
+          : 'نتيجة المواجهة';
+    }
+    if (gs.gameId === 'poison_honey') {
+      return gs.phase === 'setup'
+        ? 'توزيع الفرق'
+        : gs.phase === 'plant'
+          ? 'زرع السمّ سراً ☠️'
+          : gs.phase === 'taste'
+            ? 'تذوق العسل 🍯'
+            : gs.phase === 'turn_result'
+              ? 'نتيجة الشوط'
+              : 'نتيجة الجولة';
+    }
+    if (gs.gameId === 'safe_crack') {
+      return gs.phase === 'setup'
+        ? 'توزيع الفرق'
+        : gs.phase === 'race'
+          ? 'سباق كسر الخزنة 🔐'
+          : 'نتيجة السباق';
     }
     return '';
   })();
@@ -580,7 +622,7 @@ export default function App() {
             courtShake ? 'animate-shake' : ''
           }`}
         >
-          {/* Compact Game HUD + Quick Rules Trigger + Timer */}
+          {/* Compact Game HUD + Quick Rules Trigger */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
             <div className="flex items-center gap-2">
               <span className="text-sm font-extrabold text-white">{activeMeta?.title}</span>
@@ -706,26 +748,13 @@ export default function App() {
               <CrimeSceneGame
                 room={room}
                 state={room.gameState}
+                onMurdererChoose={(tool, evidence) =>
+                  emitPromise('crime:murderer_choose', { tool, evidence })
+                }
                 onReadyNight={() => peerClientRef.current?.emit('crime:ready_night')}
                 onEyewitnessClue={(tile) => peerClientRef.current?.emit('crime:eyewitness_clue', { tile })}
                 onDualVote={(suspectId, tool) =>
                   peerClientRef.current?.emit('crime:dual_vote', { suspectId, tool })
-                }
-                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
-              />
-            )}
-
-            {room.gameState.gameId === 'trading_market' && (
-              <TradingMarketGame
-                room={room}
-                state={room.gameState}
-                onReadyLeaks={() => peerClientRef.current?.emit('market:ready_leaks')}
-                onProposeTrade={(payload) => emitPromise('market:propose_trade', payload)}
-                onRespondTrade={(offerId, accept) =>
-                  emitPromise('market:respond_trade', { offerId, accept })
-                }
-                onCancelTrade={(offerId) =>
-                  peerClientRef.current?.emit('market:cancel_trade', { offerId })
                 }
                 onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
@@ -769,27 +798,10 @@ export default function App() {
               <TimeBombGame
                 room={room}
                 state={room.gameState}
-                onPassBomb={(targetId) => emitPromise('bomb:pass', { targetId })}
-                onVeto={() => peerClientRef.current?.emit('bomb:veto')}
-                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
-              />
-            )}
-
-            {room.gameState.gameId === 'whisper_chain' && (
-              <WhisperChainGame
-                room={room}
-                state={room.gameState}
-                onSubmitRumor={(text) => emitPromise('whisper:submit_rumor', { text })}
-                onOpenFlash={() => peerClientRef.current?.emit('whisper:open_flash')}
-                onCloseFlash={() => peerClientRef.current?.emit('whisper:close_flash')}
-                onSubmitRewrite={(text) => emitPromise('whisper:submit_rewrite', { text })}
-                onNextChain={() => peerClientRef.current?.emit('whisper:next_chain')}
-                onVoteAwards={(distortedChainId, memoryPlayerId) =>
-                  peerClientRef.current?.emit('whisper:vote_awards', {
-                    distortedChainId,
-                    memoryPlayerId
-                  })
+                onSubmitAnswer={(answer, targetId) =>
+                  emitPromise('bomb:submit_answer', { answer, targetId })
                 }
+                onVeto={() => peerClientRef.current?.emit('bomb:veto')}
                 onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}
@@ -811,6 +823,103 @@ export default function App() {
                   peerClientRef.current?.emit('codenames:confirm_reveal', { index })
                 }
                 onEndTurn={() => emitPromise('codenames:end_turn', {})}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'herd_mentality' && (
+              <HerdMentalityGame
+                room={room}
+                state={room.gameState}
+                onSubmitAnswer={(text) => emitPromise('herd:submit_answer', { text })}
+                onMergeGroups={(sourceClusterId, targetClusterId) =>
+                  peerClientRef.current?.emit('herd:merge_groups', {
+                    sourceClusterId,
+                    targetClusterId
+                  })
+                }
+                onConfirmResults={() => peerClientRef.current?.emit('herd:confirm_results')}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'mind_reader' && (
+              <MindReaderGame
+                room={room}
+                state={room.gameState}
+                onStarPick={(pickIndex) =>
+                  peerClientRef.current?.emit('mind:star_pick', { pickIndex })
+                }
+                onGuess={(pickIndex) =>
+                  peerClientRef.current?.emit('mind:guess', { pickIndex })
+                }
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'categories_stop' && (
+              <CategoriesStopGame
+                room={room}
+                state={room.gameState}
+                onToggleCategory={(categoryId) =>
+                  emitPromise('categories:toggle_category', { categoryId })
+                }
+                onStartRound={() => emitPromise('categories:start_round', {})}
+                onUpdateDraft={(drafts) =>
+                  peerClientRef.current?.emit('categories:update_draft', { drafts })
+                }
+                onStopRound={(drafts) => emitPromise('categories:stop_round', { drafts })}
+                onToggleVeto={(targetPlayerId, categoryId) =>
+                  peerClientRef.current?.emit('categories:toggle_veto', {
+                    targetPlayerId,
+                    categoryId
+                  })
+                }
+                onConfirmResults={() => peerClientRef.current?.emit('categories:confirm_results')}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'chess_clock' && (
+              <ChessClockGame
+                room={room}
+                state={room.gameState}
+                onShuffleTeams={() => peerClientRef.current?.emit('chess:shuffle_teams')}
+                onSwapTeam={(targetPlayerId) => emitPromise('chess:swap_team', { targetPlayerId })}
+                onStartRound={() => peerClientRef.current?.emit('chess:start_round')}
+                onPassTurn={() => emitPromise('chess:pass_turn', {})}
+                onRejectPass={() => peerClientRef.current?.emit('chess:reject_pass')}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'poison_honey' && (
+              <PoisonHoneyGame
+                room={room}
+                state={room.gameState}
+                onShuffleTeams={() => peerClientRef.current?.emit('poison:shuffle_teams')}
+                onSwapTeam={(targetPlayerId) => emitPromise('poison:swap_team', { targetPlayerId })}
+                onStartRound={() => peerClientRef.current?.emit('poison:start_round')}
+                onToggleCard={(index) =>
+                  peerClientRef.current?.emit('poison:toggle_card', { index })
+                }
+                onLockTrap={() => emitPromise('poison:lock_trap', {})}
+                onTasteCard={(index) =>
+                  peerClientRef.current?.emit('poison:taste_card', { index })
+                }
+                onBankPoints={() => emitPromise('poison:bank_points', {})}
+                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
+              />
+            )}
+
+            {room.gameState.gameId === 'safe_crack' && (
+              <SafeCrackGame
+                room={room}
+                state={room.gameState}
+                onShuffleTeams={() => peerClientRef.current?.emit('safe:shuffle_teams')}
+                onSwapTeam={(targetPlayerId) => emitPromise('safe:swap_team', { targetPlayerId })}
+                onStartRound={() => peerClientRef.current?.emit('safe:start_round')}
+                onSubmitGuess={(code) => emitPromise('safe:submit_guess', { code })}
                 onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
               />
             )}

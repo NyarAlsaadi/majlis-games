@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Eye, Search, ShieldAlert } from 'lucide-react';
+import { Check, Eye, Search, ShieldAlert } from 'lucide-react';
 import type { CrimeSceneClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
@@ -8,6 +8,7 @@ import { SecretRoleReveal } from '../SecretRoleReveal';
 interface Props {
   room: RoomClientSnapshot;
   state: CrimeSceneClientState;
+  onMurdererChoose: (tool: string, evidence: string) => Promise<{ ok: boolean; error?: string }>;
   onReadyNight: () => void;
   onEyewitnessClue: (tile: string) => void;
   onDualVote: (suspectId: string, tool: string) => void;
@@ -17,6 +18,7 @@ interface Props {
 export function CrimeSceneGame({
   room,
   state,
+  onMurdererChoose,
   onReadyNight,
   onEyewitnessClue,
   onDualVote,
@@ -24,10 +26,23 @@ export function CrimeSceneGame({
 }: Props) {
   const isHost = room.hostId === room.myPlayerId;
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pickedTool, setPickedTool] = useState<string>(state.murdererSelectedTool ?? '');
+  const [pickedEvidence, setPickedEvidence] = useState<string>(state.murdererSelectedEvidence ?? '');
+  const [murdererError, setMurdererError] = useState<string | null>(null);
 
   useEffect(() => {
     setIsSubmitting(false);
-  }, [state.phase, state.selectedClues.length, room.currentRound, state.myVote?.suspectId]);
+    setMurdererError(null);
+    if (state.murdererSelectedTool) setPickedTool(state.murdererSelectedTool);
+    if (state.murdererSelectedEvidence) setPickedEvidence(state.murdererSelectedEvidence);
+  }, [
+    state.phase,
+    state.selectedClues.length,
+    room.currentRound,
+    state.myVote?.suspectId,
+    state.murdererSelectedTool,
+    state.murdererSelectedEvidence
+  ]);
 
   const roleLabel =
     state.myRole === 'murderer'
@@ -47,6 +62,21 @@ export function CrimeSceneGame({
     state.phase === 'dual_vote' &&
     (state.myRole === 'detective' || state.myRole === 'accomplice');
 
+  const handleConfirmMurdererChoice = async () => {
+    if (!pickedTool || !pickedEvidence || isSubmitting) return;
+    setIsSubmitting(true);
+    setMurdererError(null);
+    const res = await onMurdererChoose(pickedTool, pickedEvidence);
+    setIsSubmitting(false);
+    if (!res.ok) {
+      setMurdererError(res.error || 'اختر الأداة والأثر الصحيحين');
+      soundFX.playAlert();
+    } else {
+      soundFX.playSuccess();
+      triggerHaptic(35);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Role & Secret Banner with Uniform Dark Stealth Toggle */}
@@ -60,7 +90,7 @@ export function CrimeSceneGame({
             <h2 className="text-xl font-extrabold text-amber-300">{roleLabel}</h2>
             {state.myRole === 'murderer' && state.trueCrimeTool && (
               <span className="text-sm font-bold text-slate-200">
-                الأداة: {state.trueCrimeTool}
+                الأداة المعتمدة: {state.trueCrimeTool}
                 {state.hasAccomplice && state.accompliceName
                   ? ` · الشريك: ${state.accompliceName}`
                   : ''}
@@ -109,22 +139,98 @@ export function CrimeSceneGame({
       {/* Phase Action Views */}
       {state.phase === 'night' && (() => {
         const ready = Boolean(room.players.find((p) => p.id === room.myPlayerId)?.hasSubmitted);
+        const isMurdererSelecting = state.myRole === 'murderer' && (state.murdererToolOptions?.length ?? 0) > 0;
+
         return (
           <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
             <Eye className="mx-auto h-8 w-8 text-rose-400" />
             <div>
               <h3 className="text-xl font-extrabold text-white">مرحلة الليل</h3>
               <p className="mt-1 text-sm text-slate-300">
-                {state.hasAccomplice
-                  ? 'يتعرف المجرم وشريكه وشاهد العيان على القضية وأداة الجريمة الحقيقية سراً...'
-                  : 'يتعرف المجرم وشاهد العيان على بعضهما سراً وأداة الجريمة الحقيقية...'}
+                {isMurdererSelecting
+                  ? 'اختر بحرية أداة الجريمة والأثر من بطاقاتك الثمانية ثم اعتمد قرارك سراً:'
+                  : state.hasAccomplice
+                    ? 'يتعرف المجرم وشريكه وشاهد العيان على القضية ويجهز المجرم خطته سراً...'
+                    : 'يختار المجرم أداته سراً ويتعرف الشاهد على تفاصيل القضية...'}
               </p>
             </div>
+
+            {isMurdererSelecting && !ready && (
+              <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-right">
+                <div>
+                  <p className="mb-2 text-xs font-extrabold text-amber-400">
+                    ١. اختر أداة الجريمة (٤ خيارات):
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {state.murdererToolOptions!.map((tool) => {
+                      const active = pickedTool === tool;
+                      return (
+                        <button
+                          key={tool}
+                          type="button"
+                          onClick={() => setPickedTool(tool)}
+                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            active
+                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-600'
+                          }`}
+                        >
+                          <span>{tool}</span>
+                          {active && <Check className="h-4 w-4 text-amber-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-extrabold text-sky-400">
+                    ٢. اختر الأثر الجنائي (٤ خيارات):
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {state.murdererEvidenceOptions!.map((ev) => {
+                      const active = pickedEvidence === ev;
+                      return (
+                        <button
+                          key={ev}
+                          type="button"
+                          onClick={() => setPickedEvidence(ev)}
+                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            active
+                              ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-600'
+                          }`}
+                        >
+                          <span>{ev}</span>
+                          {active && <Check className="h-4 w-4 text-sky-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {murdererError && (
+                  <p role="alert" className="text-center text-xs font-bold text-rose-300">
+                    {murdererError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={!pickedTool || !pickedEvidence || isSubmitting}
+                  onClick={() => void handleConfirmMurdererChoice()}
+                  className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  تثبيت الأداة والأثر وبدء التحقيق 👍
+                </button>
+              </div>
+            )}
+
             {ready ? (
               <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-extrabold text-emerald-300">
-                تم تأكيد جاهزيتك ✓ بانتظار بقية المحققين...
+                تم تأكيد جاهزيتك ✓ بانتظار البقية (مؤشر التقدم مخفي لضمان السرية)...
               </div>
-            ) : (
+            ) : !isMurdererSelecting ? (
               <button
                 type="button"
                 onClick={() => {
@@ -136,7 +242,8 @@ export function CrimeSceneGame({
               >
                 جاهز للتحقيق 👍
               </button>
-            )}
+            ) : null}
+
             {isHost && (
               <button
                 type="button"

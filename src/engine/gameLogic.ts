@@ -6,7 +6,6 @@ import {
   FORENSIC_CLUE_TILES,
   type ForensicTaggedEntry
 } from '../shared/datasets/crimeScene.ts';
-import { MARKET_ITEMS_POOL } from '../shared/datasets/tradingMarket.ts';
 import { COURT_CASES_POOL, type CourtCaseDef } from '../shared/datasets/alHadhbCourt.ts';
 import {
   advanceRoleRound,
@@ -17,12 +16,19 @@ import {
   pickBalancedRolePlayer,
   saveRoleAssignment
 } from './smartRandom.ts';
+import {
+  isFuzzyArabicMatch,
+  normalizeArabicWord,
+  startsWithNormalizedArabicLetter
+} from '../utils/arabicNormalize.ts';
 import type {
+  CategoriesReviewCellView,
   CodenamesCardColor,
   CodenamesTeam,
   CourtExhibitItem,
   CourtSide,
-  MarketItemDef,
+  HerdClusterView,
+  SafeCrackClueView,
   SuspectProfile,
   TabooTeam
 } from '../shared/types.ts';
@@ -47,16 +53,7 @@ export function toArabicDigits(n: number): string {
 }
 
 export function normalizeArabicText(input: string): string {
-  return input
-    .trim()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+  return normalizeArabicWord(input, { stripAl: false });
 }
 
 /**
@@ -73,12 +70,13 @@ export function cleanBluffFormatting(input: string): string {
 }
 
 export function isTruthMatch(guess: string, realAnswer: string): boolean {
-  const normGuess = normalizeArabicText(guess);
-  const normTruth = normalizeArabicText(realAnswer);
+  const normGuess = normalizeArabicWord(guess);
+  const normTruth = normalizeArabicWord(realAnswer);
   if (!normGuess || !normTruth) return false;
   if (normGuess === normTruth) return true;
-  const stripAl = (s: string) => s.replace(/(^|\s)ال/g, '$1').trim();
-  return normTruth.length > 2 && stripAl(normGuess) === stripAl(normTruth);
+  const stemGuess = normalizeArabicWord(guess, { stripAl: true });
+  const stemTruth = normalizeArabicWord(realAnswer, { stripAl: true });
+  return normTruth.length > 2 && stemGuess === stemTruth;
 }
 
 export function isDuplicateLie(
@@ -137,6 +135,20 @@ export function recordRoleAssignment(
   playerId: string
 ): void {
   saveRoleAssignment(roleHistory, roleKey, playerId);
+}
+
+export function balanceTwoTeams<T extends string>(
+  playerIds: string[],
+  teamA: T,
+  teamB: T,
+  randomFn: () => number = Math.random
+): Record<string, T> {
+  const shuffled = fisherYatesShuffle(playerIds, randomFn);
+  const teams: Record<string, T> = {};
+  shuffled.forEach((pid, idx) => {
+    teams[pid] = idx % 2 === 0 ? teamA : teamB;
+  });
+  return teams;
 }
 
 export function computeNoseyStats(values: number[]): {
@@ -402,6 +414,8 @@ export function generateCrimeSceneSetup(
   trueCrimeTool: string;
   usedToolId: string;
   resetToolPool: boolean;
+  murdererToolOptions: string[];
+  murdererEvidenceOptions: string[];
   profiles: SuspectProfile[];
   forensicTiles: string[];
   cohesiveTags: string[];
@@ -437,26 +451,48 @@ export function generateCrimeSceneSetup(
     saveRoleAssignment(roleHistory, 'accomplice', accompliceId);
   }
 
-  // Draw an unseen Murderer crime tool
+  // Draw an unseen Murderer primary tool + 3 extra tool choices (4 distinct Means total)
   const toolDeck = CRIME_TOOL_ENTRIES.map((e) => ({ ...e, id: e.text }));
   const drawnTool = drawFromPersistentDeck(toolDeck, usedToolIds, randomFn);
   const murdererToolEntry = drawnTool.item;
 
-  // Build cohesive evidence, location, and motive around the Murderer's tool tags
+  const extraTools = fisherYatesShuffle(
+    CRIME_TOOL_ENTRIES.filter((e) => e.text !== murdererToolEntry.text),
+    randomFn
+  ).slice(0, 3);
+  const murdererToolOptions = fisherYatesShuffle(
+    [murdererToolEntry.text, ...extraTools.map((t) => t.text)],
+    randomFn
+  );
+  const toolReservedSet = new Set(murdererToolOptions);
+
+  // Build cohesive evidence (+ 3 extra Clue/Evidence choices = 4 distinct Evidence total)
   const murdererTags = new Set<string>(murdererToolEntry.tags);
   const murdererEvidence = pickCohesiveEntry(CRIME_EVIDENCE_ENTRIES, murdererTags, randomFn);
   murdererEvidence.tags.forEach((t) => murdererTags.add(t));
+
+  const extraEvidence = fisherYatesShuffle(
+    CRIME_EVIDENCE_ENTRIES.filter((e) => e.text !== murdererEvidence.text),
+    randomFn
+  ).slice(0, 3);
+  const murdererEvidenceOptions = fisherYatesShuffle(
+    [murdererEvidence.text, ...extraEvidence.map((e) => e.text)],
+    randomFn
+  );
+  const evidenceReservedSet = new Set(murdererEvidenceOptions);
+
   const murdererLocation = pickCohesiveEntry(CRIME_LOCATION_ENTRIES, murdererTags, randomFn);
   murdererLocation.tags.forEach((t) => murdererTags.add(t));
   const murdererMotive = pickCohesiveEntry(CRIME_MOTIVE_ENTRIES, murdererTags, randomFn);
   murdererMotive.tags.forEach((t) => murdererTags.add(t));
 
+  // Assign non-overlapping tools and evidence to all other suspects so Murderer's 4+4 options never clash
   const otherTools = fisherYatesShuffle(
-    CRIME_TOOL_ENTRIES.filter((e) => e.text !== murdererToolEntry.text),
+    CRIME_TOOL_ENTRIES.filter((e) => !toolReservedSet.has(e.text)),
     randomFn
   );
   const otherEvidence = fisherYatesShuffle(
-    CRIME_EVIDENCE_ENTRIES.filter((e) => e.text !== murdererEvidence.text),
+    CRIME_EVIDENCE_ENTRIES.filter((e) => !evidenceReservedSet.has(e.text)),
     randomFn
   );
   const otherLocations = fisherYatesShuffle(
@@ -504,6 +540,8 @@ export function generateCrimeSceneSetup(
     trueCrimeTool: murdererToolEntry.text,
     usedToolId: murdererToolEntry.text,
     resetToolPool: drawnTool.resetPool,
+    murdererToolOptions,
+    murdererEvidenceOptions,
     profiles,
     forensicTiles: [...FORENSIC_CLUE_TILES],
     cohesiveTags
@@ -580,189 +618,6 @@ export function scoreCrimeSceneRound(params: {
     detectivesCaughtMurdererAndTool,
     escapedByTie
   };
-}
-
-export function generateMarketRoundSetup(
-  playerIds: string[],
-  usedItemIdsOrRand: string[] | (() => number) = [],
-  maybeRandomFn: () => number = Math.random
-): {
-  roundItems: MarketItemDef[];
-  nextUsedItemIds: string[];
-  resetItemPool: boolean;
-  finalPrices: Record<string, number>;
-  inventories: Record<string, Record<string, number>>;
-  cash: Record<string, number>;
-  leaks: Record<string, { itemId: string; itemName: string; text: string }>;
-} {
-  const usedItemIds = Array.isArray(usedItemIdsOrRand) ? usedItemIdsOrRand : [];
-  const randomFn =
-    typeof usedItemIdsOrRand === 'function' ? usedItemIdsOrRand : maybeRandomFn;
-
-  const drawn = drawMultipleFromDeck(MARKET_ITEMS_POOL, 6, usedItemIds, randomFn);
-  const roundItems = drawn.items;
-  const pricePool = fisherYatesShuffle([0, 50, 150, 250, 350, 450, 550, 650, 750, 800], randomFn);
-  const finalPrices: Record<string, number> = {};
-  roundItems.forEach((item, idx) => {
-    if (idx === 0) finalPrices[item.id] = randomFn() < 0.5 ? 0 : 50;
-    else if (idx === 1) finalPrices[item.id] = randomFn() < 0.5 ? 700 : 800;
-    else finalPrices[item.id] = pricePool[idx];
-  });
-
-  const inventories: Record<string, Record<string, number>> = {};
-  const cash: Record<string, number> = {};
-  const leaks: Record<string, { itemId: string; itemName: string; text: string }> = {};
-
-  playerIds.forEach((pid, pIdx) => {
-    cash[pid] = 1000;
-    const inv: Record<string, number> = {};
-    for (const item of roundItems) inv[item.id] = 0;
-    for (let c = 0; c < 4; c++) {
-      const picked = roundItems[Math.floor(randomFn() * roundItems.length)];
-      inv[picked.id] += 1;
-    }
-    inventories[pid] = inv;
-
-    const leakItem = roundItems[pIdx % roundItems.length];
-    const price = finalPrices[leakItem.id];
-    let text = '';
-    if (price === 0) {
-      text = `تسريب سري: "${leakItem.name}" طاح سعره للصفر تماماً! تخلص منه فوراً!`;
-    } else if (price <= 150) {
-      text = `تسريب سري: "${leakItem.name}" سوقه ميت وهبط سعره إلى ${price} ريال فقط.`;
-    } else if (price >= 600) {
-      text = `تسريب سري: "${leakItem.name}" ارتفع طلبه بقوة وصار سعره ${price} ريال!`;
-    } else {
-      text = `تسريب سري: "${leakItem.name}" سعره المتوقع عند الإغلاق هو ${price} ريال.`;
-    }
-    leaks[pid] = { itemId: leakItem.id, itemName: leakItem.name, text };
-  });
-
-  return {
-    roundItems,
-    nextUsedItemIds: drawn.nextUsedIds,
-    resetItemPool: drawn.resetPool,
-    finalPrices,
-    inventories,
-    cash,
-    leaks
-  };
-}
-
-export interface TraderPortfolio {
-  cash: number;
-  inventory: Record<string, number>;
-}
-
-export function validateAndExecuteTrade(
-  from: TraderPortfolio,
-  to: TraderPortfolio,
-  offer: {
-    offerCash: number;
-    offerItems: Record<string, number>;
-    requestCash: number;
-    requestItems: Record<string, number>;
-  }
-): { ok: boolean; error?: string; nextFrom?: TraderPortfolio; nextTo?: TraderPortfolio } {
-  const offerCash = Math.floor(offer.offerCash);
-  const requestCash = Math.floor(offer.requestCash);
-
-  if (!Number.isFinite(offerCash) || !Number.isFinite(requestCash) || offerCash < 0 || requestCash < 0) {
-    return { ok: false, error: 'مبالغ الكاش غير صالحة' };
-  }
-  if (from.cash < offerCash) {
-    return { ok: false, error: 'المرسل لا يملك كاش كافياً' };
-  }
-  if (to.cash < requestCash) {
-    return { ok: false, error: 'المستلم لا يملك كاش كافياً' };
-  }
-
-  let hasAnyValue = offerCash > 0 || requestCash > 0;
-  const nextFromInv = { ...from.inventory };
-  const nextToInv = { ...to.inventory };
-
-  for (const [itemId, qtyRaw] of Object.entries(offer.offerItems)) {
-    const qty = Math.floor(qtyRaw);
-    if (qty < 0) return { ok: false, error: 'كمية غير صالحة' };
-    if (qty === 0) continue;
-    hasAnyValue = true;
-    if ((nextFromInv[itemId] ?? 0) < qty) {
-      return { ok: false, error: 'المرسل لا يملك العدد المطلوب من السلع' };
-    }
-    nextFromInv[itemId] -= qty;
-    nextToInv[itemId] = (nextToInv[itemId] ?? 0) + qty;
-  }
-
-  for (const [itemId, qtyRaw] of Object.entries(offer.requestItems)) {
-    const qty = Math.floor(qtyRaw);
-    if (qty < 0) return { ok: false, error: 'كمية غير صالحة' };
-    if (qty === 0) continue;
-    hasAnyValue = true;
-    if ((nextToInv[itemId] ?? 0) < qty) {
-      return { ok: false, error: 'المستلم لا يملك العدد المطلوب من السلع' };
-    }
-    nextToInv[itemId] -= qty;
-    nextFromInv[itemId] = (nextFromInv[itemId] ?? 0) + qty;
-  }
-
-  if (!hasAnyValue) {
-    return { ok: false, error: 'العرض فارغ' };
-  }
-
-  return {
-    ok: true,
-    nextFrom: {
-      cash: from.cash - offerCash + requestCash,
-      inventory: nextFromInv
-    },
-    nextTo: {
-      cash: to.cash - requestCash + offerCash,
-      inventory: nextToInv
-    }
-  };
-}
-
-export function scoreTradingMarketRound(params: {
-  players: Array<{ id: string; name: string; avatar: string }>;
-  cash: Record<string, number>;
-  inventories: Record<string, Record<string, number>>;
-  finalPrices: Record<string, number>;
-}): Array<{
-  playerId: string;
-  playerName: string;
-  avatar: string;
-  cash: number;
-  inventoryValue: number;
-  totalWealth: number;
-  pointsEarned: number;
-  inventory: Record<string, number>;
-}> {
-  const computed = params.players.map((p) => {
-    const pCash = params.cash[p.id] ?? 0;
-    const inv = params.inventories[p.id] ?? {};
-    let inventoryValue = 0;
-    for (const [itemId, qty] of Object.entries(inv)) {
-      inventoryValue += (params.finalPrices[itemId] ?? 0) * qty;
-    }
-    return {
-      playerId: p.id,
-      playerName: p.name,
-      avatar: p.avatar,
-      cash: pCash,
-      inventoryValue,
-      totalWealth: pCash + inventoryValue,
-      pointsEarned: 50,
-      inventory: inv
-    };
-  });
-
-  computed.sort((a, b) => b.totalWealth - a.totalWealth);
-  const rankPoints = [300, 200, 100];
-  computed.forEach((entry, idx) => {
-    entry.pointsEarned = idx < rankPoints.length ? rankPoints[idx] : 50;
-  });
-
-  return computed;
 }
 
 export function getCourtTeamSize(playerCount: number): number {
@@ -956,93 +811,34 @@ export function scoreCourtRound(params: {
   };
 }
 
-// === GAME 8: TABOO ===
+// === TABOO ===
 export function balanceTabooTeams(
   playerIds: string[],
   randomFn: () => number = Math.random
 ): Record<string, TabooTeam> {
-  const shuffled = fisherYatesShuffle(playerIds, randomFn);
-  const teams: Record<string, TabooTeam> = {};
-  shuffled.forEach((pid, idx) => {
-    teams[pid] = idx % 2 === 0 ? 'falcons' : 'wolves';
-  });
-  return teams;
+  return balanceTwoTeams(playerIds, 'falcons', 'wolves', randomFn);
 }
 
-// === GAME 9: TIME BOMB ===
+// === TIME BOMB ===
 export function getTimeBombVetoThreshold(connectedCount: number): number {
   return connectedCount <= 3 ? 1 : 2;
 }
 
-// === GAME 10: WHISPER CHAIN ===
-export interface WhisperChainInternal {
-  chainId: string;
-  originPlayerId: string;
-  assigneeOrder: string[]; // Length K = min(N, 6), step 0 = originPlayerId
-  steps: Array<{
-    stepIndex: number;
-    authorId: string;
-    text: string;
-  }>;
+export function isTimeBombDuplicateAnswer(
+  candidateAnswer: string,
+  previousAnswers: Array<{ answer: string }>
+): boolean {
+  const cleaned = candidateAnswer.trim();
+  if (!cleaned) return false;
+  return previousAnswers.some((prev) => isFuzzyArabicMatch(cleaned, prev.answer));
 }
 
-export function buildWhisperChains(
-  playerIds: string[],
-  randomFn: () => number = Math.random
-): { chains: WhisperChainInternal[]; totalSteps: number } {
-  const n = playerIds.length;
-  const totalSteps = Math.max(2, Math.min(n, 6));
-  const ring = fisherYatesShuffle(playerIds, randomFn);
-
-  const chains: WhisperChainInternal[] = ring.map((originId, idx) => {
-    const assigneeOrder: string[] = [];
-    for (let s = 0; s < totalSteps; s++) {
-      assigneeOrder.push(ring[(idx + s) % n]);
-    }
-    return {
-      chainId: `wc_${idx}_${originId.slice(0, 6)}`,
-      originPlayerId: originId,
-      assigneeOrder,
-      steps: []
-    };
-  });
-
-  return { chains, totalSteps };
-}
-
-export function bridgeWhisperChainOnRemoval(
-  chains: WhisperChainInternal[],
-  currentStepIndex: number,
-  removedPlayerId: string,
-  activePlayerIds: string[]
-): void {
-  const activeSet = new Set(activePlayerIds);
-  for (const chain of chains) {
-    for (let s = currentStepIndex; s < chain.assigneeOrder.length; s++) {
-      if (chain.assigneeOrder[s] === removedPlayerId || !activeSet.has(chain.assigneeOrder[s])) {
-        const usedInChain = new Set(chain.assigneeOrder.slice(0, s));
-        const candidate =
-          activePlayerIds.find((pid) => pid !== removedPlayerId && !usedInChain.has(pid)) ??
-          activePlayerIds.find((pid) => pid !== removedPlayerId);
-        if (candidate) {
-          chain.assigneeOrder[s] = candidate;
-        }
-      }
-    }
-  }
-}
-
-// === GAME 11: CODENAMES ===
+// === CODENAMES ===
 export function balanceCodenamesTeams(
   playerIds: string[],
   randomFn: () => number = Math.random
 ): Record<string, CodenamesTeam> {
-  const shuffled = fisherYatesShuffle(playerIds, randomFn);
-  const teams: Record<string, CodenamesTeam> = {};
-  shuffled.forEach((pid, idx) => {
-    teams[pid] = idx % 2 === 0 ? 'red' : 'blue';
-  });
-  return teams;
+  return balanceTwoTeams(playerIds, 'red', 'blue', randomFn);
 }
 
 export function generateCodenamesBoard(
@@ -1130,4 +926,385 @@ export function validateCodenamesClue(
   }
 
   return { ok: true, word: trimmed, number: clueNumber };
+}
+
+// === HERD MENTALITY ===
+function refreshHerdTopFlags(clusters: HerdClusterView[]): HerdClusterView[] {
+  const sorted = [...clusters].sort((a, b) => b.members.length - a.members.length);
+  const maxLen = sorted.length > 0 ? sorted[0].members.length : 0;
+  return sorted.map((c) => ({
+    ...c,
+    count: c.members.length,
+    isTopGroup: maxLen >= 2 && c.members.length === maxLen
+  }));
+}
+
+export function clusterHerdMentalityAnswers(
+  submissions: Array<{ playerId: string; playerName: string; avatar: string; rawText: string }>
+): HerdClusterView[] {
+  const groups: Array<{
+    clusterId: string;
+    canonicalText: string;
+    members: Array<{ playerId: string; playerName: string; avatar: string; rawText: string }>;
+  }> = [];
+
+  for (const sub of submissions) {
+    const trimmed = sub.rawText.trim();
+    if (!trimmed) continue;
+    const match = groups.find((g) => isFuzzyArabicMatch(trimmed, g.canonicalText));
+    if (match) {
+      match.members.push({ ...sub, rawText: trimmed });
+    } else {
+      groups.push({
+        clusterId: `hc_${groups.length + 1}`,
+        canonicalText: trimmed,
+        members: [{ ...sub, rawText: trimmed }]
+      });
+    }
+  }
+
+  return refreshHerdTopFlags(
+    groups.map((g) => ({
+      ...g,
+      count: g.members.length,
+      isTopGroup: false
+    }))
+  );
+}
+
+export function mergeHerdClusters(
+  clusters: HerdClusterView[],
+  sourceClusterId: string,
+  targetClusterId: string
+): HerdClusterView[] {
+  if (sourceClusterId === targetClusterId) return clusters;
+  const source = clusters.find((c) => c.clusterId === sourceClusterId);
+  const target = clusters.find((c) => c.clusterId === targetClusterId);
+  if (!source || !target) return clusters;
+
+  const next = clusters
+    .filter((c) => c.clusterId !== sourceClusterId)
+    .map((c) =>
+      c.clusterId === targetClusterId
+        ? {
+            ...c,
+            members: [...c.members, ...source.members]
+          }
+        : c
+    );
+
+  return refreshHerdTopFlags(next);
+}
+
+export function scoreHerdMentalityClusters(
+  playerIds: string[],
+  clusters: HerdClusterView[]
+): {
+  pointsEarned: Record<string, number>;
+  maxClusterSize: number;
+  awardedPointsEach: number;
+  isTieTop: boolean;
+  finalizedClusters: HerdClusterView[];
+} {
+  const pointsEarned: Record<string, number> = {};
+  for (const id of playerIds) pointsEarned[id] = 0;
+
+  const finalizedClusters = refreshHerdTopFlags(clusters);
+  const maxClusterSize = finalizedClusters.length > 0 ? finalizedClusters[0].count : 0;
+
+  if (maxClusterSize < 2) {
+    return {
+      pointsEarned,
+      maxClusterSize,
+      awardedPointsEach: 0,
+      isTieTop: false,
+      finalizedClusters
+    };
+  }
+
+  const topGroups = finalizedClusters.filter((c) => c.count === maxClusterSize);
+  const isTieTop = topGroups.length > 1;
+  const awardedPointsEach = isTieTop ? 40 : 50;
+
+  for (const grp of topGroups) {
+    for (const m of grp.members) {
+      pointsEarned[m.playerId] = (pointsEarned[m.playerId] ?? 0) + awardedPointsEach;
+    }
+  }
+
+  return {
+    pointsEarned,
+    maxClusterSize,
+    awardedPointsEach,
+    isTieTop,
+    finalizedClusters
+  };
+}
+
+// === MIND READER ===
+export function scoreMindReaderRound(params: {
+  playerIds: string[];
+  starId: string;
+  starPickIndex: number;
+  guesses: Record<string, number>;
+}): {
+  pointsEarned: Record<string, number>;
+  starPoints: number;
+  correctGuesserIds: string[];
+} {
+  const pointsEarned: Record<string, number> = {};
+  for (const id of params.playerIds) pointsEarned[id] = 0;
+
+  const correctGuesserIds: string[] = [];
+  for (const pid of params.playerIds) {
+    if (pid === params.starId) continue;
+    if (params.guesses[pid] === params.starPickIndex) {
+      pointsEarned[pid] = 60;
+      correctGuesserIds.push(pid);
+    }
+  }
+
+  const starPoints = correctGuesserIds.length * 20;
+  pointsEarned[params.starId] = starPoints;
+
+  return { pointsEarned, starPoints, correctGuesserIds };
+}
+
+// === CATEGORIES STOP (حرف وفئة — بس!) ===
+export function evaluateCategoriesStopRound(params: {
+  playerIds: string[];
+  letter: string;
+  categoryIds: string[];
+  drafts: Record<string, Record<string, string>>;
+  vetoedKeys: Set<string>; // key = `${playerId}::${catId}`
+}): {
+  cellsByPlayer: Record<string, Record<string, CategoriesReviewCellView>>;
+  roundTotals: Record<string, number>;
+} {
+  const cellsByPlayer: Record<string, Record<string, CategoriesReviewCellView>> = {};
+  const roundTotals: Record<string, number> = {};
+
+  for (const pid of params.playerIds) {
+    cellsByPlayer[pid] = {};
+    roundTotals[pid] = 0;
+  }
+
+  for (const catId of params.categoryIds) {
+    const validAnswers: Array<{ pid: string; text: string }> = [];
+
+    for (const pid of params.playerIds) {
+      const raw = (params.drafts[pid]?.[catId] ?? '').trim();
+      const vetoKey = `${pid}::${catId}`;
+      const vetoed = params.vetoedKeys.has(vetoKey);
+      const validLetter = raw.length >= 2 && startsWithNormalizedArabicLetter(raw, params.letter);
+
+      if (validLetter && !vetoed) {
+        validAnswers.push({ pid, text: raw });
+      }
+      cellsByPlayer[pid][catId] = {
+        text: raw,
+        validLetter,
+        shared: false,
+        vetoed,
+        points: 0
+      };
+    }
+
+    for (const item of validAnswers) {
+      const hasDuplicate = validAnswers.some(
+        (other) => other.pid !== item.pid && isFuzzyArabicMatch(item.text, other.text)
+      );
+      const pts = hasDuplicate ? 5 : 20;
+      cellsByPlayer[item.pid][catId].shared = hasDuplicate;
+      cellsByPlayer[item.pid][catId].points = pts;
+      roundTotals[item.pid] += pts;
+    }
+  }
+
+  return { cellsByPlayer, roundTotals };
+}
+
+// === SAFE CRACK (UNIQUE-SOLUTION 4-DIGIT CONSTRAINT GENERATOR) ===
+export function evaluateSafeCrackGuess(
+  secretCode: string,
+  guessCode: string
+): { bulls: number; cows: number } {
+  let bulls = 0;
+  let cows = 0;
+  for (let i = 0; i < 4; i++) {
+    if (guessCode[i] === secretCode[i]) {
+      bulls += 1;
+    } else if (secretCode.includes(guessCode[i])) {
+      cows += 1;
+    }
+  }
+  return { bulls, cows };
+}
+
+interface SafeConstraint {
+  text: string;
+  test: (digits: [number, number, number, number]) => boolean;
+}
+
+const ALL_DISTINCT_4_DIGIT_CODES: Array<[number, number, number, number]> = (() => {
+  const list: Array<[number, number, number, number]> = [];
+  for (let a = 0; a <= 9; a++) {
+    for (let b = 0; b <= 9; b++) {
+      if (b === a) continue;
+      for (let c = 0; c <= 9; c++) {
+        if (c === a || c === b) continue;
+        for (let d = 0; d <= 9; d++) {
+          if (d === a || d === b || d === c) continue;
+          list.push([a, b, c, d]);
+        }
+      }
+    }
+  }
+  return list;
+})();
+
+const POS_NAMES = ['الأولى (يسار)', 'الثانية', 'الثالثة', 'الرابعة (يمين)'];
+
+export function generateSafeCrackPuzzle(
+  teamPlayerIds: string[],
+  randomFn: () => number = Math.random
+): {
+  secretCode: string;
+  cluesByPlayer: Record<string, SafeCrackClueView[]>;
+  allClues: SafeCrackClueView[];
+} {
+  const pickedTuple =
+    ALL_DISTINCT_4_DIGIT_CODES[Math.floor(randomFn() * ALL_DISTINCT_4_DIGIT_CODES.length)];
+  const secretCode = pickedTuple.join('');
+
+  const candidateConstraints: SafeConstraint[] = [];
+
+  // 1. Parity constraints on each position
+  for (let pos = 0; pos < 4; pos++) {
+    const isEven = pickedTuple[pos] % 2 === 0;
+    candidateConstraints.push({
+      text: `الخانة ${POS_NAMES[pos]} عدد ${isEven ? 'زوجي' : 'فردي'}`,
+      test: (digits) => (digits[pos] % 2 === 0) === isEven
+    });
+  }
+
+  // 2. Pairwise comparisons between adjacent/selected positions
+  for (const [i, j] of [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [0, 3]
+  ]) {
+    const gt = pickedTuple[i] > pickedTuple[j];
+    candidateConstraints.push({
+      text: `الخانة ${POS_NAMES[i]} ${gt ? 'أكبر' : 'أصغر'} من الخانة ${POS_NAMES[j]}`,
+      test: (digits) => (gt ? digits[i] > digits[j] : digits[i] < digits[j])
+    });
+  }
+
+  // 3. Total sum constraint & pair sums
+  const totalSum = pickedTuple[0] + pickedTuple[1] + pickedTuple[2] + pickedTuple[3];
+  candidateConstraints.push({
+    text: `مجموع الأرقام الأربعة معاً يساوي ${toArabicDigits(totalSum)}`,
+    test: (digits) => digits[0] + digits[1] + digits[2] + digits[3] === totalSum
+  });
+
+  const pair01Sum = pickedTuple[0] + pickedTuple[1];
+  candidateConstraints.push({
+    text: `مجموع الخانتين الأولى والثانية يساوي ${toArabicDigits(pair01Sum)}`,
+    test: (digits) => digits[0] + digits[1] === pair01Sum
+  });
+
+  const pair23Sum = pickedTuple[2] + pickedTuple[3];
+  candidateConstraints.push({
+    text: `مجموع الخانتين الثالثة والرابعة يساوي ${toArabicDigits(pair23Sum)}`,
+    test: (digits) => digits[2] + digits[3] === pair23Sum
+  });
+
+  // 4. Shuffled logic pool + calibrated Bulls & Cows constraints until EXACTLY 1 unique solution remains!
+  const chosen: SafeConstraint[] = fisherYatesShuffle(candidateConstraints, randomFn).slice(0, 3);
+  let remaining = ALL_DISTINCT_4_DIGIT_CODES.filter((d) => chosen.every((c) => c.test(d)));
+
+  let safety = 0;
+  while (remaining.length > 1 && safety < 20) {
+    safety += 1;
+    // Generate a probe code (prefer picking digits from remaining codes to maximally split solution space)
+    const sampleOther = remaining[Math.floor(randomFn() * remaining.length)];
+    const probeTuple: [number, number, number, number] =
+      sampleOther.join('') !== secretCode
+        ? sampleOther
+        : ALL_DISTINCT_4_DIGIT_CODES[Math.floor(randomFn() * ALL_DISTINCT_4_DIGIT_CODES.length)];
+    const probeStr = probeTuple.join('');
+    if (probeStr === secretCode) continue;
+
+    const { bulls, cows } = evaluateSafeCrackGuess(secretCode, probeStr);
+    const probeConstraint: SafeConstraint = {
+      text: `في التخمين (${probeStr}): ${toArabicDigits(bulls)} في مكانه الصحيح، و ${toArabicDigits(cows)} صحيح بمكان مختلف`,
+      test: (digits) => {
+        const res = evaluateSafeCrackGuess(digits.join(''), probeStr);
+        return res.bulls === bulls && res.cows === cows;
+      }
+    };
+
+    const nextRemaining = remaining.filter((d) => probeConstraint.test(d));
+    if (nextRemaining.length < remaining.length && nextRemaining.length >= 1) {
+      chosen.push(probeConstraint);
+      remaining = nextRemaining;
+    }
+  }
+
+  // Absolute fallback guarantee (should never trigger, but makes uniqueness 100% impossible to violate)
+  if (remaining.length > 1) {
+    for (let pos = 0; pos < 4 && remaining.length > 1; pos++) {
+      const val = pickedTuple[pos];
+      const exactConstraint: SafeConstraint = {
+        text: `الرقم في الخانة ${POS_NAMES[pos]} هو ${toArabicDigits(val)}`,
+        test: (digits) => digits[pos] === val
+      };
+      chosen.push(exactConstraint);
+      remaining = remaining.filter((d) => exactConstraint.test(d));
+    }
+  }
+
+  const allClues: SafeCrackClueView[] = chosen.map((c, idx) => ({
+    id: `sc_${idx + 1}_${secretCode}`,
+    text: c.text
+  }));
+
+  const cluesByPlayer: Record<string, SafeCrackClueView[]> = {};
+  for (const pid of teamPlayerIds) cluesByPlayer[pid] = [];
+
+  if (teamPlayerIds.length > 0) {
+    allClues.forEach((clue, idx) => {
+      const ownerId = teamPlayerIds[idx % teamPlayerIds.length];
+      cluesByPlayer[ownerId].push(clue);
+    });
+  }
+
+  return { secretCode, cluesByPlayer, allClues };
+}
+
+export function redistributeSafeCrackClues(
+  cluesByPlayer: Record<string, SafeCrackClueView[]>,
+  removedPlayerId: string,
+  removedPlayerName: string,
+  remainingTeamPlayerIds: string[]
+): boolean {
+  const orphanClues = cluesByPlayer[removedPlayerId];
+  if (!orphanClues || orphanClues.length === 0 || remainingTeamPlayerIds.length === 0) {
+    delete cluesByPlayer[removedPlayerId];
+    return false;
+  }
+
+  orphanClues.forEach((clue, idx) => {
+    const recipientId = remainingTeamPlayerIds[idx % remainingTeamPlayerIds.length];
+    if (!cluesByPlayer[recipientId]) cluesByPlayer[recipientId] = [];
+    cluesByPlayer[recipientId].push({
+      ...clue,
+      redistributedFromName: clue.redistributedFromName ?? removedPlayerName
+    });
+  });
+
+  delete cluesByPlayer[removedPlayerId];
+  return true;
 }

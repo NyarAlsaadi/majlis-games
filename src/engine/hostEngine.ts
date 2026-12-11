@@ -2,6 +2,9 @@ import {
   GAMES_META,
   type ActiveGameClientState,
   type AlHadhbCourtClientState,
+  type CategoriesStopClientState,
+  type ChessClockClientState,
+  type ChessClockTeam,
   type CodenamesCardColor,
   type CodenamesClientState,
   type CodenamesTeam,
@@ -14,22 +17,25 @@ import {
   type CrimeSceneClientState,
   type FrequencyClientState,
   type GameId,
-  type MarketItemDef,
-  type MarketTickerItem,
+  type HerdClusterView,
+  type HerdMentalityClientState,
+  type MindReaderClientState,
   type NoseyClientState,
   type PhotographerClientState,
   type PhotographerMode,
   type PlayedHistory,
+  type PoisonHoneyClientState,
+  type PoisonHoneyTeam,
   type RoomClientSnapshot,
   type RoomStatus,
+  type SafeCrackAttemptView,
+  type SafeCrackClientState,
+  type SafeCrackClueView,
+  type SafeCrackTeam,
   type SuspectProfile,
   type TabooClientState,
   type TabooTeam,
-  type TimeBombClientState,
-  type TradeOffer,
-  type TradingMarketClientState,
-  type WhisperChainClientState,
-  type WhisperChainView
+  type TimeBombClientState
 } from '../shared/types.ts';
 import { NOSEY_QUESTIONS } from '../shared/datasets/noseyQuestions.ts';
 import { CONVINCING_LIES } from '../shared/datasets/convincingLies.ts';
@@ -37,42 +43,55 @@ import { FREQUENCY_SPECTRUMS } from '../shared/datasets/frequencySpectrums.ts';
 import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
 import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
 import { CODENAMES_WORDS } from '../shared/datasets/codenamesWords.ts';
+import { HERD_MENTALITY_PROMPTS } from '../shared/datasets/herdMentality.ts';
+import { MIND_READER_PROMPTS } from '../shared/datasets/mindReader.ts';
+import {
+  CATEGORIES_LETTERS,
+  CATEGORIES_STOP_LIST,
+  DEFAULT_CATEGORY_IDS
+} from '../shared/datasets/categoriesStop.ts';
+import { CHESS_CLOCK_PROMPTS } from '../shared/datasets/chessClock.ts';
+import { POISON_HONEY_ITEMS } from '../shared/datasets/poisonHoney.ts';
 import {
   advanceRoleRound,
   balanceCodenamesTeams,
   balanceTabooTeams,
-  bridgeWhisperChainOnRemoval,
+  balanceTwoTeams,
   buildNoStreakTurnQueue,
-  buildWhisperChains,
   cleanBluffFormatting,
+  clusterHerdMentalityAnswers,
   computeNoseyStats,
+  evaluateCategoriesStopRound,
+  evaluateSafeCrackGuess,
   fisherYatesShuffle,
   generateCodenamesBoard,
   generateCourtCase,
   generateCrimeSceneSetup,
-  generateMarketRoundSetup,
+  generateSafeCrackPuzzle,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
   isDuplicateLie,
+  isTimeBombDuplicateAnswer,
   isTruthMatch,
+  mergeHerdClusters,
   normalizeArabicText,
   pickBalancedRolePlayer,
+  redistributeSafeCrackClues,
   saveRoleAssignment,
   scoreConvincingLieFunniest,
   scoreConvincingLieRound,
   scoreCourtRound,
   scoreCrimeSceneRound,
   scoreFrequencyRound,
+  scoreHerdMentalityClusters,
+  scoreMindReaderRound,
   scoreNoseyRound,
   scorePhotographerRound,
-  scoreTradingMarketRound,
   selectUnseenItem,
   toArabicDigits,
-  validateAndExecuteTrade,
-  validateCodenamesClue,
-  type WhisperChainInternal
+  validateCodenamesClue
 } from './gameLogic.ts';
-import { parseNormalizedNumber } from '../utils/digits.ts';
+import { normalizeDigits, parseNormalizedNumber } from '../utils/digits.ts';
 
 export interface PlayerInternal {
   id: string;
@@ -153,25 +172,14 @@ interface CrimeSceneServerState {
   eyewitnessId: string;
   hasAccomplice: boolean;
   trueCrimeTool: string;
+  murdererToolOptions: string[];
+  murdererEvidenceOptions: string[];
+  murdererConfirmedCrime: boolean;
   profiles: SuspectProfile[];
   forensicTiles: string[];
   selectedClues: string[];
   votes: Record<string, { suspectId: string; tool: string }>;
   roundResult?: CrimeSceneClientState['roundResult'];
-}
-
-interface TradingMarketServerState {
-  gameId: 'trading_market';
-  phase: 'leaks' | 'trading' | 'market_close';
-  readyLeakIds: string[];
-  roundItems: MarketItemDef[];
-  finalPrices: Record<string, number>;
-  cash: Record<string, number>;
-  inventories: Record<string, Record<string, number>>;
-  leaks: Record<string, { itemId: string; itemName: string; text: string }>;
-  offers: TradeOffer[];
-  tradeFeed: MarketTickerItem[];
-  roundResult?: TradingMarketClientState['roundResult'];
 }
 
 interface CourtServerState {
@@ -230,27 +238,14 @@ interface TimeBombServerState {
   prompt: string;
   bombHolderId: string;
   lastPasserId?: string;
+  lastAnswerText?: string;
+  previousAnswers: Array<{ playerId: string; playerName: string; answer: string }>;
   fuseEndsAt: number;
-  receiveLockedUntil: number;
   vetoWindowEndsAt: number;
   vetoVoterIds: string[];
   passCount: number;
   vetoAlert?: string;
   roundResult?: TimeBombClientState['roundResult'];
-}
-
-interface WhisperChainServerState {
-  gameId: 'whisper_chain';
-  phase: 'write_rumor' | 'relay_step' | 'reveal_chains' | 'vote_awards' | 'round_result';
-  totalSteps: number;
-  currentStep: number;
-  chains: WhisperChainInternal[];
-  flashOpenedAt: Record<string, number>;
-  flashExpiresAt: Record<string, number>;
-  revealChainIndex: number;
-  distortedVotes: Record<string, string>;
-  memoryVotes: Record<string, string>;
-  roundResult?: WhisperChainClientState['roundResult'];
 }
 
 interface CodenamesServerState {
@@ -276,18 +271,115 @@ interface CodenamesServerState {
   roundResult?: CodenamesClientState['roundResult'];
 }
 
+interface HerdMentalityServerState {
+  gameId: 'herd_mentality';
+  phase: 'answer' | 'cluster_review' | 'round_result';
+  itemId: string;
+  category: string;
+  prompt: string;
+  answers: Record<string, string>;
+  clusters: HerdClusterView[];
+  roundResult?: HerdMentalityClientState['roundResult'];
+}
+
+interface MindReaderServerState {
+  gameId: 'mind_reader';
+  phase: 'star_pick' | 'guess' | 'reveal';
+  itemId: string;
+  starId: string;
+  prompt: string;
+  options: [string, string, string, string];
+  starPickIndex?: number;
+  guesses: Record<string, number>;
+  roundResult?: MindReaderClientState['roundResult'];
+}
+
+interface CategoriesStopServerState {
+  gameId: 'categories_stop';
+  phase: 'setup' | 'play' | 'review' | 'round_result';
+  selectedCategoryIds: string[];
+  letter: string;
+  drafts: Record<string, Record<string, string>>;
+  vetoedKeys: string[];
+  stoppedById?: string;
+  stoppedByName?: string;
+  reviewSnapshot?: {
+    cellsByPlayer: Record<string, Record<string, import('../shared/types.ts').CategoriesReviewCellView>>;
+    roundTotals: Record<string, number>;
+  };
+  roundResult?: CategoriesStopClientState['roundResult'];
+}
+
+interface ChessClockServerState {
+  gameId: 'chess_clock';
+  phase: 'setup' | 'duel' | 'round_result';
+  teams: Record<string, ChessClockTeam>;
+  activeTeam: ChessClockTeam;
+  activeSpeakerId: string;
+  prompt: string;
+  clocksMs: Record<ChessClockTeam, number>;
+  turnStartedAt: number;
+  lastPasserTeam?: ChessClockTeam;
+  rejectCooldownUntil: number;
+  passCount: number;
+  lastActionNotice?: string;
+  roundResult?: ChessClockClientState['roundResult'];
+}
+
+interface PoisonHoneyServerState {
+  gameId: 'poison_honey';
+  phase: 'setup' | 'plant' | 'taste' | 'turn_result' | 'round_result';
+  teams: Record<string, PoisonHoneyTeam>;
+  teamScores: Record<PoisonHoneyTeam, number>;
+  placingTeam: PoisonHoneyTeam;
+  tastingTeam: PoisonHoneyTeam;
+  turnsRemainingInRound: number;
+  itemId: string;
+  prompt: string;
+  category: string;
+  poisonCountRequired: number;
+  cards: Array<{ index: number; text: string; isPoison: boolean; revealed: boolean }>;
+  selectedPoisonIndices: number[];
+  bankedTurnPoints: number;
+  eatenSafeCount: number;
+  hitPoison: boolean;
+  lastActionNotice?: string;
+  turnSummary?: PoisonHoneyClientState['turnSummary'];
+  roundResult?: PoisonHoneyClientState['roundResult'];
+}
+
+interface SafeCrackServerState {
+  gameId: 'safe_crack';
+  phase: 'setup' | 'race' | 'round_result';
+  teams: Record<string, SafeCrackTeam>;
+  redSecretCode: string;
+  blueSecretCode: string;
+  redCluesByPlayer: Record<string, SafeCrackClueView[]>;
+  blueCluesByPlayer: Record<string, SafeCrackClueView[]>;
+  redAttempts: SafeCrackAttemptView[];
+  blueAttempts: SafeCrackAttemptView[];
+  redCracked: boolean;
+  blueCracked: boolean;
+  turnNotice?: string;
+  roundResult?: SafeCrackClientState['roundResult'];
+}
+
 type ServerGameState =
   | PhotographerServerState
   | NoseyServerState
   | ConvincingLieServerState
   | FrequencyServerState
   | CrimeSceneServerState
-  | TradingMarketServerState
   | CourtServerState
   | TabooServerState
   | TimeBombServerState
-  | WhisperChainServerState
-  | CodenamesServerState;
+  | CodenamesServerState
+  | HerdMentalityServerState
+  | MindReaderServerState
+  | CategoriesStopServerState
+  | ChessClockServerState
+  | PoisonHoneyServerState
+  | SafeCrackServerState;
 
 export interface RoomInternal {
   code: string;
@@ -295,6 +387,7 @@ export interface RoomInternal {
   status: RoomStatus;
   selectedGameId: GameId | null;
   photographerMode: PhotographerMode;
+  lobbyTotalRounds?: number;
   totalRounds: number;
   currentRound: number;
   players: PlayerInternal[];
@@ -327,16 +420,20 @@ function genId(): string {
 export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
   const base: PlayedHistory = {
     photographer: [],
-    nosey: [],
     convincing_lie: [],
     frequency: [],
+    time_bomb: [],
+    herd_mentality: [],
+    mind_reader: [],
+    categories_stop: [],
+    nosey: [],
     crime_scene: [],
-    trading_market: [],
     al_hadhb_court: [],
     taboo: [],
-    time_bomb: [],
-    whisper_chain: [],
-    codenames: []
+    codenames: [],
+    chess_clock: [],
+    poison_honey: [],
+    safe_crack: []
   };
   if (!raw || typeof raw !== 'object') return base;
   for (const key of Object.keys(base) as GameId[]) {
@@ -348,14 +445,19 @@ export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
   return base;
 }
 
-const OFFER_TTL_MS = 20_000;
+function normalizeFourDigitCode(raw: unknown): string | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const normalized = normalizeDigits(String(raw)).replace(/\s+/g, '');
+  if (!/^\d{4}$/.test(normalized)) return null;
+  if (new Set(normalized.split('')).size !== 4) return null;
+  return normalized;
+}
 
 export class HostGameEngine {
   private room: RoomInternal;
   private transport: HostTransport;
   private timer?: ReturnType<typeof setTimeout>;
   private flashTimer?: ReturnType<typeof setTimeout>;
-  private marketSweepTimer?: ReturnType<typeof setInterval>;
   private currentPhaseExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
@@ -379,6 +481,7 @@ export class HostGameEngine {
       this.room = {
         ...params.existingRoom,
         photographerMode: params.existingRoom.photographerMode || 'photos',
+        lobbyTotalRounds: params.existingRoom.lobbyTotalRounds ?? Math.min(5, Math.max(1, params.existingRoom.totalRounds || 3)),
         playedHistory: sanitizePlayedHistory(params.existingRoom.playedHistory),
         readyPlayerIds: Array.isArray(params.existingRoom.readyPlayerIds)
           ? params.existingRoom.readyPlayerIds
@@ -392,19 +495,9 @@ export class HostGameEngine {
           p.connected = false;
         }
       }
-      if (this.room.status === 'playing' && this.room.gameState?.gameId === 'time_bomb' && this.room.gameState.phase === 'active') {
-        const remMs = Math.max(1000, this.room.gameState.fuseEndsAt - Date.now());
-        this.scheduleHiddenTimer(remMs, () => this.explodeTimeBomb());
-      } else if (this.room.phaseEndsAt && this.room.status === 'playing') {
+      if (this.room.phaseEndsAt && this.room.status === 'playing') {
         const remainingSec = Math.max(1, Math.ceil((this.room.phaseEndsAt - Date.now()) / 1000));
         this.schedulePhaseTimer(remainingSec, () => this.advancePhaseNow());
-      }
-      if (
-        this.room.status === 'playing' &&
-        this.room.gameState?.gameId === 'trading_market' &&
-        this.room.gameState.phase === 'trading'
-      ) {
-        this.startMarketSweepTimer();
       }
     } else {
       const hostId = params.hostId || genId();
@@ -414,6 +507,7 @@ export class HostGameEngine {
         status: 'lobby',
         selectedGameId: null,
         photographerMode: 'photos',
+        lobbyTotalRounds: 3,
         totalRounds: 3,
         currentRound: 0,
         players: [
@@ -477,36 +571,9 @@ export class HostGameEngine {
       clearTimeout(this.flashTimer);
       this.flashTimer = undefined;
     }
-    if (this.marketSweepTimer) {
-      clearInterval(this.marketSweepTimer);
-      this.marketSweepTimer = undefined;
-    }
     this.currentPhaseExpireCb = undefined;
     this.pendingFlashAdvance = false;
     this.room.allDoneFlash = false;
-  }
-
-  private startMarketSweepTimer(): void {
-    if (this.marketSweepTimer) clearInterval(this.marketSweepTimer);
-    this.marketSweepTimer = setInterval(() => {
-      if (this.pruneExpiredOffers()) {
-        this.broadcastRoom();
-      }
-    }, 2000);
-  }
-
-  private pruneExpiredOffers(): boolean {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return false;
-    const now = Date.now();
-    let changed = false;
-    for (const offer of gs.offers) {
-      if (offer.status === 'pending' && now >= offer.expiresAt) {
-        offer.status = 'expired';
-        changed = true;
-      }
-    }
-    return changed;
   }
 
   private enterTimerlessPhase(preserveNotice = false): void {
@@ -535,22 +602,6 @@ export class HostGameEngine {
     }, seconds * 1000);
   }
 
-  private scheduleHiddenTimer(ms: number, onExpire: () => void, preserveNotice = false): void {
-    this.clearTimer();
-    if (!preserveNotice) {
-      this.room.systemNotice = null;
-    }
-    this.room.phaseToken += 1;
-    const expectedToken = this.room.phaseToken;
-    this.currentPhaseExpireCb = onExpire;
-    this.room.phaseTotalSeconds = 0;
-    this.room.phaseEndsAt = null;
-    this.timer = setTimeout(() => {
-      if (this.room.phaseToken !== expectedToken) return;
-      onExpire();
-    }, ms);
-  }
-
   private getConnectedPlayers(): PlayerInternal[] {
     return this.room.players.filter((p) => p.connected);
   }
@@ -563,6 +614,9 @@ export class HostGameEngine {
     }
     if (gs.gameId === 'frequency' && gs.phase !== 'reveal') {
       return gs.transmitterId === playerId;
+    }
+    if (gs.gameId === 'mind_reader' && gs.phase !== 'reveal') {
+      return gs.starId === playerId;
     }
     if (gs.gameId === 'crime_scene' && gs.phase !== 'round_result') {
       return (
@@ -689,11 +743,10 @@ export class HostGameEngine {
     if (!gs) return false;
     const connected = this.getConnectedPlayers();
     const activeIds = connected.map((p) => p.id);
+    const removedName = this.room.players.find((p) => p.id === removedId)?.name ?? 'عضو مغادر';
 
     if (gs.gameId === 'taboo') {
-      if (wasKicked) {
-        delete gs.teams[removedId];
-      }
+      if (wasKicked) delete gs.teams[removedId];
       if (gs.phase === 'turn' && gs.describerId === removedId) {
         const teamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
         if (teamIds.length === 0) {
@@ -710,7 +763,6 @@ export class HostGameEngine {
     if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
       if (gs.bombHolderId === removedId && activeIds.length > 0) {
         gs.bombHolderId = activeIds[0];
-        gs.receiveLockedUntil = Date.now() + 800;
         gs.vetoWindowEndsAt = 0;
         gs.vetoVoterIds = [];
         gs.vetoAlert = '💣 انتقلت القنبلة تلقائياً للاعب التالي!';
@@ -719,20 +771,60 @@ export class HostGameEngine {
       }
     }
 
-    if (gs.gameId === 'whisper_chain') {
-      if (gs.phase === 'write_rumor' && wasKicked) {
-        gs.chains = gs.chains.filter((c) => c.originPlayerId !== removedId);
-        bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, removedId, activeIds);
-      } else if (gs.phase === 'relay_step') {
-        bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, removedId, activeIds);
+    if (gs.gameId === 'chess_clock') {
+      const removedTeam = gs.teams[removedId];
+      if (wasKicked) delete gs.teams[removedId];
+      if (gs.phase === 'duel') {
+        const goldTeam = activeIds.filter((id) => gs.teams[id] === 'gold');
+        const purpleTeam = activeIds.filter((id) => gs.teams[id] === 'purple');
+        if (goldTeam.length < 1 || purpleTeam.length < 1) {
+          this.finishChessClockRound(goldTeam.length < 1 ? 'gold' : 'purple');
+          return true;
+        }
+        if (gs.activeSpeakerId === removedId && removedTeam) {
+          const sameTeam = removedTeam === 'gold' ? goldTeam : purpleTeam;
+          gs.activeSpeakerId = pickBalancedRolePlayer(sameTeam, 'describer', this.room.roleHistory);
+          gs.lastActionNotice = 'تم تعيين متحدث جديد تلقائياً لمتابعة ساعة الشطرنج';
+          this.broadcastRoom();
+          return true;
+        }
       }
-      if (this.checkAutoAdvance()) return true;
+    }
+
+    if (gs.gameId === 'poison_honey') {
+      if (wasKicked) delete gs.teams[removedId];
+      if (gs.phase !== 'round_result') {
+        const honeyTeam = activeIds.filter((id) => gs.teams[id] === 'honey');
+        const waspTeam = activeIds.filter((id) => gs.teams[id] === 'wasp');
+        if (honeyTeam.length < 1 || waspTeam.length < 1) {
+          this.room.systemNotice = 'قل عدد أحد الفريقين، تم إعادة توازن الفرق...';
+          this.startSelectedGameRound(true);
+          return true;
+        }
+      }
+    }
+
+    if (gs.gameId === 'safe_crack') {
+      const teamOfRemoved = gs.teams[removedId];
+      if (wasKicked) delete gs.teams[removedId];
+      if (gs.phase === 'race' && teamOfRemoved) {
+        const remainingTeam = activeIds.filter((id) => gs.teams[id] === teamOfRemoved);
+        if (remainingTeam.length === 0) {
+          this.finishSafeCrackRound(teamOfRemoved === 'red' ? 'blue' : 'red');
+          return true;
+        }
+        const clueMap = teamOfRemoved === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
+        const moved = redistributeSafeCrackClues(clueMap, removedId, removedName, remainingTeam);
+        if (moved) {
+          gs.turnNotice = `تم إعادة توزيع شروط (${removedName}) على زملائه لمتابعة كسر الخزنة!`;
+        }
+        this.broadcastRoom();
+        return true;
+      }
     }
 
     if (gs.gameId === 'codenames') {
-      if (wasKicked) {
-        delete gs.teams[removedId];
-      }
+      if (wasKicked) delete gs.teams[removedId];
       for (const tile of gs.board) {
         tile.selectedByIds = tile.selectedByIds.filter((id) => id !== removedId);
       }
@@ -764,7 +856,7 @@ export class HostGameEngine {
         (gs.defenseIds.includes(removedId) && gs.defenseIds.length <= 1) ||
         (gs.jurorIds.includes(removedId) && gs.jurorIds.length <= 1)
       ) {
-        return false; // Let handleCriticalRoleDeparture restart/recover
+        return false;
       }
       if (wasKicked) {
         gs.prosecutionIds = gs.prosecutionIds.filter((id) => id !== removedId);
@@ -814,6 +906,7 @@ export class HostGameEngine {
     if (event === 'room:set_rounds') {
       if (!isHost || this.room.status !== 'lobby') return;
       const rounds = Math.max(1, Math.min(5, Math.floor(Number(payload?.totalRounds) || 3)));
+      this.room.lobbyTotalRounds = rounds;
       this.room.totalRounds = rounds;
       this.touch();
       this.broadcastRoom();
@@ -850,6 +943,17 @@ export class HostGameEngine {
 
       this.clearTimer();
       for (const p of this.room.players) p.score = 0;
+
+      // Preserve Lobby rounds setting cleanly & apply dynamic full-rotation rounds for Frequency & Mind Reader
+      const configuredRounds = Math.max(1, Math.min(5, this.room.lobbyTotalRounds ?? this.room.totalRounds ?? 3));
+      this.room.lobbyTotalRounds = configuredRounds;
+      if (meta.id === 'mind_reader' || meta.id === 'frequency') {
+        const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+        this.room.totalRounds = Math.max(meta.minPlayers, connectedCount);
+      } else {
+        this.room.totalRounds = configuredRounds;
+      }
+
       this.room.selectedGameId = meta.id;
       this.room.currentRound = 1;
       this.room.status = 'how_to_play';
@@ -912,22 +1016,6 @@ export class HostGameEngine {
       const deltaSeconds = Math.max(-60, Math.min(60, rawDelta));
       const now = Date.now();
 
-      if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
-        const nextFuseEndsAt = Math.max(now + 3000, Math.min(now + 180000, gs.fuseEndsAt + deltaSeconds * 1000));
-        gs.fuseEndsAt = nextFuseEndsAt;
-        this.scheduleHiddenTimer(nextFuseEndsAt - now, () => this.explodeTimeBomb(), true);
-        this.touch();
-        for (const p of this.getConnectedPlayers()) {
-          this.transport.sendToPlayer(p.id, 'timer:adjusted', {
-            type: 'TIMER_ADJUSTED',
-            deltaSeconds,
-            newPhaseEndsAt: null
-          });
-        }
-        this.broadcastRoom();
-        return;
-      }
-
       if (this.room.phaseEndsAt !== null && this.currentPhaseExpireCb) {
         const expireCb = this.currentPhaseExpireCb;
         const currentRemainingMs = Math.max(0, this.room.phaseEndsAt - now);
@@ -940,6 +1028,14 @@ export class HostGameEngine {
         this.schedulePhaseTimer(nextSec, expireCb, true);
         this.room.phaseTotalSeconds = Math.max(prevTotal, nextSec);
         this.room.phaseEndsAt = now + nextRemainingMs;
+
+        if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+          gs.fuseEndsAt = this.room.phaseEndsAt;
+        } else if (gs.gameId === 'chess_clock' && gs.phase === 'duel') {
+          gs.clocksMs[gs.activeTeam] = nextRemainingMs;
+          gs.turnStartedAt = now;
+        }
+
         this.touch();
         for (const p of this.getConnectedPlayers()) {
           this.transport.sendToPlayer(p.id, 'timer:adjusted', {
@@ -966,6 +1062,21 @@ export class HostGameEngine {
         message: 'تم إخراجك من الغرفة من قبل الهوست'
       });
       this.transport.onKickPeer?.(target.peerId);
+
+      // Call midgame removal BEFORE removing player name if safe_crack needs name
+      const preRemovalName = target.name;
+      if (this.room.status === 'playing' && gs?.gameId === 'safe_crack' && gs.phase === 'race') {
+        const team = gs.teams[targetId];
+        if (team) {
+          const clueMap = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
+          const remaining = this.getConnectedPlayers()
+            .filter((p) => p.id !== targetId && gs.teams[p.id] === team)
+            .map((p) => p.id);
+          if (remaining.length > 0 && redistributeSafeCrackClues(clueMap, targetId, preRemovalName, remaining)) {
+            gs.turnNotice = `تم إعادة توزيع شروط (${preRemovalName}) على زملائه تلقائياً!`;
+          }
+        }
+      }
 
       this.room.players = this.room.players.filter((p) => p.id !== targetId);
       this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== targetId);
@@ -1035,14 +1146,6 @@ export class HostGameEngine {
           return;
         }
 
-        if (gs.gameId === 'trading_market') {
-          for (const offer of gs.offers) {
-            if (offer.status === 'pending' && (offer.fromId === targetId || offer.toId === targetId)) {
-              offer.status = 'cancelled';
-            }
-          }
-        }
-
         if (this.handleMidGameParticipantRemoved(targetId, true)) {
           return;
         }
@@ -1068,11 +1171,10 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 1: PHOTOGRAPHER / STORIES / COCKTAIL ===
+    // === PHOTOGRAPHER ===
     if (event === 'photographer:set_required_photos') {
       if (!isHost || this.room.status !== 'playing' || !gs || gs.gameId !== 'photographer' || gs.phase !== 'upload') return;
-      const nextCount = Number(payload?.requiredPhotos) === 2 ? 2 : 1;
-      gs.requiredPhotos = nextCount;
+      gs.requiredPhotos = Number(payload?.requiredPhotos) === 2 ? 2 : 1;
       this.touch();
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
@@ -1111,7 +1213,6 @@ export class HostGameEngine {
       gs.uploadedPhotos[playerId] = existing;
       this.touch();
       cb?.({ ok: true });
-
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
       }
@@ -1143,7 +1244,6 @@ export class HostGameEngine {
       gs.uploadedStories[playerId] = existing;
       this.touch();
       cb?.({ ok: true });
-
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
       }
@@ -1162,7 +1262,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 2: NOSEY ===
+    // === NOSEY ===
     if (event === 'nosey:submit_number') {
       if (!gs || gs.gameId !== 'nosey' || gs.phase !== 'input') return;
       const num = parseNormalizedNumber(payload?.value as string | number);
@@ -1204,7 +1304,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 3: CONVINCING LIE ===
+    // === CONVINCING LIE ===
     if (event === 'lie:submit') {
       if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'bluff') return;
       const rawText = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 80) : '';
@@ -1276,7 +1376,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 4: FREQUENCY ===
+    // === FREQUENCY ===
     if (event === 'frequency:submit_clue') {
       if (!gs || gs.gameId !== 'frequency' || gs.phase !== 'clue') return;
       if (playerId !== gs.transmitterId) return;
@@ -1303,9 +1403,39 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 5: CRIME SCENE ===
+    // === CRIME SCENE ===
+    if (event === 'crime:murderer_choose') {
+      if (!gs || gs.gameId !== 'crime_scene' || gs.phase !== 'night') return;
+      if (playerId !== gs.murdererId) return;
+      const tool = typeof payload?.tool === 'string' ? payload.tool : '';
+      const evidence = typeof payload?.evidence === 'string' ? payload.evidence : '';
+      if (!gs.murdererToolOptions.includes(tool) || !gs.murdererEvidenceOptions.includes(evidence)) {
+        cb?.({ ok: false, error: 'اختر أداة وأثراً صحيحين من خياراتك' });
+        return;
+      }
+      gs.trueCrimeTool = tool;
+      const murdererProfile = gs.profiles.find((p) => p.playerId === gs.murdererId);
+      if (murdererProfile) {
+        murdererProfile.tool = tool;
+        murdererProfile.evidence = evidence;
+      }
+      gs.murdererConfirmedCrime = true;
+      if (!gs.readyNightIds.includes(playerId)) {
+        gs.readyNightIds.push(playerId);
+      }
+      this.touch();
+      cb?.({ ok: true });
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
     if (event === 'crime:ready_night') {
       if (!gs || gs.gameId !== 'crime_scene' || gs.phase !== 'night') return;
+      if (playerId === gs.murdererId) {
+        gs.murdererConfirmedCrime = true;
+      }
       if (!gs.readyNightIds.includes(playerId)) {
         gs.readyNightIds.push(playerId);
       }
@@ -1350,142 +1480,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 6: TRADING MARKET ===
-    if (event === 'market:ready_leaks') {
-      if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'leaks') return;
-      if (!gs.readyLeakIds.includes(playerId)) {
-        gs.readyLeakIds.push(playerId);
-      }
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'market:propose_trade') {
-      if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
-      this.pruneExpiredOffers();
-      const toId = typeof payload?.toId === 'string' ? payload.toId : '';
-      const toPlayer = this.room.players.find((p) => p.id === toId);
-      if (!toPlayer || toPlayer.id === playerId) {
-        cb?.({ ok: false, error: 'تاجر غير صالح' });
-        return;
-      }
-      const offerCash = Math.max(0, Math.floor(parseNormalizedNumber(payload?.offerCash as string | number) ?? 0));
-      const requestCash = Math.max(0, Math.floor(parseNormalizedNumber(payload?.requestCash as string | number) ?? 0));
-      const offerItems = (payload?.offerItems as Record<string, number>) ?? {};
-      const requestItems = (payload?.requestItems as Record<string, number>) ?? {};
-
-      const check = validateAndExecuteTrade(
-        { cash: gs.cash[playerId] ?? 0, inventory: gs.inventories[playerId] ?? {} },
-        { cash: gs.cash[toPlayer.id] ?? 0, inventory: gs.inventories[toPlayer.id] ?? {} },
-        { offerCash, offerItems, requestCash, requestItems }
-      );
-      if (!check.ok) {
-        cb?.({ ok: false, error: check.error });
-        return;
-      }
-
-      const now = Date.now();
-      gs.offers.push({
-        id: genId(),
-        fromId: playerId,
-        fromName: player.name,
-        toId: toPlayer.id,
-        toName: toPlayer.name,
-        offerCash,
-        offerItems,
-        requestCash,
-        requestItems,
-        status: 'pending',
-        createdAt: now,
-        expiresAt: now + OFFER_TTL_MS
-      });
-      this.touch();
-      cb?.({ ok: true });
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'market:respond_trade') {
-      if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
-      this.pruneExpiredOffers();
-      const offer = gs.offers.find(
-        (o) => o.id === payload?.offerId && o.toId === playerId && o.status === 'pending'
-      );
-      if (!offer) {
-        cb?.({ ok: false, error: 'انتهت صلاحية العرض أو لم يعد متاحاً' });
-        this.broadcastRoom();
-        return;
-      }
-      if (!payload?.accept) {
-        offer.status = 'rejected';
-        this.touch();
-        cb?.({ ok: true });
-        this.broadcastRoom();
-        return;
-      }
-
-      const res = validateAndExecuteTrade(
-        { cash: gs.cash[offer.fromId] ?? 0, inventory: gs.inventories[offer.fromId] ?? {} },
-        { cash: gs.cash[offer.toId] ?? 0, inventory: gs.inventories[offer.toId] ?? {} },
-        {
-          offerCash: offer.offerCash,
-          offerItems: offer.offerItems,
-          requestCash: offer.requestCash,
-          requestItems: offer.requestItems
-        }
-      );
-      if (!res.ok || !res.nextFrom || !res.nextTo) {
-        offer.status = 'cancelled';
-        cb?.({ ok: false, error: res.error ?? 'تعذر إتمام الصفقة لتغير الرصيد' });
-        this.broadcastRoom();
-        return;
-      }
-
-      gs.cash[offer.fromId] = res.nextFrom.cash;
-      gs.inventories[offer.fromId] = res.nextFrom.inventory;
-      gs.cash[offer.toId] = res.nextTo.cash;
-      gs.inventories[offer.toId] = res.nextTo.inventory;
-      offer.status = 'accepted';
-
-      const itemById = new Map(gs.roundItems.map((i) => [i.id, i]));
-      const describeSide = (c: number, items: Record<string, number>) => {
-        const parts: string[] = [];
-        if (c > 0) parts.push(`${c} ريال`);
-        for (const [itemId, q] of Object.entries(items)) {
-          if (q > 0) parts.push(`${itemById.get(itemId)?.emoji ?? ''} ${itemById.get(itemId)?.name ?? itemId} ×${q}`);
-        }
-        return parts.join(' + ') || 'بدون مقابل';
-      };
-      gs.tradeFeed.unshift({
-        id: genId(),
-        text: `صفقة تمت 🤝: ${offer.fromName} (${describeSide(offer.offerCash, offer.offerItems)}) ⇄ ${offer.toName} (${describeSide(offer.requestCash, offer.requestItems)})`,
-        ts: Date.now()
-      });
-      gs.tradeFeed = gs.tradeFeed.slice(0, 12);
-
-      this.touch();
-      cb?.({ ok: true });
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'market:cancel_trade') {
-      if (!gs || gs.gameId !== 'trading_market' || gs.phase !== 'trading') return;
-      this.pruneExpiredOffers();
-      const offer = gs.offers.find(
-        (o) => o.id === payload?.offerId && o.fromId === playerId && o.status === 'pending'
-      );
-      if (!offer) return;
-      offer.status = 'cancelled';
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    // === GAME 7: AL-HADHB COURT (REALISTIC COURTROOM) ===
+    // === AL-HADHB COURT ===
     if (event === 'court:submit_brief') {
       if (!gs || gs.gameId !== 'al_hadhb_court' || gs.phase !== 'indictment') return;
       const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 260) : '';
@@ -1622,7 +1617,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 8: TABOO ===
+    // === TABOO ===
     if (event === 'taboo:shuffle_teams') {
       if (!isHost || !gs || gs.gameId !== 'taboo' || gs.phase !== 'setup') return;
       const activeIds = this.getConnectedPlayers().map((p) => p.id);
@@ -1702,15 +1697,23 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 9: TIME BOMB ===
-    if (event === 'bomb:pass') {
+    // === TIME BOMB (SYNCHRONIZED COUNTDOWN + TYPED DEDUP) ===
+    if (event === 'bomb:submit_answer') {
       if (!gs || gs.gameId !== 'time_bomb' || gs.phase !== 'active') return;
-      if (playerId !== gs.bombHolderId) return;
-      const now = Date.now();
-      if (now < gs.receiveLockedUntil) {
-        cb?.({ ok: false, error: 'قل إجابتك أولاً قبل التمرير!' });
+      if (playerId !== gs.bombHolderId) {
+        cb?.({ ok: false, error: 'القنبلة ليست في يدك الآن' });
         return;
       }
+      const rawAnswer = typeof payload?.answer === 'string' ? payload.answer.trim().slice(0, 60) : '';
+      if (rawAnswer.length < 2) {
+        cb?.({ ok: false, error: 'اكتب إجابة واضحة من حرفين على الأقل!' });
+        return;
+      }
+      if (isTimeBombDuplicateAnswer(rawAnswer, gs.previousAnswers)) {
+        cb?.({ ok: false, error: 'هذه الإجابة سبق ذكرها أو تشابه إجابة سابقة! اكتب إجابة مختلفة' });
+        return;
+      }
+
       const connected = this.getConnectedPlayers();
       const others = connected.filter((p) => p.id !== playerId);
       if (others.length === 0) return;
@@ -1721,10 +1724,12 @@ export class HostGameEngine {
         nextTargetId = connected[(myIdx + 1) % connected.length].id;
       }
 
+      const now = Date.now();
+      gs.previousAnswers.push({ playerId, playerName: player.name, answer: rawAnswer });
+      gs.lastAnswerText = rawAnswer;
       gs.lastPasserId = playerId;
       gs.bombHolderId = nextTargetId;
       gs.passCount += 1;
-      gs.receiveLockedUntil = now + 800;
       gs.vetoWindowEndsAt = now + 2500;
       gs.vetoVoterIds = [];
       gs.vetoAlert = undefined;
@@ -1744,11 +1749,14 @@ export class HostGameEngine {
       }
       const threshold = getTimeBombVetoThreshold(this.getConnectedPlayers().length);
       if (gs.vetoVoterIds.length >= threshold) {
+        if (gs.previousAnswers.length > 0 && gs.previousAnswers[gs.previousAnswers.length - 1].playerId === gs.lastPasserId) {
+          gs.previousAnswers.pop();
+        }
         gs.bombHolderId = gs.lastPasserId;
         gs.lastPasserId = undefined;
+        gs.lastAnswerText = undefined;
         gs.vetoWindowEndsAt = 0;
         gs.vetoVoterIds = [];
-        gs.receiveLockedUntil = now + 800;
         gs.vetoAlert = '🚫 تم رفض الإجابة! ارتدت القنبلة إليك!';
       }
       this.touch();
@@ -1756,96 +1764,7 @@ export class HostGameEngine {
       return;
     }
 
-    // === GAME 10: WHISPER CHAIN ===
-    if (event === 'whisper:submit_rumor') {
-      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'write_rumor') return;
-      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 160) : '';
-      if (text.length < 4) {
-        cb?.({ ok: false, error: 'اكتب إشاعة واضحة من ٤ أحرف على الأقل' });
-        return;
-      }
-      const chain = gs.chains.find((c) => c.originPlayerId === playerId);
-      if (!chain) return;
-      chain.steps[0] = { stepIndex: 0, authorId: playerId, text };
-      cb?.({ ok: true });
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'whisper:open_flash') {
-      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'relay_step') return;
-      const chain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === playerId);
-      if (!chain || gs.flashOpenedAt[playerId]) return;
-      const now = Date.now();
-      gs.flashOpenedAt[playerId] = now;
-      gs.flashExpiresAt[playerId] = now + 14000;
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'whisper:close_flash') {
-      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'relay_step') return;
-      if (!gs.flashOpenedAt[playerId]) return;
-      gs.flashExpiresAt[playerId] = Date.now() - 1;
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'whisper:submit_rewrite') {
-      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'relay_step') return;
-      const chain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === playerId);
-      if (!chain) return;
-      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 160) : '';
-      if (text.length < 2) {
-        cb?.({ ok: false, error: 'أعد كتابة ما تذكرته أولاً' });
-        return;
-      }
-      chain.steps[gs.currentStep] = { stepIndex: gs.currentStep, authorId: playerId, text };
-      cb?.({ ok: true });
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'whisper:next_chain') {
-      if (!isHost || !gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'reveal_chains') return;
-      if (gs.revealChainIndex + 1 < gs.chains.length) {
-        gs.revealChainIndex += 1;
-        this.enterTimerlessPhase();
-        this.broadcastRoom();
-      } else {
-        this.beginWhisperAwardVote();
-      }
-      return;
-    }
-
-    if (event === 'whisper:vote_awards') {
-      if (!gs || gs.gameId !== 'whisper_chain' || gs.phase !== 'vote_awards') return;
-      const distortedChainId =
-        typeof payload?.distortedChainId === 'string' ? payload.distortedChainId : '';
-      const memoryPlayerId =
-        typeof payload?.memoryPlayerId === 'string' ? payload.memoryPlayerId : '';
-      if (distortedChainId && gs.chains.some((c) => c.chainId === distortedChainId)) {
-        gs.distortedVotes[playerId] = distortedChainId;
-      }
-      if (memoryPlayerId && memoryPlayerId !== playerId && this.room.players.some((p) => p.id === memoryPlayerId)) {
-        gs.memoryVotes[playerId] = memoryPlayerId;
-      }
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    // === GAME 11: CODENAMES ===
+    // === CODENAMES ===
     if (event === 'codenames:shuffle_teams') {
       if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
       const activeIds = this.getConnectedPlayers().map((p) => p.id);
@@ -1943,9 +1862,7 @@ export class HostGameEngine {
 
       if (tile.color === gs.activeTeam) {
         for (const p of this.room.players) {
-          if (gs.teams[p.id] === gs.activeTeam) {
-            p.score += 20;
-          }
+          if (gs.teams[p.id] === gs.activeTeam) p.score += 20;
         }
         const remainingOwn = gs.board.filter((t) => t.color === gs.activeTeam && !t.revealed).length;
         if (remainingOwn === 0) {
@@ -1958,29 +1875,26 @@ export class HostGameEngine {
           );
           return;
         }
-        gs.turnNotice = `🎯 كلمة صحيحة! (+٢٠ للفريق)`;
+        gs.turnNotice = '🎯 كلمة صحيحة! (+٢٠ للفريق)';
         this.broadcastRoom();
         return;
       }
 
       if (tile.color === 'neutral') {
-        this.switchCodenamesTurn(`كلمة محايدة! انتقل الدور للفريق الآخر`);
+        this.switchCodenamesTurn('كلمة محايدة! انتقل الدور للفريق الآخر');
         return;
       }
 
-      // Opposing team's card
       const otherTeam: CodenamesTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
       for (const p of this.room.players) {
-        if (gs.teams[p.id] === otherTeam) {
-          p.score += 20;
-        }
+        if (gs.teams[p.id] === otherTeam) p.score += 20;
       }
       const remainingOther = gs.board.filter((t) => t.color === otherTeam && !t.revealed).length;
       if (remainingOther === 0) {
         this.finishCodenamesRound(otherTeam, 'words');
         return;
       }
-      this.switchCodenamesTurn(`كشفتم كلمة الخصم (+٢٠ لهم)! انتقل الدور`);
+      this.switchCodenamesTurn('كشفتم كلمة الخصم (+٢٠ لهم)! انتقل الدور');
       return;
     }
 
@@ -1994,6 +1908,437 @@ export class HostGameEngine {
       }
       cb?.({ ok: true });
       this.switchCodenamesTurn('تم إنهاء الدور، الآن دور الفريق الآخر');
+      return;
+    }
+
+    // === NEW GAME: HERD MENTALITY ===
+    if (event === 'herd:submit_answer') {
+      if (!gs || gs.gameId !== 'herd_mentality' || gs.phase !== 'answer') return;
+      const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 60) : '';
+      if (text.length < 1) {
+        cb?.({ ok: false, error: 'اكتب إجابة قصيرة أولاً' });
+        return;
+      }
+      gs.answers[playerId] = text;
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'herd:merge_groups') {
+      if (!isHost || !gs || gs.gameId !== 'herd_mentality' || gs.phase !== 'cluster_review') return;
+      const sourceId = typeof payload?.sourceClusterId === 'string' ? payload.sourceClusterId : '';
+      const targetId = typeof payload?.targetClusterId === 'string' ? payload.targetClusterId : '';
+      if (!sourceId || !targetId || sourceId === targetId) return;
+      gs.clusters = mergeHerdClusters(gs.clusters, sourceId, targetId);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'herd:confirm_results') {
+      if (!isHost || !gs || gs.gameId !== 'herd_mentality' || gs.phase !== 'cluster_review') return;
+      this.finishHerdMentalityRound();
+      return;
+    }
+
+    // === NEW GAME: MIND READER ===
+    if (event === 'mind:star_pick') {
+      if (!gs || gs.gameId !== 'mind_reader' || gs.phase !== 'star_pick') return;
+      if (playerId !== gs.starId) return;
+      const pickIndex = Math.floor(Number(payload?.pickIndex));
+      if (!Number.isFinite(pickIndex) || pickIndex < 0 || pickIndex > 3) return;
+      gs.starPickIndex = pickIndex;
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'mind:guess') {
+      if (!gs || gs.gameId !== 'mind_reader' || gs.phase !== 'guess') return;
+      if (playerId === gs.starId) return;
+      const pickIndex = Math.floor(Number(payload?.pickIndex));
+      if (!Number.isFinite(pickIndex) || pickIndex < 0 || pickIndex > 3) return;
+      gs.guesses[playerId] = pickIndex;
+      cb?.({ ok: true });
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    // === NEW GAME: CATEGORIES STOP (حرف وفئة — بس!) ===
+    if (event === 'categories:toggle_category') {
+      if (!isHost || !gs || gs.gameId !== 'categories_stop' || gs.phase !== 'setup') return;
+      const catId = typeof payload?.categoryId === 'string' ? payload.categoryId : '';
+      if (!CATEGORIES_STOP_LIST.some((c) => c.id === catId)) return;
+      if (gs.selectedCategoryIds.includes(catId)) {
+        if (gs.selectedCategoryIds.length <= 4) {
+          cb?.({ ok: false, error: 'اختر ٤ فئات بالضبط؛ اضغط على فئة أخرى لإضافتها بدلاً من الحذف المباشر' });
+          return;
+        }
+        gs.selectedCategoryIds = gs.selectedCategoryIds.filter((id) => id !== catId);
+      } else {
+        if (gs.selectedCategoryIds.length >= 4) {
+          gs.selectedCategoryIds = [...gs.selectedCategoryIds.slice(1), catId];
+        } else {
+          gs.selectedCategoryIds.push(catId);
+        }
+      }
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'categories:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'categories_stop' || gs.phase !== 'setup') return;
+      if (gs.selectedCategoryIds.length !== 4) {
+        cb?.({ ok: false, error: 'يجب اختيار ٤ فئات بالضبط' });
+        return;
+      }
+      cb?.({ ok: true });
+      this.beginCategoriesPlay();
+      return;
+    }
+
+    if (event === 'categories:update_draft') {
+      if (!gs || gs.gameId !== 'categories_stop' || gs.phase !== 'play') return;
+      const drafts = payload?.drafts as Record<string, unknown> | undefined;
+      if (!drafts || typeof drafts !== 'object') return;
+      const clean: Record<string, string> = {};
+      for (const catId of gs.selectedCategoryIds) {
+        clean[catId] = typeof drafts[catId] === 'string' ? String(drafts[catId]).slice(0, 40) : '';
+      }
+      gs.drafts[playerId] = clean;
+      return;
+    }
+
+    if (event === 'categories:stop_round') {
+      if (!gs || gs.gameId !== 'categories_stop' || gs.phase !== 'play') return;
+      const drafts = (payload?.drafts as Record<string, unknown> | undefined) ?? gs.drafts[playerId] ?? {};
+      const clean: Record<string, string> = {};
+      for (const catId of gs.selectedCategoryIds) {
+        const val = typeof drafts[catId] === 'string' ? String(drafts[catId]).trim().slice(0, 40) : '';
+        if (val.length < 2) {
+          cb?.({ ok: false, error: 'املأ جميع الفئات الأربع بكلمات واضحة قبل الضغط على بس!' });
+          return;
+        }
+        clean[catId] = val;
+      }
+      gs.drafts[playerId] = clean;
+      gs.stoppedById = playerId;
+      gs.stoppedByName = player.name;
+      cb?.({ ok: true });
+      this.beginCategoriesReview();
+      return;
+    }
+
+    if (event === 'categories:toggle_veto') {
+      if (!isHost || !gs || gs.gameId !== 'categories_stop' || gs.phase !== 'review') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      const catId = typeof payload?.categoryId === 'string' ? payload.categoryId : '';
+      if (!targetId || !gs.selectedCategoryIds.includes(catId)) return;
+      const key = `${targetId}::${catId}`;
+      if (gs.vetoedKeys.includes(key)) {
+        gs.vetoedKeys = gs.vetoedKeys.filter((k) => k !== key);
+      } else {
+        gs.vetoedKeys.push(key);
+      }
+      this.recomputeCategoriesReview(gs);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'categories:confirm_results') {
+      if (!isHost || !gs || gs.gameId !== 'categories_stop' || gs.phase !== 'review') return;
+      this.finishCategoriesRound();
+      return;
+    }
+
+    // === NEW GAME: CHESS CLOCK ===
+    if (event === 'chess:shuffle_teams') {
+      if (!isHost || !gs || gs.gameId !== 'chess_clock' || gs.phase !== 'setup') return;
+      gs.teams = balanceTwoTeams(this.getConnectedPlayers().map((p) => p.id), 'gold', 'purple');
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'chess:swap_team') {
+      if (!isHost || !gs || gs.gameId !== 'chess_clock' || gs.phase !== 'setup') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!gs.teams[targetId]) return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const currentTeam = gs.teams[targetId];
+      if (activeIds.filter((id) => gs.teams[id] === currentTeam).length <= 2) {
+        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
+        return;
+      }
+      gs.teams[targetId] = currentTeam === 'gold' ? 'purple' : 'gold';
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'chess:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'chess_clock' || gs.phase !== 'setup') return;
+      this.beginChessClockDuel();
+      return;
+    }
+
+    if (event === 'chess:pass_turn') {
+      if (!gs || gs.gameId !== 'chess_clock' || gs.phase !== 'duel') return;
+      if (gs.teams[playerId] !== gs.activeTeam) return;
+      const now = Date.now();
+      const elapsed = Math.max(0, now - gs.turnStartedAt);
+      const nextRemaining = Math.max(0, gs.clocksMs[gs.activeTeam] - elapsed);
+      gs.clocksMs[gs.activeTeam] = nextRemaining;
+      if (nextRemaining <= 0) {
+        this.finishChessClockRound(gs.activeTeam);
+        return;
+      }
+
+      const prevTeam = gs.activeTeam;
+      const nextTeam: ChessClockTeam = prevTeam === 'gold' ? 'purple' : 'gold';
+      gs.lastPasserTeam = prevTeam;
+      gs.activeTeam = nextTeam;
+      gs.passCount += 1;
+      gs.rejectCooldownUntil = now + 3000;
+      gs.lastActionNotice = `⏱️ انتقل الدور إلى الفريق ${nextTeam === 'gold' ? 'الذهبي 🟡' : 'البنفسجي 🟣'}`;
+
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const nextTeamIds = activeIds.filter((id) => gs.teams[id] === nextTeam);
+      advanceRoleRound(this.room.roleHistory);
+      const nextSpeaker = pickBalancedRolePlayer(
+        nextTeamIds.length > 0 ? nextTeamIds : activeIds,
+        'describer',
+        this.room.roleHistory
+      );
+      saveRoleAssignment(this.room.roleHistory, 'describer', nextSpeaker);
+      gs.activeSpeakerId = nextSpeaker;
+
+      const { item, resetPool } = selectUnseenItem(CHESS_CLOCK_PROMPTS, this.room.playedHistory.chess_clock);
+      this.emitHistoryUpdate('chess_clock', item.id, resetPool);
+      gs.prompt = item.text;
+
+      this.scheduleChessClockActiveTimer(gs);
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'chess:reject_pass') {
+      if (!gs || gs.gameId !== 'chess_clock' || gs.phase !== 'duel') return;
+      const now = Date.now();
+      if (!gs.lastPasserTeam || now > gs.rejectCooldownUntil) return;
+      if (gs.teams[playerId] === gs.lastPasserTeam) return;
+
+      const elapsed = Math.max(0, now - gs.turnStartedAt);
+      gs.clocksMs[gs.activeTeam] = Math.max(1000, gs.clocksMs[gs.activeTeam] - elapsed);
+      gs.activeTeam = gs.lastPasserTeam;
+      gs.lastPasserTeam = undefined;
+      gs.rejectCooldownUntil = 0;
+      gs.lastActionNotice = '🚨 مرفوضة! عادت الساعة إلى الفريق المخطئ';
+
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const backTeamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
+      gs.activeSpeakerId = pickBalancedRolePlayer(
+        backTeamIds.length > 0 ? backTeamIds : activeIds,
+        'describer',
+        this.room.roleHistory
+      );
+
+      this.scheduleChessClockActiveTimer(gs);
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    // === NEW GAME: POISON HONEY ===
+    if (event === 'poison:shuffle_teams') {
+      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
+      gs.teams = balanceTwoTeams(this.getConnectedPlayers().map((p) => p.id), 'honey', 'wasp');
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'poison:swap_team') {
+      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!gs.teams[targetId]) return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const currentTeam = gs.teams[targetId];
+      if (activeIds.filter((id) => gs.teams[id] === currentTeam).length <= 2) {
+        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
+        return;
+      }
+      gs.teams[targetId] = currentTeam === 'honey' ? 'wasp' : 'honey';
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'poison:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
+      this.beginPoisonPlant('honey');
+      return;
+    }
+
+    if (event === 'poison:toggle_card') {
+      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'plant') return;
+      if (gs.teams[playerId] !== gs.placingTeam) return;
+      const idx = Math.floor(Number(payload?.index));
+      if (idx < 0 || idx >= gs.cards.length) return;
+      if (gs.selectedPoisonIndices.includes(idx)) {
+        gs.selectedPoisonIndices = gs.selectedPoisonIndices.filter((i) => i !== idx);
+      } else {
+        if (gs.selectedPoisonIndices.length >= gs.poisonCountRequired) {
+          gs.selectedPoisonIndices = [...gs.selectedPoisonIndices.slice(1), idx];
+        } else {
+          gs.selectedPoisonIndices.push(idx);
+        }
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'poison:lock_trap') {
+      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'plant') return;
+      if (gs.teams[playerId] !== gs.placingTeam) return;
+      if (gs.selectedPoisonIndices.length !== gs.poisonCountRequired) {
+        cb?.({ ok: false, error: `اختر ${gs.poisonCountRequired} بطاقة لزرع السمّ أولاً` });
+        return;
+      }
+      gs.cards.forEach((c, idx) => {
+        c.isPoison = gs.selectedPoisonIndices.includes(idx);
+      });
+      cb?.({ ok: true });
+      this.beginPoisonTaste();
+      return;
+    }
+
+    if (event === 'poison:taste_card') {
+      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'taste') return;
+      if (gs.teams[playerId] !== gs.tastingTeam) return;
+      const idx = Math.floor(Number(payload?.index));
+      const card = gs.cards[idx];
+      if (!card || card.revealed) return;
+      card.revealed = true;
+
+      if (card.isPoison) {
+        gs.hitPoison = true;
+        gs.bankedTurnPoints = 0;
+        gs.teamScores[gs.placingTeam] += 40;
+        gs.lastActionNotice = '☠️ تذوقوا السمّ! كسب الفريق الزارع +٤٠ نقطة';
+        this.finishPoisonTurn(0, 40);
+        return;
+      }
+
+      gs.eatenSafeCount += 1;
+      gs.bankedTurnPoints += 30;
+      const totalSafe = gs.cards.length - gs.poisonCountRequired;
+      if (gs.eatenSafeCount >= totalSafe) {
+        const finalPts = gs.bankedTurnPoints + 40;
+        gs.teamScores[gs.tastingTeam] += finalPts;
+        gs.lastActionNotice = `🍯 اكتمل العسل الصافي! +${finalPts} نقطة (شاملة +٤٠ بونص!)`;
+        this.finishPoisonTurn(finalPts, 0);
+        return;
+      }
+
+      gs.lastActionNotice = `🍯 بطاقة عسل آمنة! الرصيد الحالي: +${gs.bankedTurnPoints}`;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'poison:bank_points') {
+      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'taste') return;
+      if (gs.teams[playerId] !== gs.tastingTeam) return;
+      if (gs.eatenSafeCount < 1) {
+        cb?.({ ok: false, error: 'تذوق بطاقة واحدة على الأقل قبل حفظ النقاط' });
+        return;
+      }
+      const earned = gs.bankedTurnPoints;
+      gs.teamScores[gs.tastingTeam] += earned;
+      gs.lastActionNotice = `🏦 حفظ الفريق +${earned} نقطة قبل ملامسة السمّ!`;
+      cb?.({ ok: true });
+      this.finishPoisonTurn(earned, 0);
+      return;
+    }
+
+    // === NEW GAME: SAFE CRACK ===
+    if (event === 'safe:shuffle_teams') {
+      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
+      gs.teams = balanceTwoTeams(this.getConnectedPlayers().map((p) => p.id), 'red', 'blue');
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'safe:swap_team') {
+      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!gs.teams[targetId]) return;
+      const activeIds = this.getConnectedPlayers().map((p) => p.id);
+      const currentTeam = gs.teams[targetId];
+      if (activeIds.filter((id) => gs.teams[id] === currentTeam).length <= 2) {
+        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
+        return;
+      }
+      gs.teams[targetId] = currentTeam === 'red' ? 'blue' : 'red';
+      cb?.({ ok: true });
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'safe:start_round') {
+      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
+      this.beginSafeCrackRace();
+      return;
+    }
+
+    if (event === 'safe:submit_guess') {
+      if (!gs || gs.gameId !== 'safe_crack' || gs.phase !== 'race') return;
+      const team = gs.teams[playerId];
+      if (!team) return;
+      const code = normalizeFourDigitCode(payload?.code);
+      if (!code) {
+        cb?.({ ok: false, error: 'أدخل ٤ أرقام مختلفة (مثال: ٣٨١٤)' });
+        return;
+      }
+      const secret = team === 'red' ? gs.redSecretCode : gs.blueSecretCode;
+      const { bulls, cows } = evaluateSafeCrackGuess(secret, code);
+      const attempt: SafeCrackAttemptView = { code, bulls, cows, byName: player.name };
+      if (team === 'red') {
+        gs.redAttempts.unshift(attempt);
+      } else {
+        gs.blueAttempts.unshift(attempt);
+      }
+      cb?.({ ok: true });
+      this.touch();
+
+      if (bulls === 4) {
+        if (team === 'red') gs.redCracked = true;
+        else gs.blueCracked = true;
+        this.finishSafeCrackRound(team);
+        return;
+      }
+      this.broadcastRoom();
     }
   }
 
@@ -2027,23 +2372,22 @@ export class HostGameEngine {
           return playerId !== gs.murdererId && playerId !== gs.eyewitnessId;
         }
         return false;
-      case 'trading_market':
-        return gs.phase === 'leaks';
       case 'al_hadhb_court':
         if (gs.phase === 'indictment') return true;
         if (gs.phase === 'verdict') {
           return playerId === gs.judgeId || gs.jurorIds.includes(playerId);
         }
         return false;
-      case 'whisper_chain':
-        if (gs.phase === 'write_rumor') return gs.chains.some((c) => c.originPlayerId === playerId);
-        if (gs.phase === 'relay_step') return gs.chains.some((c) => c.assigneeOrder[gs.currentStep] === playerId);
-        if (gs.phase === 'vote_awards') return true;
-        return false;
       case 'codenames':
         if (gs.phase === 'clue') {
           return playerId === (gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId);
         }
+        return false;
+      case 'herd_mentality':
+        return gs.phase === 'answer';
+      case 'mind_reader':
+        if (gs.phase === 'star_pick') return playerId === gs.starId;
+        if (gs.phase === 'guess') return playerId !== gs.starId;
         return false;
       default:
         return false;
@@ -2079,15 +2423,17 @@ export class HostGameEngine {
         if (gs.phase === 'guess') return playerId === gs.transmitterId || gs.guesses[playerId] !== undefined;
         return false;
       case 'crime_scene':
-        if (gs.phase === 'night') return gs.readyNightIds.includes(playerId);
+        if (gs.phase === 'night') {
+          if (playerId === gs.murdererId) {
+            return gs.murdererConfirmedCrime && gs.readyNightIds.includes(playerId);
+          }
+          return gs.readyNightIds.includes(playerId);
+        }
         if (gs.phase === 'clue_1') return playerId !== gs.eyewitnessId || gs.selectedClues.length >= 2;
         if (gs.phase === 'clue_2') return playerId !== gs.eyewitnessId || gs.selectedClues.length >= 3;
         if (gs.phase === 'dual_vote') {
           return playerId === gs.murdererId || playerId === gs.eyewitnessId || Boolean(gs.votes[playerId]);
         }
-        return false;
-      case 'trading_market':
-        if (gs.phase === 'leaks') return gs.readyLeakIds.includes(playerId);
         return false;
       case 'al_hadhb_court':
         if (gs.phase === 'indictment') return Boolean(gs.briefs[playerId]);
@@ -2096,24 +2442,17 @@ export class HostGameEngine {
           return Boolean(gs.verdicts[playerId]);
         }
         return false;
-      case 'whisper_chain':
-        if (gs.phase === 'write_rumor') {
-          const c = gs.chains.find((ch) => ch.originPlayerId === playerId);
-          return Boolean(c?.steps[0]);
-        }
-        if (gs.phase === 'relay_step') {
-          const c = gs.chains.find((ch) => ch.assigneeOrder[gs.currentStep] === playerId);
-          return !c || Boolean(c.steps[gs.currentStep]);
-        }
-        if (gs.phase === 'vote_awards') {
-          return Boolean(gs.distortedVotes[playerId]) && Boolean(gs.memoryVotes[playerId]);
-        }
-        return false;
       case 'codenames':
         if (gs.phase === 'clue') {
           const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
           return playerId !== activeSpy || Boolean(gs.activeClue);
         }
+        return false;
+      case 'herd_mentality':
+        return gs.phase === 'answer' && gs.answers[playerId] !== undefined;
+      case 'mind_reader':
+        if (gs.phase === 'star_pick') return playerId !== gs.starId || gs.starPickIndex !== undefined;
+        if (gs.phase === 'guess') return playerId === gs.starId || gs.guesses[playerId] !== undefined;
         return false;
       default:
         return false;
@@ -2261,6 +2600,7 @@ export class HostGameEngine {
         gs.phase === 'round_result';
       const showAccomplice =
         myRole === 'murderer' || myRole === 'accomplice' || gs.phase === 'round_result';
+      const murdererProfile = gs.profiles.find((p) => p.playerId === gs.murdererId);
 
       return {
         gameId: 'crime_scene',
@@ -2272,32 +2612,15 @@ export class HostGameEngine {
         accompliceId: showAccomplice ? gs.accompliceId : undefined,
         accompliceName: showAccomplice && gs.accompliceId ? findName(gs.accompliceId) : undefined,
         trueCrimeTool: showMurderTeam ? gs.trueCrimeTool : undefined,
+        murdererToolOptions: myRole === 'murderer' ? gs.murdererToolOptions : undefined,
+        murdererEvidenceOptions: myRole === 'murderer' ? gs.murdererEvidenceOptions : undefined,
+        murdererSelectedTool: myRole === 'murderer' ? murdererProfile?.tool : undefined,
+        murdererSelectedEvidence: myRole === 'murderer' ? murdererProfile?.evidence : undefined,
+        murdererConfirmedCrime: myRole === 'murderer' ? gs.murdererConfirmedCrime : undefined,
         profiles: gs.profiles,
         forensicTiles: gs.forensicTiles,
         selectedClues: gs.selectedClues,
         myVote: gs.votes[viewerId],
-        roundResult: gs.roundResult
-      };
-    }
-
-    if (gs.gameId === 'trading_market') {
-      this.pruneExpiredOffers();
-      return {
-        gameId: 'trading_market',
-        phase: gs.phase,
-        roundItems: gs.roundItems,
-        myLeak: gs.leaks[viewerId] ?? { itemId: '', itemName: '', text: '' },
-        myCash: gs.cash[viewerId] ?? 0,
-        myInventory: gs.inventories[viewerId] ?? {},
-        allPortfolios: this.room.players.map((p) => ({
-          playerId: p.id,
-          playerName: p.name,
-          avatar: p.avatar,
-          itemCount: Object.values(gs.inventories[p.id] ?? {}).reduce((a, b) => a + b, 0)
-        })),
-        incomingOffers: gs.offers.filter((o) => o.toId === viewerId && o.status === 'pending'),
-        outgoingOffers: gs.offers.filter((o) => o.fromId === viewerId && o.status === 'pending'),
-        tradeFeed: gs.tradeFeed,
         roundResult: gs.roundResult
       };
     }
@@ -2400,60 +2723,16 @@ export class HostGameEngine {
         amIHolder: viewerId === gs.bombHolderId,
         prompt: gs.prompt,
         passCount: gs.passCount,
-        canPassNow: viewerId === gs.bombHolderId && now >= gs.receiveLockedUntil,
+        previousAnswers: gs.previousAnswers,
+        lastPasserId: gs.lastPasserId,
+        lastPasserName: gs.lastPasserId ? findName(gs.lastPasserId) : undefined,
+        lastAnswerText: gs.lastAnswerText,
         vetoActive,
         canVeto: vetoActive && viewerId !== gs.lastPasserId,
         vetoCount: gs.vetoVoterIds.length,
         vetoThreshold,
         alreadyVetoed: gs.vetoVoterIds.includes(viewerId),
-        lastPasserId: gs.lastPasserId,
-        lastPasserName: gs.lastPasserId ? findName(gs.lastPasserId) : undefined,
         vetoAlert: gs.vetoAlert,
-        roundResult: gs.roundResult
-      };
-    }
-
-    if (gs.gameId === 'whisper_chain') {
-      const mapChain = (c: WhisperChainInternal): WhisperChainView => ({
-        chainId: c.chainId,
-        originPlayerId: c.originPlayerId,
-        originPlayerName: findName(c.originPlayerId),
-        steps: c.steps
-          .filter(Boolean)
-          .map((s) => ({
-            stepIndex: s.stepIndex,
-            authorId: s.authorId,
-            authorName: findName(s.authorId),
-            authorAvatar: findAvatar(s.authorId),
-            text: s.text
-          }))
-      });
-
-      const myOriginChain = gs.chains.find((c) => c.originPlayerId === viewerId);
-      const myStepChain = gs.chains.find((c) => c.assigneeOrder[gs.currentStep] === viewerId);
-      const prevStep = myStepChain?.steps[gs.currentStep - 1];
-      const openedAt = gs.flashOpenedAt[viewerId];
-      const expiresAt = gs.flashExpiresAt[viewerId];
-      const canSeeFlash = Boolean(openedAt && expiresAt && Date.now() <= expiresAt);
-
-      return {
-        gameId: 'whisper_chain',
-        phase: gs.phase,
-        currentStep: gs.currentStep,
-        totalSteps: gs.totalSteps,
-        myRumor: myOriginChain?.steps[0]?.text,
-        incomingText:
-          gs.phase === 'relay_step' && canSeeFlash && prevStep ? prevStep.text : undefined,
-        flashOpenedAt: openedAt,
-        flashExpiresAt: expiresAt,
-        myStepSubmitted: Boolean(myStepChain?.steps[gs.currentStep]),
-        revealedChains:
-          gs.phase === 'reveal_chains' || gs.phase === 'vote_awards' || gs.phase === 'round_result'
-            ? gs.chains.map(mapChain)
-            : undefined,
-        revealChainIndex: gs.revealChainIndex,
-        myDistortedVoteChainId: gs.distortedVotes[viewerId],
-        myMemoryVotePlayerId: gs.memoryVotes[viewerId],
         roundResult: gs.roundResult
       };
     }
@@ -2489,13 +2768,156 @@ export class HostGameEngine {
       };
     }
 
+    if (gs.gameId === 'herd_mentality') {
+      return {
+        gameId: 'herd_mentality',
+        phase: gs.phase,
+        prompt: gs.prompt,
+        category: gs.category,
+        myAnswer: gs.answers[viewerId],
+        clusters: gs.phase !== 'answer' ? gs.clusters : undefined,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'mind_reader') {
+      const isStar = viewerId === gs.starId;
+      const myPickIndex = isStar ? gs.starPickIndex : gs.guesses[viewerId];
+      return {
+        gameId: 'mind_reader',
+        phase: gs.phase,
+        starId: gs.starId,
+        starName: findName(gs.starId),
+        starAvatar: findAvatar(gs.starId),
+        isStar,
+        prompt: gs.prompt,
+        options: gs.options,
+        myPickIndex,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'categories_stop') {
+      const selectedCats = gs.selectedCategoryIds
+        .map((id) => CATEGORIES_STOP_LIST.find((c) => c.id === id))
+        .filter((c): c is (typeof CATEGORIES_STOP_LIST)[number] => Boolean(c));
+      const reviewRows =
+        gs.phase === 'review' && gs.reviewSnapshot
+          ? this.getConnectedPlayers().map((p) => ({
+              playerId: p.id,
+              playerName: p.name,
+              avatar: p.avatar,
+              cells: gs.reviewSnapshot!.cellsByPlayer[p.id] ?? {},
+              roundTotal: gs.reviewSnapshot!.roundTotals[p.id] ?? 0
+            }))
+          : undefined;
+
+      return {
+        gameId: 'categories_stop',
+        phase: gs.phase,
+        letter: gs.letter,
+        availableCategories: CATEGORIES_STOP_LIST.map((c) => ({ id: c.id, label: c.label })),
+        selectedCategoryIds: gs.selectedCategoryIds,
+        categories: selectedCats.map((c) => ({ id: c.id, label: c.label, placeholder: c.placeholder })),
+        myDraft: gs.drafts[viewerId] ?? {},
+        stoppedById: gs.stoppedById,
+        stoppedByName: gs.stoppedByName,
+        reviewRows,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'chess_clock') {
+      return {
+        gameId: 'chess_clock',
+        phase: gs.phase,
+        teams: gs.teams,
+        myTeam: gs.teams[viewerId] ?? 'gold',
+        activeTeam: gs.activeTeam,
+        activeSpeakerId: gs.activeSpeakerId,
+        activeSpeakerName: findName(gs.activeSpeakerId),
+        isActiveSpeaker: viewerId === gs.activeSpeakerId,
+        prompt: gs.prompt,
+        clocksMs: gs.clocksMs,
+        turnStartedAt: gs.turnStartedAt,
+        lastPasserTeam: gs.lastPasserTeam,
+        rejectCooldownUntil: gs.rejectCooldownUntil,
+        passCount: gs.passCount,
+        lastActionNotice: gs.lastActionNotice,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'poison_honey') {
+      const myTeam = gs.teams[viewerId] ?? 'honey';
+      const isPlacingTeam = myTeam === gs.placingTeam;
+      const isTastingTeam = myTeam === gs.tastingTeam;
+      const showSecrets = isPlacingTeam || gs.phase === 'turn_result' || gs.phase === 'round_result';
+      return {
+        gameId: 'poison_honey',
+        phase: gs.phase,
+        teams: gs.teams,
+        myTeam,
+        teamScores: gs.teamScores,
+        placingTeam: gs.placingTeam,
+        tastingTeam: gs.tastingTeam,
+        isPlacingTeam,
+        isTastingTeam,
+        prompt: gs.prompt,
+        category: gs.category,
+        poisonCountRequired: gs.poisonCountRequired,
+        cards: gs.cards.map((c, idx) => ({
+          index: c.index,
+          text: c.text,
+          revealed: c.revealed,
+          isPoison: showSecrets || c.revealed ? c.isPoison : undefined,
+          selectedPoison: isPlacingTeam ? gs.selectedPoisonIndices.includes(idx) : undefined
+        })),
+        bankedTurnPoints: gs.bankedTurnPoints,
+        eatenSafeCount: gs.eatenSafeCount,
+        totalSafeCount: gs.cards.length - gs.poisonCountRequired,
+        hitPoison: gs.hitPoison,
+        lastActionNotice: gs.lastActionNotice,
+        turnSummary: gs.turnSummary,
+        roundResult: gs.roundResult
+      };
+    }
+
+    if (gs.gameId === 'safe_crack') {
+      const myTeam = gs.teams[viewerId] ?? 'red';
+      const myClues = myTeam === 'red' ? gs.redCluesByPlayer[viewerId] ?? [] : gs.blueCluesByPlayer[viewerId] ?? [];
+      return {
+        gameId: 'safe_crack',
+        phase: gs.phase,
+        teams: gs.teams,
+        myTeam,
+        myClues,
+        redAttempts: gs.redAttempts,
+        blueAttempts: gs.blueAttempts,
+        redCracked: gs.redCracked,
+        blueCracked: gs.blueCracked,
+        turnNotice: gs.turnNotice,
+        roundResult: gs.roundResult
+      };
+    }
+
     return null;
   }
 
   public buildSnapshot(viewerId: string): RoomClientSnapshot {
+    const gs = this.room.gameState;
     const connectedEligible = this.getConnectedPlayers().filter((p) => this.isPlayerEligible(p.id));
+    const hideSubmissionProgress = Boolean(
+      this.room.status === 'playing' &&
+        gs &&
+        ((gs.gameId === 'mind_reader' && gs.phase === 'star_pick') ||
+          (gs.gameId === 'crime_scene' &&
+            (gs.phase === 'night' || gs.phase === 'clue_1' || gs.phase === 'clue_2')) ||
+          (gs.gameId === 'frequency' && gs.phase === 'clue'))
+    );
+
     const submissionProgress =
-      this.room.status === 'playing' && connectedEligible.length > 0
+      this.room.status === 'playing' && connectedEligible.length > 0 && !hideSubmissionProgress
         ? {
             submitted: connectedEligible.filter((p) => this.hasPlayerSubmitted(p.id)).length,
             total: connectedEligible.length
@@ -2526,6 +2948,7 @@ export class HostGameEngine {
       readyPlayerIds: this.room.readyPlayerIds,
       gameState: this.buildClientGameState(viewerId),
       submissionProgress,
+      hideSubmissionProgress,
       allDoneFlash: Boolean(this.room.allDoneFlash),
       systemNotice: this.room.systemNotice ?? null
     };
@@ -2554,6 +2977,7 @@ export class HostGameEngine {
     this.room.status = 'lobby';
     this.room.selectedGameId = null;
     this.room.currentRound = 0;
+    this.room.totalRounds = Math.max(1, Math.min(5, this.room.lobbyTotalRounds ?? 3));
     this.room.readyPlayerIds = [];
     this.room.phaseEndsAt = null;
     this.room.phaseTotalSeconds = 0;
@@ -2683,7 +3107,7 @@ export class HostGameEngine {
     }
 
     if (gid === 'frequency') {
-      const targetDifficulty = Math.min(3, Math.max(1, this.room.currentRound)) as 1 | 2 | 3;
+      const targetDifficulty = Math.min(3, Math.max(1, ((this.room.currentRound - 1) % 3) + 1)) as 1 | 2 | 3;
       const tierPool = FREQUENCY_SPECTRUMS.filter((s) => s.difficulty === targetDifficulty);
       const tierIds = new Set(tierPool.map((s) => s.id));
       const { item, resetPool } = selectUnseenItem(tierPool, this.room.playedHistory.frequency);
@@ -2733,32 +3157,13 @@ export class HostGameEngine {
         eyewitnessId: setup.eyewitnessId,
         hasAccomplice: setup.hasAccomplice,
         trueCrimeTool: setup.trueCrimeTool,
+        murdererToolOptions: setup.murdererToolOptions,
+        murdererEvidenceOptions: setup.murdererEvidenceOptions,
+        murdererConfirmedCrime: false,
         profiles: setup.profiles,
         forensicTiles: setup.forensicTiles,
         selectedClues: [],
         votes: {}
-      };
-      this.enterTimerlessPhase(preserveNotice);
-      this.broadcastRoom();
-      return;
-    }
-
-    if (gid === 'trading_market') {
-      const setup = generateMarketRoundSetup(playerIds, this.room.playedHistory.trading_market);
-      this.room.playedHistory.trading_market = setup.nextUsedItemIds;
-      this.transport.onHistorySync(this.room.playedHistory);
-
-      this.room.gameState = {
-        gameId: 'trading_market',
-        phase: 'leaks',
-        readyLeakIds: [],
-        roundItems: setup.roundItems,
-        finalPrices: setup.finalPrices,
-        cash: setup.cash,
-        inventories: setup.inventories,
-        leaks: setup.leaks,
-        offers: [],
-        tradeFeed: []
       };
       this.enterTimerlessPhase(preserveNotice);
       this.broadcastRoom();
@@ -2849,8 +3254,7 @@ export class HostGameEngine {
       const { item, resetPool } = selectUnseenItem(TIME_BOMB_PROMPTS, this.room.playedHistory.time_bomb);
       this.emitHistoryUpdate('time_bomb', item.id, resetPool);
       const holder = activePlayers[Math.floor(Math.random() * activePlayers.length)];
-      const fuseSec = 28 + Math.floor(Math.random() * 21); // 28..48 seconds
-      const now = Date.now();
+      const fuseSec = 28 + Math.floor(Math.random() * 21); // 28..48 seconds visible synchronized countdown
 
       this.room.gameState = {
         gameId: 'time_bomb',
@@ -2858,32 +3262,13 @@ export class HostGameEngine {
         promptId: item.id,
         prompt: item.text,
         bombHolderId: holder.id,
-        fuseEndsAt: now + fuseSec * 1000,
-        receiveLockedUntil: now + 800,
+        previousAnswers: [],
+        fuseEndsAt: Date.now() + fuseSec * 1000,
         vetoWindowEndsAt: 0,
         vetoVoterIds: [],
         passCount: 0
       };
-      this.scheduleHiddenTimer(fuseSec * 1000, () => this.explodeTimeBomb(), preserveNotice);
-      this.broadcastRoom();
-      return;
-    }
-
-    if (gid === 'whisper_chain') {
-      const { chains, totalSteps } = buildWhisperChains(playerIds);
-      this.room.gameState = {
-        gameId: 'whisper_chain',
-        phase: 'write_rumor',
-        totalSteps,
-        currentStep: 0,
-        chains,
-        flashOpenedAt: {},
-        flashExpiresAt: {},
-        revealChainIndex: 0,
-        distortedVotes: {},
-        memoryVotes: {}
-      };
-      this.enterTimerlessPhase(preserveNotice);
+      this.schedulePhaseTimer(fuseSec, () => this.explodeTimeBomb(), preserveNotice);
       this.broadcastRoom();
       return;
     }
@@ -2895,7 +3280,12 @@ export class HostGameEngine {
           : balanceCodenamesTeams(playerIds);
       const teams: Record<string, CodenamesTeam> = {};
       for (const pid of playerIds) {
-        teams[pid] = prevTeams[pid] ?? (Object.values(teams).filter((t) => t === 'red').length <= Object.values(teams).filter((t) => t === 'blue').length ? 'red' : 'blue');
+        teams[pid] =
+          prevTeams[pid] ??
+          (Object.values(teams).filter((t) => t === 'red').length <=
+          Object.values(teams).filter((t) => t === 'blue').length
+            ? 'red'
+            : 'blue');
       }
       const startingTeam: CodenamesTeam = this.room.currentRound % 2 === 1 ? 'red' : 'blue';
       const boardRes = generateCodenamesBoard(
@@ -2926,6 +3316,191 @@ export class HostGameEngine {
         this.broadcastRoom();
       } else {
         this.beginCodenamesCluePhase(preserveNotice);
+      }
+      return;
+    }
+
+    if (gid === 'herd_mentality') {
+      const { item, resetPool } = selectUnseenItem(HERD_MENTALITY_PROMPTS, this.room.playedHistory.herd_mentality);
+      this.emitHistoryUpdate('herd_mentality', item.id, resetPool);
+      this.room.gameState = {
+        gameId: 'herd_mentality',
+        phase: 'answer',
+        itemId: item.id,
+        category: item.category,
+        prompt: item.prompt,
+        answers: {},
+        clusters: []
+      };
+      this.enterTimerlessPhase(preserveNotice);
+      this.broadcastRoom();
+      return;
+    }
+
+    if (gid === 'mind_reader') {
+      const { item, resetPool } = selectUnseenItem(MIND_READER_PROMPTS, this.room.playedHistory.mind_reader);
+      this.emitHistoryUpdate('mind_reader', item.id, resetPool);
+
+      advanceRoleRound(this.room.roleHistory);
+      const starId = pickBalancedRolePlayer(playerIds, 'star', this.room.roleHistory);
+      saveRoleAssignment(this.room.roleHistory, 'star', starId);
+
+      this.room.gameState = {
+        gameId: 'mind_reader',
+        phase: 'star_pick',
+        itemId: item.id,
+        starId,
+        prompt: item.prompt,
+        options: item.options,
+        guesses: {}
+      };
+      this.enterTimerlessPhase(preserveNotice);
+      this.broadcastRoom();
+      return;
+    }
+
+    if (gid === 'categories_stop') {
+      const prevCats =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'categories_stop'
+          ? this.room.gameState.selectedCategoryIds
+          : [...DEFAULT_CATEGORY_IDS];
+
+      this.room.gameState = {
+        gameId: 'categories_stop',
+        phase: this.room.currentRound === 1 ? 'setup' : 'play',
+        selectedCategoryIds: prevCats,
+        letter: '',
+        drafts: {},
+        vetoedKeys: []
+      };
+
+      if (this.room.currentRound === 1) {
+        this.enterTimerlessPhase(preserveNotice);
+        this.broadcastRoom();
+      } else {
+        this.beginCategoriesPlay(preserveNotice);
+      }
+      return;
+    }
+
+    if (gid === 'chess_clock') {
+      const prevTeams =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'chess_clock'
+          ? this.room.gameState.teams
+          : balanceTwoTeams(playerIds, 'gold', 'purple');
+      const teams: Record<string, ChessClockTeam> = {};
+      for (const pid of playerIds) {
+        teams[pid] =
+          prevTeams[pid] ??
+          (Object.values(teams).filter((t) => t === 'gold').length <=
+          Object.values(teams).filter((t) => t === 'purple').length
+            ? 'gold'
+            : 'purple');
+      }
+
+      this.room.gameState = {
+        gameId: 'chess_clock',
+        phase: this.room.currentRound === 1 ? 'setup' : 'duel',
+        teams,
+        activeTeam: this.room.currentRound % 2 === 1 ? 'gold' : 'purple',
+        activeSpeakerId: '',
+        prompt: '',
+        clocksMs: { gold: 90_000, purple: 90_000 },
+        turnStartedAt: Date.now(),
+        rejectCooldownUntil: 0,
+        passCount: 0
+      };
+
+      if (this.room.currentRound === 1) {
+        this.enterTimerlessPhase(preserveNotice);
+        this.broadcastRoom();
+      } else {
+        this.beginChessClockDuel(preserveNotice);
+      }
+      return;
+    }
+
+    if (gid === 'poison_honey') {
+      const prevTeams =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'poison_honey'
+          ? this.room.gameState.teams
+          : balanceTwoTeams(playerIds, 'honey', 'wasp');
+      const prevScores =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'poison_honey'
+          ? { ...this.room.gameState.teamScores }
+          : { honey: 0, wasp: 0 };
+      const teams: Record<string, PoisonHoneyTeam> = {};
+      for (const pid of playerIds) {
+        teams[pid] =
+          prevTeams[pid] ??
+          (Object.values(teams).filter((t) => t === 'honey').length <=
+          Object.values(teams).filter((t) => t === 'wasp').length
+            ? 'honey'
+            : 'wasp');
+      }
+
+      this.room.gameState = {
+        gameId: 'poison_honey',
+        phase: this.room.currentRound === 1 ? 'setup' : 'plant',
+        teams,
+        teamScores: prevScores,
+        placingTeam: 'honey',
+        tastingTeam: 'wasp',
+        turnsRemainingInRound: 2,
+        itemId: '',
+        prompt: '',
+        category: '',
+        poisonCountRequired: activePlayers.length >= 8 ? 2 : 1,
+        cards: [],
+        selectedPoisonIndices: [],
+        bankedTurnPoints: 0,
+        eatenSafeCount: 0,
+        hitPoison: false
+      };
+
+      if (this.room.currentRound === 1) {
+        this.enterTimerlessPhase(preserveNotice);
+        this.broadcastRoom();
+      } else {
+        this.beginPoisonPlant('honey', preserveNotice);
+      }
+      return;
+    }
+
+    if (gid === 'safe_crack') {
+      const prevTeams =
+        this.room.currentRound > 1 && this.room.gameState?.gameId === 'safe_crack'
+          ? this.room.gameState.teams
+          : balanceTwoTeams(playerIds, 'red', 'blue');
+      const teams: Record<string, SafeCrackTeam> = {};
+      for (const pid of playerIds) {
+        teams[pid] =
+          prevTeams[pid] ??
+          (Object.values(teams).filter((t) => t === 'red').length <=
+          Object.values(teams).filter((t) => t === 'blue').length
+            ? 'red'
+            : 'blue');
+      }
+
+      this.room.gameState = {
+        gameId: 'safe_crack',
+        phase: this.room.currentRound === 1 ? 'setup' : 'race',
+        teams,
+        redSecretCode: '',
+        blueSecretCode: '',
+        redCluesByPlayer: {},
+        blueCluesByPlayer: {},
+        redAttempts: [],
+        blueAttempts: [],
+        redCracked: false,
+        blueCracked: false
+      };
+
+      if (this.room.currentRound === 1) {
+        this.enterTimerlessPhase(preserveNotice);
+        this.broadcastRoom();
+      } else {
+        this.beginSafeCrackRace(preserveNotice);
       }
     }
   }
@@ -3011,12 +3586,6 @@ export class HostGameEngine {
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
       return;
     }
-    if (gs.gameId === 'trading_market') {
-      if (gs.phase === 'leaks') this.beginMarketTrading();
-      else if (gs.phase === 'trading') this.finishMarketRound();
-      else if (gs.phase === 'market_close') this.nextRoundOrPodium();
-      return;
-    }
     if (gs.gameId === 'al_hadhb_court') {
       if (gs.phase === 'indictment') this.beginCourtPleading();
       else if (gs.phase === 'pleading') this.beginCourtVerdict();
@@ -3036,36 +3605,78 @@ export class HostGameEngine {
       else if (gs.phase === 'exploded') this.nextRoundOrPodium();
       return;
     }
-    if (gs.gameId === 'whisper_chain') {
-      if (gs.phase === 'write_rumor' || gs.phase === 'relay_step') this.beginWhisperNextStep();
-      else if (gs.phase === 'reveal_chains') this.advanceWhisperReveal();
-      else if (gs.phase === 'vote_awards') this.finishWhisperRound();
-      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
-      return;
-    }
     if (gs.gameId === 'codenames') {
       if (gs.phase === 'setup') this.beginCodenamesCluePhase();
       else if (gs.phase === 'clue') this.handleCodenamesClueTimeout();
-      else if (gs.phase === 'guess') this.switchCodenamesTurn('انتهى الوقت، انتقل الدور للفريق الآخر!');
+      else if (gs.phase === 'guess') this.switchCodenamesTurn('انتهى الدور، انتقل الدور للفريق الآخر!');
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'herd_mentality') {
+      if (gs.phase === 'answer') this.beginHerdClusterReview();
+      else if (gs.phase === 'cluster_review') this.finishHerdMentalityRound();
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'mind_reader') {
+      if (gs.phase === 'star_pick') this.beginMindReaderGuess();
+      else if (gs.phase === 'guess') this.finishMindReaderRound();
+      else if (gs.phase === 'reveal') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'categories_stop') {
+      if (gs.phase === 'setup') this.beginCategoriesPlay();
+      else if (gs.phase === 'play') this.beginCategoriesReview();
+      else if (gs.phase === 'review') this.finishCategoriesRound();
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'chess_clock') {
+      if (gs.phase === 'setup') this.beginChessClockDuel();
+      else if (gs.phase === 'duel') this.finishChessClockRound(gs.activeTeam);
+      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
+      return;
+    }
+    if (gs.gameId === 'poison_honey') {
+      if (gs.phase === 'setup') this.beginPoisonPlant('honey');
+      else if (gs.phase === 'plant') {
+        // Auto-pick required random poisons if host skips
+        while (gs.selectedPoisonIndices.length < gs.poisonCountRequired) {
+          const unused = gs.cards.map((_, i) => i).filter((i) => !gs.selectedPoisonIndices.includes(i));
+          if (unused.length === 0) break;
+          gs.selectedPoisonIndices.push(unused[0]);
+        }
+        gs.cards.forEach((c, idx) => {
+          c.isPoison = gs.selectedPoisonIndices.includes(idx);
+        });
+        this.beginPoisonTaste();
+      } else if (gs.phase === 'taste') {
+        this.finishPoisonTurn(gs.bankedTurnPoints, 0);
+      } else if (gs.phase === 'turn_result') {
+        this.advanceAfterPoisonTurn();
+      } else if (gs.phase === 'round_result') {
+        this.nextRoundOrPodium();
+      }
+      return;
+    }
+    if (gs.gameId === 'safe_crack') {
+      if (gs.phase === 'setup') this.beginSafeCrackRace();
+      else if (gs.phase === 'race') this.finishSafeCrackRound('none');
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
     }
   }
 
-  // === GAME 1 HELPERS ===
+  // === PHOTOGRAPHER HELPERS ===
   private beginPhotographerReveal(alreadyQueued = false, preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'photographer') return;
     if (!alreadyQueued) {
       const queue: PhotographerQueueItem[] = [];
       for (const [ownerId, urls] of Object.entries(gs.uploadedPhotos)) {
-        for (const content of urls) {
-          queue.push({ id: genId(), ownerId, kind: 'photo', content });
-        }
+        for (const content of urls) queue.push({ id: genId(), ownerId, kind: 'photo', content });
       }
       for (const [ownerId, stories] of Object.entries(gs.uploadedStories)) {
-        for (const content of stories) {
-          queue.push({ id: genId(), ownerId, kind: 'story', content });
-        }
+        for (const content of stories) queue.push({ id: genId(), ownerId, kind: 'story', content });
       }
       gs.uploadedPhotos = {};
       gs.uploadedStories = {};
@@ -3123,14 +3734,12 @@ export class HostGameEngine {
       pointsEarned
     };
     gs.phase = 'round_result';
-    if (currentItem.kind === 'photo') {
-      currentItem.content = '';
-    }
+    if (currentItem.kind === 'photo') currentItem.content = '';
     this.enterTimerlessPhase();
     this.broadcastRoom();
   }
 
-  // === GAME 2 HELPERS ===
+  // === NOSEY HELPERS ===
   private beginNoseyInterrogate(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'nosey') return;
@@ -3178,7 +3787,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 3 HELPERS ===
+  // === CONVINCING LIE HELPERS ===
   private beginLieVote(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'convincing_lie') return;
@@ -3233,7 +3842,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 4 HELPERS ===
+  // === FREQUENCY HELPERS ===
   private beginFrequencyGuessPhase(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'frequency') return;
@@ -3286,7 +3895,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 5 HELPERS ===
+  // === CRIME SCENE HELPERS ===
   private beginCrimeClue1(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'crime_scene') return;
@@ -3370,36 +3979,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 6 HELPERS ===
-  private beginMarketTrading(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'trading_market') return;
-    gs.phase = 'trading';
-    this.schedulePhaseTimer(135, () => this.finishMarketRound());
-    this.startMarketSweepTimer();
-    this.broadcastRoom();
-  }
-
-  private finishMarketRound(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'trading_market') return;
-    const standings = scoreTradingMarketRound({
-      players: this.room.players,
-      cash: gs.cash,
-      inventories: gs.inventories,
-      finalPrices: gs.finalPrices
-    });
-    for (const st of standings) {
-      const p = this.room.players.find((pl) => pl.id === st.playerId);
-      if (p) p.score += st.pointsEarned;
-    }
-    gs.roundResult = { finalPrices: gs.finalPrices, standings };
-    gs.phase = 'market_close';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  // === GAME 7 HELPERS ===
+  // === COURT HELPERS ===
   private beginCourtPleading(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'al_hadhb_court') return;
@@ -3454,7 +4034,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 8: TABOO HELPERS ===
+  // === TABOO HELPERS ===
   private drawNextTabooCard(gs: TabooServerState): void {
     const { item, resetPool } = selectUnseenItem(TABOO_CARDS, this.room.playedHistory.taboo);
     this.emitHistoryUpdate('taboo', item.id, resetPool);
@@ -3535,7 +4115,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 9: TIME BOMB HELPERS ===
+  // === TIME BOMB HELPERS ===
   private explodeTimeBomb(): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'time_bomb' || gs.phase !== 'active') return;
@@ -3555,6 +4135,7 @@ export class HostGameEngine {
       loserId,
       loserName,
       prompt: gs.prompt,
+      answerHistory: gs.previousAnswers.map((a) => ({ playerName: a.playerName, answer: a.answer })),
       pointsEarned
     };
     gs.phase = 'exploded';
@@ -3562,140 +4143,7 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  // === GAME 10: WHISPER CHAIN HELPERS ===
-  private beginWhisperNextStep(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'whisper_chain') return;
-    const activeIds = this.getConnectedPlayers().map((p) => p.id);
-
-    for (const chain of gs.chains) {
-      if (!chain.steps[gs.currentStep]) {
-        const authorId = chain.assigneeOrder[gs.currentStep] ?? chain.originPlayerId;
-        chain.steps[gs.currentStep] = {
-          stepIndex: gs.currentStep,
-          authorId,
-          text: gs.currentStep === 0 ? 'سمعت إشاعة بس نسيت أكتبها!' : '(نسي الإشاعة تماماً!)'
-        };
-      }
-    }
-
-    if (gs.currentStep + 1 < gs.totalSteps) {
-      gs.currentStep += 1;
-      gs.flashOpenedAt = {};
-      gs.flashExpiresAt = {};
-      bridgeWhisperChainOnRemoval(gs.chains, gs.currentStep, '', activeIds);
-      gs.phase = 'relay_step';
-      this.enterTimerlessPhase();
-      this.broadcastRoom();
-    } else {
-      gs.revealChainIndex = 0;
-      gs.phase = 'reveal_chains';
-      this.enterTimerlessPhase();
-      this.broadcastRoom();
-    }
-  }
-
-  private advanceWhisperReveal(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'whisper_chain') return;
-    if (gs.revealChainIndex + 1 < gs.chains.length) {
-      gs.revealChainIndex += 1;
-      this.enterTimerlessPhase();
-      this.broadcastRoom();
-    } else {
-      this.beginWhisperAwardVote();
-    }
-  }
-
-  private beginWhisperAwardVote(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'whisper_chain') return;
-    gs.phase = 'vote_awards';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  private finishWhisperRound(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'whisper_chain') return;
-    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
-    const findAvatar = (id: string) => this.room.players.find((p) => p.id === id)?.avatar ?? '🎭';
-
-    const distTally = new Map<string, number>();
-    for (const cid of Object.values(gs.distortedVotes)) {
-      distTally.set(cid, (distTally.get(cid) ?? 0) + 1);
-    }
-    let bestDistortedChainId: string | undefined;
-    let maxDist = 0;
-    for (const [cid, count] of distTally.entries()) {
-      if (count > maxDist) {
-        maxDist = count;
-        bestDistortedChainId = cid;
-      }
-    }
-
-    const memTally = new Map<string, number>();
-    for (const pid of Object.values(gs.memoryVotes)) {
-      memTally.set(pid, (memTally.get(pid) ?? 0) + 1);
-    }
-    let bestMemoryPlayerId: string | undefined;
-    let maxMem = 0;
-    for (const [pid, count] of memTally.entries()) {
-      if (count > maxMem) {
-        maxMem = count;
-        bestMemoryPlayerId = pid;
-      }
-    }
-
-    const pointsEarned: Record<string, number> = {};
-    for (const p of this.room.players) pointsEarned[p.id] = 0;
-
-    let bestDistortedOwnerName: string | undefined;
-    if (bestDistortedChainId) {
-      const winChain = gs.chains.find((c) => c.chainId === bestDistortedChainId);
-      if (winChain) {
-        bestDistortedOwnerName = findName(winChain.originPlayerId);
-        pointsEarned[winChain.originPlayerId] = (pointsEarned[winChain.originPlayerId] ?? 0) + 40;
-        const owner = this.room.players.find((p) => p.id === winChain.originPlayerId);
-        if (owner) owner.score += 40;
-      }
-    }
-
-    let bestMemoryPlayerName: string | undefined;
-    if (bestMemoryPlayerId) {
-      bestMemoryPlayerName = findName(bestMemoryPlayerId);
-      pointsEarned[bestMemoryPlayerId] = (pointsEarned[bestMemoryPlayerId] ?? 0) + 40;
-      const memOwner = this.room.players.find((p) => p.id === bestMemoryPlayerId);
-      if (memOwner) memOwner.score += 40;
-    }
-
-    gs.roundResult = {
-      chains: gs.chains.map((c) => ({
-        chainId: c.chainId,
-        originPlayerId: c.originPlayerId,
-        originPlayerName: findName(c.originPlayerId),
-        steps: c.steps
-          .filter(Boolean)
-          .map((s) => ({
-            stepIndex: s.stepIndex,
-            authorId: s.authorId,
-            authorName: findName(s.authorId),
-            authorAvatar: findAvatar(s.authorId),
-            text: s.text
-          }))
-      })),
-      bestDistortedChainId,
-      bestDistortedOwnerName,
-      bestMemoryPlayerId,
-      bestMemoryPlayerName,
-      pointsEarned
-    };
-    gs.phase = 'round_result';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  // === GAME 11: CODENAMES HELPERS ===
+  // === CODENAMES HELPERS ===
   private assignCodenamesSpymasters(gs: CodenamesServerState, playerIds: string[]): void {
     advanceRoleRound(this.room.roleHistory);
     const redIds = playerIds.filter((id) => gs.teams[id] === 'red');
@@ -3768,6 +4216,355 @@ export class HostGameEngine {
       winnerTeam,
       reason,
       bombTriggeredByTeam,
+      pointsEarned
+    };
+    gs.phase = 'round_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === HERD MENTALITY HELPERS ===
+  private beginHerdClusterReview(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'herd_mentality') return;
+    const submissions = this.getConnectedPlayers()
+      .filter((p) => typeof gs.answers[p.id] === 'string' && gs.answers[p.id].trim().length > 0)
+      .map((p) => ({
+        playerId: p.id,
+        playerName: p.name,
+        avatar: p.avatar,
+        rawText: gs.answers[p.id]
+      }));
+    gs.clusters = clusterHerdMentalityAnswers(submissions);
+    gs.phase = 'cluster_review';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  private finishHerdMentalityRound(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'herd_mentality') return;
+    const scored = scoreHerdMentalityClusters(
+      this.room.players.map((p) => p.id),
+      gs.clusters
+    );
+    for (const p of this.room.players) p.score += scored.pointsEarned[p.id] ?? 0;
+    gs.roundResult = {
+      maxClusterSize: scored.maxClusterSize,
+      awardedPointsEach: scored.awardedPointsEach,
+      isTieTop: scored.isTieTop,
+      clusters: scored.finalizedClusters,
+      pointsEarned: scored.pointsEarned
+    };
+    gs.phase = 'round_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === MIND READER HELPERS ===
+  private beginMindReaderGuess(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'mind_reader') return;
+    if (gs.starPickIndex === undefined) {
+      gs.starPickIndex = Math.floor(Math.random() * 4);
+    }
+    gs.phase = 'guess';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  private finishMindReaderRound(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'mind_reader') return;
+    const starPickIndex = gs.starPickIndex ?? 0;
+    const scored = scoreMindReaderRound({
+      playerIds: this.room.players.map((p) => p.id),
+      starId: gs.starId,
+      starPickIndex,
+      guesses: gs.guesses
+    });
+    for (const p of this.room.players) p.score += scored.pointsEarned[p.id] ?? 0;
+
+    gs.roundResult = {
+      starPickIndex,
+      starPickText: gs.options[starPickIndex],
+      starPoints: scored.starPoints,
+      guesses: this.room.players
+        .filter((p) => p.id !== gs.starId && gs.guesses[p.id] !== undefined)
+        .map((p) => ({
+          playerId: p.id,
+          playerName: p.name,
+          avatar: p.avatar,
+          pickIndex: gs.guesses[p.id],
+          correct: gs.guesses[p.id] === starPickIndex,
+          points: scored.pointsEarned[p.id] ?? 0
+        }))
+    };
+    gs.phase = 'reveal';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === CATEGORIES STOP HELPERS ===
+  private beginCategoriesPlay(preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'categories_stop') return;
+    const letterPool = CATEGORIES_LETTERS.map((l) => ({ id: l, letter: l }));
+    const { item, resetPool } = selectUnseenItem(letterPool, this.room.playedHistory.categories_stop);
+    this.emitHistoryUpdate('categories_stop', item.id, resetPool);
+
+    gs.phase = 'play';
+    gs.letter = item.letter;
+    gs.drafts = {};
+    gs.vetoedKeys = [];
+    gs.stoppedById = undefined;
+    gs.stoppedByName = undefined;
+    gs.reviewSnapshot = undefined;
+    this.enterTimerlessPhase(preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private recomputeCategoriesReview(gs: CategoriesStopServerState): void {
+    const evaluated = evaluateCategoriesStopRound({
+      playerIds: this.getConnectedPlayers().map((p) => p.id),
+      letter: gs.letter,
+      categoryIds: gs.selectedCategoryIds,
+      drafts: gs.drafts,
+      vetoedKeys: new Set(gs.vetoedKeys)
+    });
+    gs.reviewSnapshot = evaluated;
+  }
+
+  private beginCategoriesReview(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'categories_stop') return;
+    gs.phase = 'review';
+    this.recomputeCategoriesReview(gs);
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  private finishCategoriesRound(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'categories_stop') return;
+    if (!gs.reviewSnapshot) this.recomputeCategoriesReview(gs);
+    const totals = gs.reviewSnapshot?.roundTotals ?? {};
+    for (const p of this.room.players) {
+      p.score += totals[p.id] ?? 0;
+    }
+    gs.roundResult = {
+      letter: gs.letter,
+      stoppedByName: gs.stoppedByName,
+      standings: this.getConnectedPlayers()
+        .map((p) => ({
+          playerId: p.id,
+          playerName: p.name,
+          avatar: p.avatar,
+          points: totals[p.id] ?? 0
+        }))
+        .sort((a, b) => b.points - a.points)
+    };
+    gs.phase = 'round_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === CHESS CLOCK HELPERS ===
+  private scheduleChessClockActiveTimer(gs: ChessClockServerState, preserveNotice = true): void {
+    const remainingMs = Math.max(1000, gs.clocksMs[gs.activeTeam]);
+    gs.turnStartedAt = Date.now();
+    this.schedulePhaseTimer(
+      Math.max(1, Math.ceil(remainingMs / 1000)),
+      () => {
+        gs.clocksMs[gs.activeTeam] = 0;
+        this.finishChessClockRound(gs.activeTeam);
+      },
+      preserveNotice
+    );
+    this.room.phaseTotalSeconds = 90;
+    this.room.phaseEndsAt = Date.now() + remainingMs;
+  }
+
+  private beginChessClockDuel(preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'chess_clock') return;
+    const activeIds = this.getConnectedPlayers().map((p) => p.id);
+    const teamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
+
+    advanceRoleRound(this.room.roleHistory);
+    const speakerId = pickBalancedRolePlayer(
+      teamIds.length > 0 ? teamIds : activeIds,
+      'describer',
+      this.room.roleHistory
+    );
+    saveRoleAssignment(this.room.roleHistory, 'describer', speakerId);
+
+    const { item, resetPool } = selectUnseenItem(CHESS_CLOCK_PROMPTS, this.room.playedHistory.chess_clock);
+    this.emitHistoryUpdate('chess_clock', item.id, resetPool);
+
+    gs.phase = 'duel';
+    gs.activeSpeakerId = speakerId;
+    gs.prompt = item.text;
+    gs.clocksMs = { gold: 90_000, purple: 90_000 };
+    gs.lastPasserTeam = undefined;
+    gs.rejectCooldownUntil = 0;
+    gs.passCount = 0;
+    this.scheduleChessClockActiveTimer(gs, preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private finishChessClockRound(loserTeam: ChessClockTeam): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'chess_clock') return;
+    const winnerTeam: ChessClockTeam = loserTeam === 'gold' ? 'purple' : 'gold';
+    const pointsEarned: Record<string, number> = {};
+    for (const p of this.room.players) {
+      if (gs.teams[p.id] === winnerTeam) {
+        pointsEarned[p.id] = 80;
+        p.score += 80;
+      } else {
+        pointsEarned[p.id] = 0;
+      }
+    }
+    gs.roundResult = {
+      winnerTeam,
+      loserTeam,
+      finalClocksMs: { ...gs.clocksMs },
+      pointsEarned
+    };
+    gs.phase = 'round_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === POISON HONEY HELPERS ===
+  private beginPoisonPlant(placingTeam: PoisonHoneyTeam, preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'poison_honey') return;
+    const { item, resetPool } = selectUnseenItem(POISON_HONEY_ITEMS, this.room.playedHistory.poison_honey);
+    this.emitHistoryUpdate('poison_honey', item.id, resetPool);
+
+    const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+    gs.placingTeam = placingTeam;
+    gs.tastingTeam = placingTeam === 'honey' ? 'wasp' : 'honey';
+    gs.itemId = item.id;
+    gs.prompt = item.prompt;
+    gs.category = item.category;
+    gs.poisonCountRequired = connectedCount >= 8 ? 2 : 1;
+    gs.cards = fisherYatesShuffle([...item.realAnswers]).slice(0, 6).map((text, index) => ({
+      index,
+      text,
+      isPoison: false,
+      revealed: false
+    }));
+    gs.selectedPoisonIndices = [];
+    gs.bankedTurnPoints = 0;
+    gs.eatenSafeCount = 0;
+    gs.hitPoison = false;
+    gs.lastActionNotice = undefined;
+    gs.phase = 'plant';
+    this.enterTimerlessPhase(preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private beginPoisonTaste(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'poison_honey') return;
+    gs.phase = 'taste';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  private finishPoisonTurn(tastingPointsEarned: number, placingPointsEarned: number): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'poison_honey') return;
+    gs.turnSummary = {
+      placingTeam: gs.placingTeam,
+      tastingTeam: gs.tastingTeam,
+      hitPoison: gs.hitPoison,
+      tastingPointsEarned,
+      placingPointsEarned
+    };
+    gs.phase = 'turn_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  private advanceAfterPoisonTurn(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'poison_honey') return;
+    gs.turnsRemainingInRound -= 1;
+    if (gs.turnsRemainingInRound > 0) {
+      this.beginPoisonPlant(gs.tastingTeam);
+      return;
+    }
+
+    const winnerTeam: PoisonHoneyTeam | 'tie' =
+      gs.teamScores.honey > gs.teamScores.wasp
+        ? 'honey'
+        : gs.teamScores.wasp > gs.teamScores.honey
+          ? 'wasp'
+          : 'tie';
+    for (const p of this.room.players) {
+      const t = gs.teams[p.id];
+      if (t) {
+        p.score += gs.teamScores[t] + (winnerTeam === t ? 30 : 0);
+      }
+    }
+    gs.roundResult = {
+      teamScores: { ...gs.teamScores },
+      winnerTeam
+    };
+    gs.phase = 'round_result';
+    this.enterTimerlessPhase();
+    this.broadcastRoom();
+  }
+
+  // === SAFE CRACK HELPERS ===
+  private beginSafeCrackRace(preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'safe_crack') return;
+    const activeIds = this.getConnectedPlayers().map((p) => p.id);
+    const redIds = activeIds.filter((id) => gs.teams[id] === 'red');
+    const blueIds = activeIds.filter((id) => gs.teams[id] === 'blue');
+
+    const redPuzzle = generateSafeCrackPuzzle(redIds);
+    const bluePuzzle = generateSafeCrackPuzzle(blueIds);
+
+    gs.redSecretCode = redPuzzle.secretCode;
+    gs.blueSecretCode = bluePuzzle.secretCode;
+    gs.redCluesByPlayer = redPuzzle.cluesByPlayer;
+    gs.blueCluesByPlayer = bluePuzzle.cluesByPlayer;
+    gs.redAttempts = [];
+    gs.blueAttempts = [];
+    gs.redCracked = false;
+    gs.blueCracked = false;
+    gs.turnNotice = undefined;
+    gs.phase = 'race';
+    this.schedulePhaseTimer(100, () => this.finishSafeCrackRound('none'), preserveNotice);
+    this.broadcastRoom();
+  }
+
+  private finishSafeCrackRound(winnerTeam: SafeCrackTeam | 'none'): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'safe_crack') return;
+    const pointsEarned: Record<string, number> = {};
+    for (const p of this.room.players) {
+      if (winnerTeam !== 'none' && gs.teams[p.id] === winnerTeam) {
+        pointsEarned[p.id] = 100;
+        p.score += 100;
+      } else {
+        pointsEarned[p.id] = 0;
+      }
+    }
+    gs.roundResult = {
+      winnerTeam,
+      secretCode:
+        winnerTeam === 'blue'
+          ? gs.blueSecretCode
+          : gs.redSecretCode,
+      redAttemptsCount: gs.redAttempts.length,
+      blueAttemptsCount: gs.blueAttempts.length,
       pointsEarned
     };
     gs.phase = 'round_result';

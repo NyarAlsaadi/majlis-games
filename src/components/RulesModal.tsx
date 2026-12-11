@@ -1,4 +1,4 @@
-import { HelpCircle, Target, Trophy, X } from 'lucide-react';
+import { HelpCircle, Lightbulb, Target, Trophy, X } from 'lucide-react';
 import { GAMES_META, type GameId } from '../shared/types';
 
 interface RulesModalProps {
@@ -21,7 +21,7 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
       onClick={onClose}
     >
       <div
-        className="animate-pop-in w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-900 p-6"
+        className="animate-pop-in max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
@@ -30,7 +30,9 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
               <HelpCircle className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-amber-400">ملخص القوانين</p>
+              <p className="text-[11px] font-bold text-amber-400">
+                {meta.competitionBadge} · {meta.interactionBadge}
+              </p>
               <h2 className="text-base font-extrabold text-white">{meta.title}</h2>
             </div>
           </div>
@@ -45,6 +47,14 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
         </div>
 
         <div className="space-y-3 text-sm leading-relaxed">
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+              <Lightbulb className="h-4 w-4" />
+              <span>💡 كيف تمشي الجلسة؟</span>
+            </p>
+            <p className="font-semibold text-amber-100">{meta.sessionGuide}</p>
+          </div>
+
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
             <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
               <Target className="h-4 w-4" />

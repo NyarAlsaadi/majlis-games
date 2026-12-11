@@ -53,9 +53,7 @@ export function HostAdminModal({
     gs.totalUploadedPhotos > 0 &&
     Boolean(onStartPhotosNow);
 
-  const isTimedPhase =
-    room.status === 'playing' &&
-    (room.phaseEndsAt !== null || (gs?.gameId === 'time_bomb' && gs.phase === 'active'));
+  const isTimedPhase = room.status === 'playing' && room.phaseEndsAt !== null;
 
   const isDiscussionPhase =
     room.status === 'playing' &&

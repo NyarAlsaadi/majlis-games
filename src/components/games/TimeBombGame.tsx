@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bomb, Flame, Send, ShieldAlert } from 'lucide-react';
 import type { RoomClientSnapshot, TimeBombClientState } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
@@ -7,18 +7,19 @@ import { triggerHaptic } from '../../utils/haptics';
 interface Props {
   room: RoomClientSnapshot;
   state: TimeBombClientState;
-  onPassBomb: (targetId?: string) => Promise<{ ok: boolean; error?: string }>;
+  onSubmitAnswer: (answer: string, targetId?: string) => Promise<{ ok: boolean; error?: string }>;
   onVeto: () => void;
   onNextPhase: () => void;
 }
 
-export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: Props) {
+export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase }: Props) {
   const isHost = room.hostId === room.myPlayerId;
-  const [passReady, setPassReady] = useState(state.canPassNow);
+  const [answer, setAnswer] = useState('');
+  const [selectedTarget, setSelectedTarget] = useState<string | undefined>(undefined);
   const [vetoVisible, setVetoVisible] = useState(state.vetoActive);
   const [passError, setPassError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const explodedRoundRef = useRef<number | null>(null);
+  const explodedRoundRef = useRefCheck(room.currentRound, state.phase);
 
   // Host-only ticking audio so other players cannot identify bomb holder by sound
   useEffect(() => {
@@ -29,31 +30,15 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
     return () => clearInterval(id);
   }, [isHost, state.phase]);
 
-  // Explosion sound once when fuse blows
-  useEffect(() => {
-    if (state.phase === 'exploded' && explodedRoundRef.current !== room.currentRound) {
-      explodedRoundRef.current = room.currentRound;
-      soundFX.playExplosion();
-      triggerHaptic(50);
-    }
-  }, [state.phase, room.currentRound]);
-
-  // Unlock pass button smoothly after 850ms receive lock
+  // Reset input cleanly when bomb moves to someone else or a new round starts
   useEffect(() => {
     setSubmitting(false);
     setPassError(null);
-    if (!state.amIHolder || state.phase !== 'active') {
-      setPassReady(false);
-      return;
+    if (state.amIHolder && state.phase === 'active') {
+      setAnswer('');
+      setSelectedTarget(undefined);
     }
-    if (state.canPassNow) {
-      setPassReady(true);
-      return;
-    }
-    setPassReady(false);
-    const t = setTimeout(() => setPassReady(true), 850);
-    return () => clearTimeout(t);
-  }, [state.amIHolder, state.canPassNow, state.passCount, state.bombHolderId, state.phase, state.vetoAlert]);
+  }, [state.amIHolder, state.passCount, state.bombHolderId, state.phase, state.vetoAlert]);
 
   // Auto-hide 2.5s veto bar cleanly without extra broadcast
   useEffect(() => {
@@ -68,16 +53,24 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
 
   const otherPlayers = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
 
-  const handlePass = async (targetId?: string) => {
-    if (!state.amIHolder || !passReady || submitting) return;
+  const handleSubmit = async (e?: React.FormEvent, explicitTargetId?: string) => {
+    e?.preventDefault();
+    if (!state.amIHolder || submitting) return;
+    const trimmed = answer.trim();
+    if (trimmed.length < 2) {
+      setPassError('اكتب إجابة واضحة من حرفين على الأقل!');
+      soundFX.playAlert();
+      return;
+    }
     setSubmitting(true);
     setPassError(null);
-    const res = await onPassBomb(targetId);
+    const res = await onSubmitAnswer(trimmed, explicitTargetId ?? selectedTarget);
     setSubmitting(false);
     if (!res.ok) {
-      setPassError(res.error || 'انتظر لحظة قبل التمرير');
+      setPassError(res.error || 'إجابة مكررة أو غير صالحة');
       soundFX.playAlert();
     } else {
+      setAnswer('');
       triggerHaptic(30);
     }
   };
@@ -104,6 +97,25 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
         <div className="rounded-2xl bg-slate-950 p-4 text-sm text-slate-300">
           التحدي كان: <strong className="text-amber-300">{r.prompt}</strong>
         </div>
+
+        {r.answerHistory.length > 0 && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-right">
+            <p className="mb-2.5 text-xs font-extrabold text-slate-400">
+              سجل الإجابات الصحيحة ({r.answerHistory.length}):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {r.answerHistory.map((item, idx) => (
+                <span
+                  key={`${item.playerName}_${idx}`}
+                  className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
+                >
+                  <strong className="text-amber-300">{item.answer}</strong> · {item.playerName}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {isHost && (
           <button
             type="button"
@@ -121,9 +133,9 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
 
   return (
     <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-      {/* Uniform Stealth Prompt Box (same dark slate across all phones) */}
+      {/* Uniform Stealth Prompt Box */}
       <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
-        <p className="text-xs font-bold text-amber-400">التحدي السريع</p>
+        <p className="text-xs font-bold text-amber-400">التحدي السريع · عداد متزامن على الجميع</p>
         <h2 className="mt-1.5 text-2xl font-extrabold leading-snug text-white sm:text-3xl">
           {state.prompt}
         </h2>
@@ -152,37 +164,60 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
       )}
 
       {state.amIHolder ? (
-        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-5">
           <p className="text-center text-base font-extrabold text-amber-300">
-            القنبلة بيدك الآن! أجب بصوتك ومررها بسرعة 💣
+            القنبلة بيدك الآن! اكتب إجابة عربية جديدة ومررها بسرعة 💣
           </p>
 
+          <div>
+            <label htmlFor="time-bomb-answer" className="sr-only">
+              إجابتك للتحدي
+            </label>
+            <input
+              id="time-bomb-answer"
+              type="text"
+              value={answer}
+              onChange={(e) => {
+                setAnswer(e.target.value);
+                if (passError) setPassError(null);
+              }}
+              placeholder="اكتب إجابتك غير المكررة هنا..."
+              maxLength={60}
+              autoFocus
+              className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+            />
+          </div>
+
           {passError && (
-            <p className="text-center text-xs font-bold text-rose-300">{passError}</p>
+            <p role="alert" className="text-center text-xs font-extrabold text-rose-300">
+              {passError}
+            </p>
           )}
 
           <button
-            type="button"
-            disabled={!passReady || submitting}
-            onClick={() => void handlePass()}
-            className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+            type="submit"
+            disabled={submitting || answer.trim().length < 2}
+            className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
           >
             <Send className="h-5 w-5" />
-            <span>{passReady ? 'مرّر للي بعدك ⚡' : 'قل إجابتك أولاً...'}</span>
+            <span>{submitting ? 'جاري التحقق والتمرير...' : 'اعتماد الإجابة وتمرير القنبلة ⚡'}</span>
           </button>
 
           {otherPlayers.length > 1 && (
             <div>
               <p className="mb-2 text-center text-xs font-bold text-slate-400">
-                أو ارمها على لاعب محدد 🎯:
+                أو اختر هدف التمرير مباشرة بعد كتابة الإجابة 🎯:
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 {otherPlayers.map((p) => (
                   <button
                     key={p.id}
                     type="button"
-                    disabled={!passReady || submitting}
-                    onClick={() => void handlePass(p.id)}
+                    disabled={submitting || answer.trim().length < 2}
+                    onClick={() => {
+                      setSelectedTarget(p.id);
+                      void handleSubmit(undefined, p.id);
+                    }}
                     className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45"
                   >
                     <span>{p.avatar}</span>
@@ -192,10 +227,29 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
               </div>
             </div>
           )}
-        </div>
+        </form>
       ) : (
         <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center text-sm font-bold text-slate-300">
-          استمع لإجابة <strong className="text-white">{state.bombHolderName}</strong> وتأكد أنها غير مكررة!
+          يكتب <strong className="text-white">{state.bombHolderName}</strong> إجابته الآن — ممنوع التكرار!
+        </div>
+      )}
+
+      {/* Previous answers strip */}
+      {state.previousAnswers.length > 0 && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+          <p className="mb-2 text-xs font-bold text-slate-400">
+            الإجابات السابقة (ممنوع تكرارها):
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {state.previousAnswers.slice(-12).map((entry, idx) => (
+              <span
+                key={`${entry.playerId}_${idx}`}
+                className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
+              >
+                {entry.answer}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
@@ -219,11 +273,23 @@ export function TimeBombGame({ room, state, onPassBomb, onVeto, onNextPhase }: P
           <ShieldAlert className="h-4 w-4" />
           <span>
             {state.alreadyVetoed
-              ? `تم الاعتراض على ${state.lastPasserName} (${state.vetoCount}/${state.vetoThreshold})`
-              : `مرفوضة / مكررة على ${state.lastPasserName}! 🚫 (${state.vetoCount}/${state.vetoThreshold})`}
+              ? `تم الاعتراض على "${state.lastAnswerText ?? state.lastPasserName}" (${state.vetoCount}/${state.vetoThreshold})`
+              : `رفض إجابة "${state.lastAnswerText ?? ''}" على ${state.lastPasserName}! 🚫 (${state.vetoCount}/${state.vetoThreshold})`}
           </span>
         </button>
       )}
     </div>
   );
+}
+
+function useRefCheck(currentRound: number, phase: TimeBombClientState['phase']) {
+  const [playedRound, setPlayedRound] = useState<number | null>(null);
+  useEffect(() => {
+    if (phase === 'exploded' && playedRound !== currentRound) {
+      setPlayedRound(currentRound);
+      soundFX.playExplosion();
+      triggerHaptic(50);
+    }
+  }, [phase, currentRound, playedRound]);
+  return playedRound;
 }

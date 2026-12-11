@@ -15,6 +15,10 @@ export function SubmissionProgressPill({
   const progress = room.submissionProgress;
   const eligiblePlayers = room.players.filter((p) => p.isEligible);
 
+  if (room.hideSubmissionProgress && !room.allDoneFlash) {
+    return null;
+  }
+
   if (!room.allDoneFlash && (!progress || progress.total === 0)) {
     return null;
   }

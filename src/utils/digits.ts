@@ -31,6 +31,8 @@ export function normalizeNumericInput(raw: string): string {
   return raw.replace(/[٠-٩۰-۹٫،−]/g, (ch) => ARABIC_INDIC_MAP[ch] ?? ch);
 }
 
+export const normalizeDigits = normalizeNumericInput;
+
 /**
  * Strips non-numeric characters (keeping optional leading minus & one decimal point)
  * after normalizing Arabic digits, suitable for numeric text inputs.
