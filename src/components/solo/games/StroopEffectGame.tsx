@@ -150,13 +150,13 @@ export function StroopEffectGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4">
-      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-300">
-        <span className="flex items-center gap-1.5">
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
+        <span className="flex items-center gap-1.5 tabular-nums">
           <span>النقاط:</span>
-          <strong className="text-lg text-amber-400 tabular-nums">{score}</strong>
+          <strong className="text-lg text-amber-400">{score}</strong>
           {streak >= 3 && (
-            <span className="inline-flex items-center gap-0.5 text-emerald-400 tabular-nums">
+            <span className="inline-flex items-center gap-0.5 text-emerald-400">
               <Flame className="h-3.5 w-3.5" />
               {streak}
             </span>
@@ -172,20 +172,20 @@ export function StroopEffectGame({
         </span>
       </div>
 
-      <p className="text-center text-xs font-bold text-slate-400">
-        اضغط على <strong className="text-white">لون الحبر المكتوب به</strong> وتجاهل معنى الكلمة!
+      <p className="text-center text-sm font-bold text-slate-300">
+        اضغط على <strong className="text-white">لون الحبر المكتوب به</strong> وتجاهل معنى الكلمة
       </p>
 
       {/* Stroop Stimulus Card */}
       <div
-        className={`flex min-h-[156px] w-full flex-col items-center justify-center rounded-3xl border-2 bg-slate-950 p-6 transition-colors ${
+        className={`flex min-h-[164px] w-full flex-col items-center justify-center rounded-2xl border-2 bg-slate-900/90 p-6 transition-colors ${
           cooldown ? 'border-rose-500 animate-shake' : 'border-slate-800'
         }`}
       >
         <span className={`text-5xl font-black tracking-wide select-none ${currentCard.inkClass}`}>
           {currentCard.wordText}
         </span>
-        <span className="mt-3 text-[11px] font-bold text-slate-500 tabular-nums">
+        <span className="mt-3 text-xs font-bold text-slate-400 tabular-nums">
           +{STROOP_CORRECT_POINTS} صح · -{STROOP_WRONG_PENALTY} خطأ
         </span>
       </div>
@@ -198,7 +198,7 @@ export function StroopEffectGame({
             type="button"
             disabled={finished || cooldown}
             onClick={() => handleColorPick(color.id)}
-            className={`flex min-h-[60px] items-center justify-center rounded-2xl border-2 text-lg font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${color.buttonClass}`}
+            className={`flex min-h-[60px] items-center justify-center whitespace-nowrap rounded-2xl border-2 text-lg font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${color.buttonClass}`}
           >
             {color.label}
           </button>
@@ -206,7 +206,7 @@ export function StroopEffectGame({
       </div>
 
       {finished && (
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-rose-300">
             انتهى التحدي! جمعت {score} نقطة ({correctCount} إجابة صحيحة)
           </p>
@@ -215,7 +215,7 @@ export function StroopEffectGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-4 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>سباق جديد</span>

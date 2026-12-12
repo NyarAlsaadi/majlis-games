@@ -52,12 +52,12 @@ export function TabooGame({
 
   if (state.phase === 'setup') {
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-extrabold text-white">تشكيل فريقَي الكلمات الممنوعة</h2>
-            <p className="mt-1 text-xs font-bold text-slate-400">
-              يحتاج كل فريق لاعبين اثنين على الأقل للتناوب على الشرح والتخمين
+            <p className="mt-1 text-sm text-slate-400">
+              يحتاج كل فريق لاعبين اثنين على الأقل للتناوب على الشرح والتخمين.
             </p>
           </div>
           {isHost && (
@@ -68,7 +68,7 @@ export function TabooGame({
                 setSwapError(null);
                 onShuffleTeams();
               }}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+              className="flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 text-xs font-extrabold text-amber-300 hover:border-amber-400"
             >
               <Shuffle className="h-4 w-4" />
               <span>تبديل عشوائي 🔀</span>
@@ -79,7 +79,7 @@ export function TabooGame({
         {swapError && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-center text-xs font-bold text-rose-200"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-center text-sm font-bold text-rose-200"
           >
             {swapError}
           </div>
@@ -90,9 +90,9 @@ export function TabooGame({
             { key: 'falcons' as const, title: 'فريق الصقور 🦅', list: falconsPlayers, accent: 'text-amber-300' },
             { key: 'wolves' as const, title: 'فريق الذيابة 🐺', list: wolvesPlayers, accent: 'text-cyan-300' }
           ].map((team) => (
-            <div key={team.key} className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+            <div key={team.key} className="rounded-xl bg-slate-950/60 p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className={`flex items-center gap-1.5 text-sm font-extrabold ${team.accent}`}>
+                <h3 className={`flex items-center gap-1.5 text-base font-extrabold ${team.accent}`}>
                   <Users className="h-4 w-4" />
                   <span>{team.title}</span>
                 </h3>
@@ -104,7 +104,7 @@ export function TabooGame({
                 {team.list.map((p) => (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-bold text-white"
                   >
                     <span className="truncate">
                       {p.avatar} {p.name}
@@ -123,7 +123,7 @@ export function TabooGame({
                           }
                         }}
                         aria-label={`نقل ${p.name} للفريق الآخر`}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:text-amber-300"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:text-amber-300"
                       >
                         <ArrowLeftRight className="h-3.5 w-3.5" />
                       </button>
@@ -143,15 +143,15 @@ export function TabooGame({
               triggerHaptic(35);
               onStartRound();
             }}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-cyan-500 px-6 text-base font-extrabold text-slate-950 hover:bg-cyan-400"
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-cyan-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-cyan-400"
           >
             <Play className="h-5 w-5 fill-current" />
-            <span>ابدأ الجولة الآن 🚀</span>
+            <span>ابدأ اللعب الآن 🚀</span>
           </button>
         ) : (
-          <div className="rounded-2xl bg-slate-950 p-4 text-center text-sm font-bold text-slate-300">
+          <p className="text-center text-sm font-bold text-slate-400">
             يرتب الهوست الفريقين الآن قبل بدء التحدي...
-          </div>
+          </p>
         )}
       </div>
     );
@@ -163,14 +163,14 @@ export function TabooGame({
     const skipsLeft = Math.max(0, state.maxSkips - state.skipsUsed);
 
     return (
-      <div className="space-y-5">
+      <div className="mx-auto max-w-2xl space-y-4">
         {/* Live Team Scoreboard */}
         <div className="grid grid-cols-2 gap-3">
           <div
-            className={`rounded-2xl border p-4 text-center ${
+            className={`rounded-2xl border p-3.5 text-center ${
               state.activeTeam === 'falcons'
-                ? 'border-amber-400/60 bg-slate-900'
-                : 'border-slate-800 bg-slate-900/70'
+                ? 'border-amber-400/60 bg-slate-900/90'
+                : 'border-slate-800 bg-slate-900/60'
             }`}
           >
             <p className="text-xs font-extrabold text-amber-300">فريق الصقور 🦅</p>
@@ -179,10 +179,10 @@ export function TabooGame({
             </p>
           </div>
           <div
-            className={`rounded-2xl border p-4 text-center ${
+            className={`rounded-2xl border p-3.5 text-center ${
               state.activeTeam === 'wolves'
-                ? 'border-cyan-400/60 bg-slate-900'
-                : 'border-slate-800 bg-slate-900/70'
+                ? 'border-cyan-400/60 bg-slate-900/90'
+                : 'border-slate-800 bg-slate-900/60'
             }`}
           >
             <p className="text-xs font-extrabold text-cyan-300">فريق الذيابة 🐺</p>
@@ -192,13 +192,13 @@ export function TabooGame({
           </div>
         </div>
 
-        <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 text-xs font-bold">
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 text-sm font-bold">
             <span className="text-slate-300">
-              الدور الآن لـ <strong className="text-white">{activeTeamLabel}</strong> · الشارح:{' '}
+              الدور: <strong className="text-white">{activeTeamLabel}</strong> · الشارح:{' '}
               <strong className="text-amber-300">{state.describerName}</strong>
             </span>
-            <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-amber-300 tabular-nums">
+            <span className="font-extrabold text-amber-300 tabular-nums">
               حصيلة الدور: {state.turnPoints}
             </span>
           </div>
@@ -206,7 +206,7 @@ export function TabooGame({
           {state.lastActionNotice && (
             <div
               role="status"
-              className="animate-pop-in rounded-xl bg-slate-950 px-3 py-2 text-center text-xs font-extrabold text-amber-300"
+              className="animate-pop-in rounded-xl bg-slate-950/70 px-3 py-2 text-center text-sm font-extrabold text-amber-300"
             >
               {state.lastActionNotice}
             </div>
@@ -214,7 +214,7 @@ export function TabooGame({
 
           {(state.isDescriber || state.isOpponent) && state.card ? (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
+              <div className="rounded-xl bg-slate-950/60 p-5 text-center">
                 <p className="text-xs font-bold text-slate-400">
                   {state.isDescriber ? 'الكلمة المطلوب شرحها' : 'راقب نطق الشارح بدقة!'}
                 </p>
@@ -230,7 +230,7 @@ export function TabooGame({
                     {state.card.forbidden.map((word, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-sm font-extrabold text-rose-200"
+                        className="rounded-xl bg-slate-900/90 px-3 py-2.5 text-sm font-extrabold text-rose-200"
                       >
                         {word}
                       </div>
@@ -248,7 +248,7 @@ export function TabooGame({
                       triggerHaptic(35);
                       onCorrect();
                     }}
-                    className="flex min-h-[54px] items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 text-base font-extrabold text-slate-950 hover:bg-emerald-400 sm:col-span-2"
+                    className="flex min-h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-3.5 text-base font-extrabold text-slate-950 hover:bg-emerald-400 sm:col-span-2"
                   >
                     <Check className="h-5 w-5" />
                     <span>كلمة صح ✅</span>
@@ -262,7 +262,7 @@ export function TabooGame({
                       triggerHaptic(20);
                       onSkip();
                     }}
-                    className="flex min-h-[54px] items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-950 px-4 text-sm font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45 tabular-nums"
+                    className="flex min-h-[52px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-4 text-sm font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45 tabular-nums"
                   >
                     <SkipForward className="h-4 w-4" />
                     <span>تخطي ({state.skipsUsed}/{state.maxSkips})</span>
@@ -278,7 +278,7 @@ export function TabooGame({
                     triggerHaptic(45);
                     await onBuzz();
                   }}
-                  className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-rose-500 px-6 text-base font-extrabold text-white transition-colors hover:bg-rose-400 disabled:opacity-50"
+                  className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-rose-500 px-6 py-3.5 text-base font-extrabold text-white transition-colors hover:bg-rose-400 disabled:opacity-50"
                 >
                   <Bell className="h-5 w-5" />
                   <span>{buzzerCooldown ? 'تم تسجيل المخالفة...' : 'زمارة المخالفة! 🚨'}</span>
@@ -286,7 +286,7 @@ export function TabooGame({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-6 text-center">
+            <div className="rounded-xl bg-slate-950/60 p-6 text-center">
               <p className="text-lg font-extrabold text-white">
                 زميلك <span className="text-amber-300">{state.describerName}</span> يشرح الكلمة الآن!
               </p>
@@ -304,20 +304,20 @@ export function TabooGame({
     const t = state.turnSummary;
     const teamLabel = t.team === 'falcons' ? 'فريق الصقور 🦅' : 'فريق الذيابة 🐺';
     return (
-      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+      <div className="animate-pop-in mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
         <p className="text-xs font-bold text-cyan-400">انتهى دور {teamLabel}</p>
         <h2 className="text-2xl font-extrabold text-white">الشارح: {t.describerName}</h2>
-        <div className="grid grid-cols-3 gap-2.5 rounded-2xl bg-slate-950 p-4 tabular-nums">
+        <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-slate-950/70 p-4 tabular-nums">
           <div>
-            <p className="text-[11px] font-bold text-slate-400">الصحيحة</p>
+            <p className="text-xs font-bold text-slate-400">الصحيحة</p>
             <p className="mt-1 text-2xl font-extrabold text-emerald-400">{t.correctCount}</p>
           </div>
           <div>
-            <p className="text-[11px] font-bold text-slate-400">المخالفات</p>
+            <p className="text-xs font-bold text-slate-400">المخالفات</p>
             <p className="mt-1 text-2xl font-extrabold text-rose-400">{t.buzzCount}</p>
           </div>
           <div>
-            <p className="text-[11px] font-bold text-slate-400">الصافي</p>
+            <p className="text-xs font-bold text-slate-400">الصافي</p>
             <p className="mt-1 text-2xl font-extrabold text-amber-400">{t.pointsEarned}</p>
           </div>
         </div>
@@ -325,7 +325,7 @@ export function TabooGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-cyan-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-cyan-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-cyan-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-cyan-400"
           >
             التالي ➡️
           </button>
@@ -337,7 +337,7 @@ export function TabooGame({
   if (state.phase === 'round_result' && state.roundResult) {
     const r = state.roundResult;
     return (
-      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+      <div className="animate-pop-in mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
         <h2 className="text-2xl font-extrabold text-white">
           {r.winnerTeam === 'tie'
             ? 'تعادل مثير بين الصقور والذيابة!'
@@ -346,11 +346,11 @@ export function TabooGame({
               : 'فاز فريق الذيابة 🐺 بالجولة!'}
         </h2>
         <div className="grid grid-cols-2 gap-3 tabular-nums">
-          <div className="rounded-2xl bg-slate-950 p-4">
+          <div className="rounded-xl bg-slate-950/70 p-4">
             <p className="text-xs font-bold text-amber-300">الصقور 🦅</p>
             <p className="mt-1 text-3xl font-extrabold text-white">{r.teamScores.falcons}</p>
           </div>
-          <div className="rounded-2xl bg-slate-950 p-4">
+          <div className="rounded-xl bg-slate-950/70 p-4">
             <p className="text-xs font-bold text-cyan-300">الذيابة 🐺</p>
             <p className="mt-1 text-3xl font-extrabold text-white">{r.teamScores.wolves}</p>
           </div>
@@ -359,7 +359,7 @@ export function TabooGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'

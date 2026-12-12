@@ -3,6 +3,7 @@ import { Check, Delete } from 'lucide-react';
 interface NumericKeypadProps {
   onDigit: (digit: number) => void;
   onBackspace: () => void;
+  onClear?: () => void;
   onSubmit?: () => void;
   disabled?: boolean;
   submitDisabled?: boolean;
@@ -15,6 +16,7 @@ interface NumericKeypadProps {
 export function NumericKeypad({
   onDigit,
   onBackspace,
+  onClear,
   onSubmit,
   disabled = false,
   submitDisabled = false,
@@ -36,10 +38,10 @@ export function NumericKeypad({
         onClick={() => onDigit(digit)}
         aria-label={`رقم ${digit}`}
         data-testid={`numpad-digit-${digit}`}
-        className={`flex min-h-[50px] select-none items-center justify-center rounded-xl border text-xl font-bold tabular-nums transition-transform active:scale-95 touch-manipulation disabled:cursor-not-allowed disabled:opacity-30 ${
+        className={`flex h-[48px] select-none items-center justify-center rounded-lg text-xl font-semibold tabular-nums shadow-[0_1px_0_rgba(0,0,0,0.65)] transition-transform duration-75 active:scale-95 touch-manipulation disabled:cursor-not-allowed disabled:opacity-30 ${
           isActive
-            ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-            : 'border-slate-700 bg-slate-800/95 text-white hover:border-sky-400/70 hover:bg-slate-700'
+            ? 'bg-[#0a84ff] text-white'
+            : 'bg-[#3a3a3c] text-white active:bg-[#636366]'
         }`}
       >
         {digit}
@@ -47,50 +49,62 @@ export function NumericKeypad({
     );
   };
 
+  const handleClear = onClear ?? onBackspace;
+
   return (
     <div
       dir="ltr"
       data-testid="numeric-keypad"
-      className="grid w-full select-none grid-cols-3 gap-2 rounded-2xl border border-slate-800/90 bg-slate-950/90 p-2.5"
+      className="mx-auto w-full max-w-sm select-none rounded-2xl border border-white/10 bg-[#1c1c1e]/95 p-2 backdrop-blur-md"
     >
-      {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(renderDigitButton)}
+      {/* Authentic iOS 3x4 Numeric Keypad */}
+      <div className="grid grid-cols-3 gap-1.5">
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(renderDigitButton)}
 
-      {!(hideZero && !onSubmit) && (
-        <>
-          {/* Bottom Row: مسح ⌫ | 0 | تأكيد ✅ */}
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onBackspace}
-            aria-label="مسح"
-            data-testid="numpad-backspace"
-            className="flex min-h-[50px] select-none items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-sm font-extrabold text-rose-300 transition-transform hover:bg-slate-800 active:scale-95 touch-manipulation disabled:opacity-35"
-          >
-            <Delete className="h-4 w-4" />
-            <span>مسح</span>
-          </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={handleClear}
+          aria-label="مسح الكل"
+          data-testid="numpad-clear"
+          className="flex h-[48px] select-none items-center justify-center whitespace-nowrap rounded-lg bg-[#2c2c2e] text-sm font-semibold text-white/90 shadow-[0_1px_0_rgba(0,0,0,0.65)] transition-transform duration-75 active:scale-95 active:bg-[#48484a] touch-manipulation disabled:opacity-35"
+        >
+          مسح
+        </button>
 
-          {hideZero ? (
-            <div aria-hidden="true" className="min-h-[50px]" />
-          ) : (
-            renderDigitButton(0)
-          )}
+        {hideZero ? (
+          <div aria-hidden="true" className="h-[48px]" />
+        ) : (
+          renderDigitButton(0)
+        )}
 
-          {onSubmit ? (
-            <button
-              type="button"
-              disabled={disabled || submitDisabled}
-              onClick={onSubmit}
-              data-testid="numpad-submit"
-              className="flex min-h-[50px] select-none items-center justify-center gap-1 rounded-xl bg-amber-500 px-2 text-sm font-extrabold text-slate-950 transition-transform hover:bg-amber-400 active:scale-95 touch-manipulation disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <Check className="h-4 w-4" />
-              <span>{submitLabel}</span>
-            </button>
-          ) : (
-            <div aria-hidden="true" className="min-h-[50px]" />
-          )}
-        </>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onBackspace}
+          aria-label="حذف رقم"
+          data-testid="numpad-backspace"
+          className="flex h-[48px] select-none items-center justify-center rounded-lg bg-[#2c2c2e] text-white shadow-[0_1px_0_rgba(0,0,0,0.65)] transition-transform duration-75 active:scale-95 active:bg-[#48484a] touch-manipulation disabled:opacity-35"
+        >
+          <Delete className="h-5 w-5" />
+        </button>
+      </div>
+
+      {onSubmit && (
+        <button
+          type="button"
+          disabled={disabled || submitDisabled}
+          onClick={onSubmit}
+          data-testid="numpad-submit"
+          className={`mt-1.5 flex h-[48px] w-full select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-base font-bold shadow-[0_1px_0_rgba(0,0,0,0.65)] transition-all duration-75 active:scale-[0.99] touch-manipulation ${
+            disabled || submitDisabled
+              ? 'cursor-not-allowed bg-[#2c2c2e] text-white/35'
+              : 'bg-[#0a84ff] text-white active:bg-[#409cff]'
+          }`}
+        >
+          <Check className="h-4 w-4" />
+          <span>{submitLabel}</span>
+        </button>
       )}
     </div>
   );

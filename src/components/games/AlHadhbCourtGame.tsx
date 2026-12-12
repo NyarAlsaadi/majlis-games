@@ -168,7 +168,7 @@ export function AlHadhbCourtGame({
   return (
     <div className="space-y-5">
       {/* Uniform Dark Case Docket Header (Same-Room Majlis Stealth) */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Scale className="h-6 w-6 text-teal-400" />
@@ -179,44 +179,44 @@ export function AlHadhbCourtGame({
               </p>
             </div>
           </div>
-          <span className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-extrabold text-amber-300">
+          <span className="text-xs font-extrabold text-amber-300 sm:text-sm">
             دورك: {roleArabic}
           </span>
         </div>
 
         {/* Court Roster (Uniform neutral dark cards to preserve stealth) */}
         <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+          <div className="rounded-xl bg-slate-950/60 p-3 text-xs">
             <p className="font-bold text-slate-400">القاضي ⚖️</p>
-            <p className="mt-1 font-extrabold text-white">{state.judgeName}</p>
+            <p className="mt-1 text-sm font-extrabold text-white">{state.judgeName}</p>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+          <div className="rounded-xl bg-slate-950/60 p-3 text-xs">
             <p className="font-bold text-slate-400">فريق الادعاء 📑</p>
-            <p className="mt-1 font-extrabold text-white">
+            <p className="mt-1 text-sm font-extrabold text-white">
               {state.prosecutionTeam.map((p) => p.name).join('، ')}
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+          <div className="rounded-xl bg-slate-950/60 p-3 text-xs">
             <p className="font-bold text-slate-400">فريق الدفاع 🛡️</p>
-            <p className="mt-1 font-extrabold text-white">
+            <p className="mt-1 text-sm font-extrabold text-white">
               {state.defenseTeam.map((p) => p.name).join('، ')}
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
+          <div className="rounded-xl bg-slate-950/60 p-3 text-xs">
             <p className="font-bold text-slate-400">هيئة المحلفين 🏛️</p>
-            <p className="mt-1 font-extrabold text-white">
+            <p className="mt-1 text-sm font-extrabold text-white">
               {state.jurors.length > 0 ? state.jurors.map((p) => p.name).join('، ') : 'القاضي منفرداً'}
             </p>
           </div>
         </div>
 
         {/* Public Case Facts */}
-        <div className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-950 p-5">
+        <div className="space-y-2 rounded-xl bg-slate-950/60 p-4 sm:p-5">
           <div className="flex items-center gap-2 text-xs font-extrabold text-teal-400">
             <FileText className="h-4 w-4" />
             <span>ملف الدعوى: {state.caseTitle}</span>
           </div>
-          <p className="text-sm font-bold leading-relaxed text-slate-100 sm:text-base">
+          <p className="text-base font-bold leading-relaxed text-slate-100">
             {state.caseFacts}
           </p>
         </div>
@@ -235,7 +235,7 @@ export function AlHadhbCourtGame({
                 onGavel();
                 setTimeout(() => setGavelCooldown(false), 1500);
               }}
-              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-slate-950 px-4 text-sm font-extrabold text-amber-300 transition-colors hover:bg-slate-800 disabled:opacity-50"
+              className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-400/50 bg-slate-950/70 px-4 text-sm font-extrabold text-amber-300 transition-colors hover:bg-slate-800 disabled:opacity-50"
             >
               <Gavel className="h-4 w-4" />
               <span>مطرقة القاضي 🔨 (هدوء في القاعة)</span>
@@ -249,7 +249,7 @@ export function AlHadhbCourtGame({
                   triggerHaptic(35);
                   onSpotlightQuestion();
                 }}
-                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-teal-400/50 bg-slate-950 px-4 text-sm font-extrabold text-teal-300 transition-colors hover:bg-slate-800"
+                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-teal-400/50 bg-slate-950/70 px-4 text-sm font-extrabold text-teal-300 transition-colors hover:bg-slate-800"
               >
                 <HelpCircle className="h-4 w-4" />
                 <span>توجيه سؤال المحكمة ⚖️</span>
@@ -263,7 +263,7 @@ export function AlHadhbCourtGame({
       {state.phase === 'indictment' && (
         <div className="space-y-5">
           {state.mySideExhibits.length > 0 && (
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <div className="mb-3 flex items-center gap-2">
                 <Lock className="h-4 w-4 text-amber-400" />
                 <h3 className="text-base font-extrabold text-white">
@@ -274,7 +274,7 @@ export function AlHadhbCourtGame({
                 {state.mySideExhibits.map((ex, idx) => (
                   <div
                     key={ex.id}
-                    className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm font-bold leading-relaxed text-slate-200"
+                    className="rounded-xl bg-slate-950/60 p-4 text-sm font-bold leading-relaxed text-slate-200"
                   >
                     <p className="mb-1.5 text-xs font-extrabold text-amber-400 tabular-nums">
                       مستند سري #{idx + 1}
@@ -286,16 +286,16 @@ export function AlHadhbCourtGame({
             </div>
           )}
 
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
             <h3 className="mb-3 text-base font-extrabold text-white">{briefPromptTitle}</h3>
 
             {state.myBriefSubmitted ? (
               <div className="space-y-3">
-                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-sm font-extrabold text-emerald-200">
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-sm font-extrabold text-emerald-200">
                   تم اعتماد نصك في سجل الجلسة ✓ بانتظار إكمال باقي أعضاء المحكمة...
                 </div>
                 {state.myBriefText && (
-                  <p className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm font-bold text-slate-300">
+                  <p className="rounded-xl bg-slate-950/60 p-4 text-sm font-bold text-slate-300">
                     {state.myBriefText}
                   </p>
                 )}
@@ -308,14 +308,14 @@ export function AlHadhbCourtGame({
                   rows={3}
                   maxLength={260}
                   placeholder={briefPlaceholder}
-                  className="w-full rounded-2xl border border-slate-700 bg-slate-950 p-4 text-sm font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-4 text-base font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
                 />
-                {briefError && <p className="text-xs font-bold text-rose-400">{briefError}</p>}
+                {briefError && <p className="text-sm font-bold text-rose-400">{briefError}</p>}
                 <button
                   type="button"
                   disabled={isSubmittingBrief}
                   onClick={handleSendBrief}
-                  className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-teal-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-teal-400 disabled:opacity-50"
+                  className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-teal-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-teal-400 disabled:opacity-50"
                 >
                   {isSubmittingBrief ? 'جاري الاعتماد...' : 'اعتماد في محضر الجلسة ⚖️'}
                 </button>
@@ -331,7 +331,7 @@ export function AlHadhbCourtGame({
           {/* Highlighted Judge Question */}
           {state.judgeQuestion && (
             <div
-              className={`rounded-3xl border bg-slate-900 p-5 transition-all ${
+              className={`rounded-2xl border bg-slate-900/90 p-5 transition-all ${
                 state.judgeQuestionSpotlighted
                   ? 'border-amber-400 shadow-lg'
                   : 'border-slate-800'
@@ -349,16 +349,16 @@ export function AlHadhbCourtGame({
 
           {/* Opening Briefs & Juror Notes */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <h3 className="mb-3 text-sm font-extrabold text-teal-400">مذكرات الادعاء 📑</h3>
               {state.prosecutionBriefs.length === 0 ? (
-                <p className="text-xs text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
+                <p className="text-sm text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
               ) : (
                 <div className="space-y-2.5">
                   {state.prosecutionBriefs.map((b) => (
                     <div
                       key={b.playerId}
-                      className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5 text-sm"
+                      className="rounded-xl bg-slate-950/60 p-3.5 text-sm"
                     >
                       <p className="mb-1 text-xs font-extrabold text-slate-400">{b.playerName}</p>
                       <p className="font-bold leading-relaxed text-slate-100">{b.text}</p>
@@ -368,16 +368,16 @@ export function AlHadhbCourtGame({
               )}
             </div>
 
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <h3 className="mb-3 text-sm font-extrabold text-amber-400">مذكرات الدفاع 🛡️</h3>
               {state.defenseBriefs.length === 0 ? (
-                <p className="text-xs text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
+                <p className="text-sm text-slate-500">لم تُدرج مذكرة افتتاحية.</p>
               ) : (
                 <div className="space-y-2.5">
                   {state.defenseBriefs.map((b) => (
                     <div
                       key={b.playerId}
-                      className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5 text-sm"
+                      className="rounded-xl bg-slate-950/60 p-3.5 text-sm"
                     >
                       <p className="mb-1 text-xs font-extrabold text-slate-400">{b.playerName}</p>
                       <p className="font-bold leading-relaxed text-slate-100">{b.text}</p>
@@ -389,7 +389,7 @@ export function AlHadhbCourtGame({
           </div>
 
           {state.jurorNotes.length > 0 && (
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-300">
                 <Users className="h-4 w-4 text-amber-400" />
                 <span>نقاط تدقيق هيئة المحلفين 🏛️</span>
@@ -398,7 +398,7 @@ export function AlHadhbCourtGame({
                 {state.jurorNotes.map((n) => (
                   <div
                     key={n.playerId}
-                    className="rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs font-bold text-slate-200"
+                    className="rounded-xl bg-slate-950/60 p-3 text-sm font-bold text-slate-200"
                   >
                     <span className="ml-1.5 font-extrabold text-amber-400">{n.playerName}:</span>
                     <span>{n.text}</span>
@@ -410,7 +410,7 @@ export function AlHadhbCourtGame({
 
           {/* Confidential Exhibit Vault for Advocates */}
           {(state.myRole === 'prosecution' || state.myRole === 'defense') && (
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-extrabold text-white">
                   أدلة ومستندات فريقك السرية ({state.mySideExhibits.filter((e) => !e.presentedAt).length} متبقية)
@@ -419,14 +419,14 @@ export function AlHadhbCourtGame({
                   type="button"
                   disabled={objectionCooldown}
                   onClick={handleObjection}
-                  className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 text-xs font-extrabold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+                  className="flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 text-xs font-extrabold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
                 >
                   <Hand className="h-4 w-4" />
                   <span>{objectionCooldown ? 'تم إرسال الاعتراض' : 'اعتراض نظامي! ✋'}</span>
                 </button>
               </div>
               {pleadNotice && (
-                <p className="mb-3 text-xs font-bold text-amber-300">{pleadNotice}</p>
+                <p className="mb-3 text-sm font-bold text-amber-300">{pleadNotice}</p>
               )}
               <div className="grid gap-3 md:grid-cols-3">
                 {state.mySideExhibits.map((ex, idx) => {
@@ -434,7 +434,7 @@ export function AlHadhbCourtGame({
                   return (
                     <div
                       key={ex.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950 p-4"
+                      className="flex flex-col justify-between rounded-xl bg-slate-950/60 p-4"
                     >
                       <div>
                         <p className="mb-1 text-xs font-extrabold text-slate-400 tabular-nums">
@@ -451,13 +451,13 @@ export function AlHadhbCourtGame({
                           triggerHaptic(35);
                           onPresentExhibit(ex.id);
                         }}
-                        className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition-colors ${
+                        className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-extrabold transition-colors ${
                           used
                             ? 'bg-slate-800 text-slate-500'
                             : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                         }`}
                       >
-                        <Paperclip className="h-4 w-4" />
+                        <Paperclip className="h-4 w-4 shrink-0" />
                         <span>
                           {used
                             ? `طُرحت بواسطة ${ex.presentedByName} ✓`
@@ -473,7 +473,7 @@ export function AlHadhbCourtGame({
 
           {/* Presented Exhibits Record */}
           {state.presentedExhibits.length > 0 && (
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
               <h3 className="mb-3 text-sm font-extrabold text-amber-400">
                 سجل البينات والمستندات المقدمة أمام المحكمة ({state.presentedExhibits.length})
               </h3>
@@ -481,7 +481,7 @@ export function AlHadhbCourtGame({
                 {state.presentedExhibits.map((ex) => (
                   <div
                     key={ex.id}
-                    className="animate-pop-in rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm"
+                    className="animate-pop-in rounded-xl bg-slate-950/60 p-4 text-sm"
                   >
                     <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-extrabold text-white">
@@ -502,7 +502,7 @@ export function AlHadhbCourtGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+              className="flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
             >
               <Gavel className="h-5 w-5" />
               <span>إقفال باب المرافعة والانتقال للمداولة ⚖️</span>
@@ -513,10 +513,10 @@ export function AlHadhbCourtGame({
 
       {/* STAGE 3: IMPARTIAL VERDICT & BEST ADVOCACY AWARD (NO TIMER) */}
       {state.phase === 'verdict' && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
           {state.myRole === 'judge' || state.myRole === 'juror' ? (
             state.myVerdictChoice ? (
-              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center">
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center">
                 <p className="text-base font-extrabold text-emerald-200">
                   تم اعتماد حكمك في محضر المداولة ✓
                 </p>
@@ -535,7 +535,7 @@ export function AlHadhbCourtGame({
                       ? 'حكم القاضي (وزن: صوتان ⚖️)'
                       : 'تصويت عضو هيئة المحلفين (وزن: صوت واحد 🏛️)'}
                   </h3>
-                  <p className="mt-1 text-xs font-bold text-slate-400">
+                  <p className="mt-1 text-sm text-slate-400">
                     اختر الجهة التي قدّمت حججاً وبينات أقوى، ثم امنح وسام أفضل مرافعة.
                   </p>
                 </div>
@@ -544,10 +544,10 @@ export function AlHadhbCourtGame({
                   <button
                     type="button"
                     onClick={() => setSelectedJudgment('prosecution')}
-                    className={`flex min-h-[58px] items-center justify-center gap-2 rounded-2xl border text-base font-extrabold transition-colors ${
+                    className={`flex min-h-[56px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border text-base font-extrabold transition-colors ${
                       selectedJudgment === 'prosecution'
                         ? 'border-teal-400 bg-teal-500 text-slate-950'
-                        : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-700'
+                        : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-700'
                     }`}
                   >
                     <Scale className="h-5 w-5" />
@@ -556,10 +556,10 @@ export function AlHadhbCourtGame({
                   <button
                     type="button"
                     onClick={() => setSelectedJudgment('defense')}
-                    className={`flex min-h-[58px] items-center justify-center gap-2 rounded-2xl border text-base font-extrabold transition-colors ${
+                    className={`flex min-h-[56px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border text-base font-extrabold transition-colors ${
                       selectedJudgment === 'defense'
                         ? 'border-amber-400 bg-amber-500 text-slate-950'
-                        : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-700'
+                        : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-700'
                     }`}
                   >
                     <Shield className="h-5 w-5" />
@@ -579,7 +579,7 @@ export function AlHadhbCourtGame({
                     id="best-advocate-select"
                     value={selectedAdvocateId}
                     onChange={(e) => setSelectedAdvocateId(e.target.value)}
-                    className="min-h-[48px] w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 text-sm font-extrabold text-white"
+                    className="min-h-[48px] w-full rounded-xl border border-slate-700 bg-slate-950 px-4 text-sm font-extrabold text-white"
                   >
                     {advocates.map((a) => {
                       const sideLabel = state.prosecutionTeam.some((p) => p.id === a.id)
@@ -594,13 +594,13 @@ export function AlHadhbCourtGame({
                   </select>
                 </div>
 
-                {verdictError && <p className="text-xs font-bold text-rose-400">{verdictError}</p>}
+                {verdictError && <p className="text-sm font-bold text-rose-400">{verdictError}</p>}
 
                 <button
                   type="button"
                   disabled={isSubmittingVerdict}
                   onClick={handleSubmitVerdict}
-                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
                 >
                   <Gavel className="h-5 w-5" />
                   <span>{isSubmittingVerdict ? 'جاري تسجيل الحكم...' : 'اعتماد الحكم النهائي ⚖️'}</span>
@@ -623,7 +623,7 @@ export function AlHadhbCourtGame({
 
       {/* STAGE 4: FORMAL VERDICT RESULT & UNSEALED EXHIBITS (NO TIMER) */}
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="animate-pop-in space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
           <div className="text-center">
             <p className="text-xs font-extrabold text-amber-400">منطوق الحكم النهائي ⚖️</p>
             <h3 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">
@@ -636,7 +636,7 @@ export function AlHadhbCourtGame({
               {state.roundResult.defenseWeightedVotes}
             </p>
             {state.roundResult.bestAdvocateName && (
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-xs font-extrabold text-amber-300">
+              <p className="mt-2 inline-flex items-center gap-1.5 text-sm font-extrabold text-amber-300">
                 <Award className="h-4 w-4" />
                 <span>وسام أفضل مرافعة 🏅: {state.roundResult.bestAdvocateName} (+٣٠ نقطة)</span>
               </p>
@@ -645,19 +645,19 @@ export function AlHadhbCourtGame({
 
           {/* Vote Breakdown */}
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
+            <div className="rounded-xl bg-slate-950/60 p-4 text-xs">
               <p className="font-bold text-slate-400">تصويت القاضي (٢×)</p>
               <p className="mt-1 text-sm font-extrabold text-white">
                 {state.judgeName}:{' '}
                 {state.roundResult.judgeVote === 'prosecution' ? 'الادعاء 📑' : 'الدفاع 🛡️'}
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-xs">
+            <div className="rounded-xl bg-slate-950/60 p-4 text-xs">
               <p className="font-bold text-slate-400">أصوات المحلفين (١×)</p>
               {state.roundResult.jurorVotes.length === 0 ? (
                 <p className="mt-1 font-bold text-slate-500">لا يوجد محلفون في هذه الجولة.</p>
               ) : (
-                <ul className="mt-1 space-y-1">
+                <ul className="mt-1 space-y-1 text-sm">
                   {state.roundResult.jurorVotes.map((jv) => (
                     <li key={jv.voterId} className="font-bold text-slate-200">
                       {jv.voterName}: {jv.choice === 'prosecution' ? 'الادعاء 📑' : 'الدفاع 🛡️'}
@@ -670,17 +670,17 @@ export function AlHadhbCourtGame({
 
           {/* Unsealed Exhibits for Both Sides */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+            <div className="rounded-xl bg-slate-950/60 p-4">
               <h4 className="mb-2 text-xs font-extrabold text-teal-400">مستندات الادعاء الكاملة</h4>
-              <ul className="space-y-1.5 text-xs font-bold leading-relaxed text-slate-200">
+              <ul className="space-y-1.5 text-sm font-bold leading-relaxed text-slate-200">
                 {state.roundResult.allProsecutionExhibits.map((txt, i) => (
                   <li key={i}>• {txt}</li>
                 ))}
               </ul>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+            <div className="rounded-xl bg-slate-950/60 p-4">
               <h4 className="mb-2 text-xs font-extrabold text-amber-400">مستندات الدفاع الكاملة</h4>
-              <ul className="space-y-1.5 text-xs font-bold leading-relaxed text-slate-200">
+              <ul className="space-y-1.5 text-sm font-bold leading-relaxed text-slate-200">
                 {state.roundResult.allDefenseExhibits.map((txt, i) => (
                   <li key={i}>• {txt}</li>
                 ))}
@@ -692,7 +692,7 @@ export function AlHadhbCourtGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
               {room.currentRound >= room.totalRounds
                 ? 'عرض النتائج النهائية 🏆'

@@ -924,33 +924,32 @@ export default function App() {
           data-testid="dedicated-game-stage"
           className={`flex min-h-[100dvh] flex-col ${partyTheme.stageBgClass} pb-safe`}
         >
-          {/* Slim Party Stage Header (<= 15% mobile viewport) */}
-          <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${partyTheme.headerClass}`}>
-            <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+          {/* Ultra-Slim Party Stage Header (h-12) */}
+          <header className={`sticky top-0 z-30 h-12 shrink-0 border-b backdrop-blur-md ${partyTheme.headerClass}`}>
+            <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-2 px-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <span className={`truncate text-sm font-extrabold sm:text-base ${partyTheme.accentTextClass}`}>
                   {activeMeta?.title || 'مجلس الألعاب'}
                 </span>
+                {room.status === 'playing' && (
+                  <span className="whitespace-nowrap text-xs font-bold text-slate-400 tabular-nums">
+                    · ج {room.currentRound}/{room.totalRounds} ·{' '}
+                    <strong className="text-amber-400">{myScore}</strong>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
                 {room.selectedGameId && (
                   <button
                     type="button"
                     onClick={() => setRulesOpen(true)}
                     data-testid="rules-btn"
                     aria-label="ملخص قوانين اللعبة"
-                    title="ملخص القوانين"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-700"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-700"
                   >
                     <HelpCircle className="h-4 w-4" />
                   </button>
-                )}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                {room.status === 'playing' && (
-                  <span className="rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] font-bold text-slate-300 tabular-nums">
-                    ج {room.currentRound}/{room.totalRounds} ·{' '}
-                    <strong className="text-amber-400">{myScore}</strong>
-                  </span>
                 )}
 
                 <button
@@ -958,8 +957,7 @@ export default function App() {
                   onClick={handleToggleMute}
                   data-testid="mute-toggle-btn"
                   aria-label={muted ? 'تشغيل الصوت 🔇' : 'كتم الصوت 🔊'}
-                  title={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm transition-colors hover:bg-slate-700"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm transition-colors hover:bg-slate-700"
                 >
                   <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
                 </button>
@@ -970,7 +968,7 @@ export default function App() {
                     onClick={() => setAdminOpen(true)}
                     data-testid="host-drawer-btn"
                     aria-label="تحكم الهوست"
-                    className="flex h-8 items-center gap-1 rounded-xl border border-amber-500/45 bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+                    className="flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-500/45 bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
                   >
                     <Settings className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">تحكم الهوست</span>
@@ -1004,7 +1002,7 @@ export default function App() {
 
           {room.status === 'playing' && room.gameState && (
             <main
-              className={`mx-auto w-full max-w-5xl flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-5 ${
+              className={`mx-auto w-full max-w-5xl flex-1 space-y-4 px-3 py-3 sm:px-6 sm:py-4 ${
                 courtShake ? 'animate-shake' : ''
               }`}
             >
@@ -1036,11 +1034,13 @@ export default function App() {
             </div>
           )}
 
-          <TimerBar
-            endsAt={room.phaseEndsAt}
-            totalSeconds={room.phaseTotalSeconds}
-            label={phaseTitle}
-          />
+          {'phase' in room.gameState && room.gameState.phase !== 'setup' && (
+            <TimerBar
+              endsAt={room.phaseEndsAt}
+              totalSeconds={room.phaseTotalSeconds}
+              label={phaseTitle}
+            />
+          )}
 
           <SubmissionProgressPill
             room={room}

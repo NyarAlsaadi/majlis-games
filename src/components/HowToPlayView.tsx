@@ -1,4 +1,5 @@
-import { CheckCircle2, HelpCircle, Lightbulb, Target, ThumbsUp, Trophy, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle2, ChevronDown, HelpCircle, ThumbsUp } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from '../shared/types';
 import {
   CHESS_CLOCK_PACKS,
@@ -7,11 +8,21 @@ import {
   TIME_BOMB_PACKS,
   type CategoryPackOption
 } from '../shared/categoryPacks';
+import { GAMES_CATALOG } from '../data/gamesCatalog';
 import { soundFX } from '../utils/sound';
 import { triggerHaptic } from '../utils/haptics';
 import { CategorySelectorChips } from './ui/CategorySelectorChips';
 
-const PARTY_GAME_PACKS: Partial<Record<GameId, { title: string; packs: CategoryPackOption[]; accent: 'cyan' | 'rose' | 'amber' | 'emerald' }>> = {
+const PARTY_GAME_PACKS: Partial<
+  Record<
+    GameId,
+    {
+      title: string;
+      packs: CategoryPackOption[];
+      accent: 'cyan' | 'rose' | 'amber' | 'emerald';
+    }
+  >
+> = {
   taboo: { title: 'فئات الكلمات الممنوعة:', packs: TABOO_PACKS, accent: 'cyan' },
   time_bomb: { title: 'فئات أسئلة القنبلة:', packs: TIME_BOMB_PACKS, accent: 'rose' },
   chess_clock: { title: 'فئات تحديات الساعة:', packs: CHESS_CLOCK_PACKS, accent: 'amber' },
@@ -26,7 +37,9 @@ interface HowToPlayViewProps {
 }
 
 export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: HowToPlayViewProps) {
+  const [showQuickGuide, setShowQuickGuide] = useState(false);
   const meta = GAMES_META.find((g) => g.id === room.selectedGameId);
+  const catalogEntry = GAMES_CATALOG.find((g) => g.id === room.selectedGameId);
   const isHost = room.hostId === room.myPlayerId;
   if (!meta) return null;
 
@@ -44,63 +57,63 @@ export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: Ho
         : [];
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-5 sm:py-7">
-      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-        {/* Title & Ready Counter Pill */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
-              <HelpCircle className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-amber-400">
-                {meta.competitionBadge} · {meta.interactionBadge}
-              </p>
-              <h1 className="text-xl font-extrabold text-white sm:text-2xl">{meta.title}</h1>
-            </div>
+    <main
+      data-testid="party-setup-screen"
+      className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4 py-6"
+    >
+      <div className="animate-pop-in space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+        {/* Game Icon, Title & 1-line Description */}
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-3xl">
+            {catalogEntry?.icon || '🎮'}
           </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-black text-white sm:text-2xl">{meta.title}</h1>
+            <p className="mt-1 text-sm leading-relaxed text-slate-300">{meta.subtitle}</p>
+          </div>
+        </div>
 
-          <div
-            data-testid="ready-progress"
-            className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-extrabold text-emerald-300 tabular-nums"
+        {/* Unboxed Metadata + Quick Guide Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800/80 py-3 text-xs font-bold text-slate-400">
+          <span data-testid="ready-progress" className="tabular-nums">
+            {meta.competitionBadge} · الجاهزون:{' '}
+            <strong className="text-emerald-400">
+              {readyCount} / {totalConnected}
+            </strong>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setShowQuickGuide((v) => !v)}
+            data-testid="quick-guide-toggle"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800/80 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400"
           >
-            الجاهزون: {readyCount} / {totalConnected}
-          </div>
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>؟ شرح سريع</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${showQuickGuide ? 'rotate-180' : ''}`}
+            />
+          </button>
         </div>
 
-        {/* Structured Rules: Session Guide, Goal, How to Play, Scoring */}
-        <div className="space-y-3 text-sm leading-relaxed">
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
-            <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
-              <Lightbulb className="h-4 w-4" />
-              <span>💡 كيف تمشي الجلسة؟</span>
+        {/* Expandable Concise Rules (Hidden by default to keep Setup Screen clean) */}
+        {showQuickGuide && (
+          <div className="animate-pop-in space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/80 p-4 text-sm leading-relaxed text-slate-200">
+            <ul className="space-y-1.5">
+              {meta.guideBullets.map((b, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <span className="font-extrabold text-amber-400">•</span>
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="border-t border-slate-800/80 pt-2 text-xs font-semibold text-emerald-300">
+              🏆 {meta.scoring}
             </p>
-            <p className="font-semibold text-amber-100">{meta.sessionGuide}</p>
           </div>
+        )}
 
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4">
-            <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
-              <Target className="h-4 w-4" />
-              <span>🎯 الهدف</span>
-            </p>
-            <p className="font-semibold text-slate-200">{meta.goal}</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4">
-            <p className="mb-1 text-xs font-extrabold text-sky-400">🕹️ طريقة اللعب</p>
-            <p className="font-semibold text-slate-200">{meta.howToPlay}</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4">
-            <p className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-emerald-400">
-              <Trophy className="h-4 w-4" />
-              <span>🏆 النقاط</span>
-            </p>
-            <p className="font-semibold text-slate-200">{meta.scoring}</p>
-          </div>
-        </div>
-
-        {/* Category Pack Filter (Host configurable, synced live to players) */}
+        {/* Host-Configurable Category Picker (Only where applicable) */}
         {categoryConfig && room.selectedGameId && (
           <CategorySelectorChips
             title={
@@ -116,44 +129,71 @@ export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: Ho
           />
         )}
 
-        {/* Live Ready-Check Player Bar */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-          <p className="mb-2.5 text-xs font-bold text-slate-400">حالة جاهزية المجلس</p>
-          <div className="flex flex-wrap gap-2">
-            {room.players.map((p) => {
-              const isReady = readySet.has(p.id);
-              return (
-                <div
-                  key={p.id}
-                  className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                    !p.connected
-                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                      : isReady
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-slate-800 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  <span>{p.avatar}</span>
-                  <span>{p.name}</span>
-                  {!p.connected ? (
-                    <span>⚠️</span>
-                  ) : isReady ? (
-                    <span className="font-extrabold text-emerald-400">✓</span>
-                  ) : (
-                    <span className="text-[11px] font-bold text-amber-400" aria-label="يقرأ الشرح">⏳</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        {/* Compact Player Readiness Strip (no cluttered boxes) */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-bold">
+          {room.players.map((p) => {
+            const isReady = readySet.has(p.id);
+            return (
+              <span
+                key={p.id}
+                className={`inline-flex items-center gap-1 ${
+                  !p.connected
+                    ? 'text-rose-400'
+                    : isReady
+                      ? 'text-emerald-300'
+                      : 'text-slate-400'
+                }`}
+              >
+                <span>{p.avatar}</span>
+                <span>{p.name}</span>
+                {!p.connected ? (
+                  <span>⚠️</span>
+                ) : isReady ? (
+                  <span className="font-extrabold text-emerald-400">✓</span>
+                ) : (
+                  <span className="text-amber-400" aria-label="بانتظار التأكيد">
+                    ⏳
+                  </span>
+                )}
+              </span>
+            );
+          })}
         </div>
 
-        {/* Interactive Confirm Ready + Host Override */}
-        <div className="space-y-2.5">
-          {amIReady ? (
-            <div className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-6 text-sm font-extrabold text-emerald-300">
+        {/* Single Clear Primary CTA */}
+        <div className="space-y-2.5 pt-1">
+          {isHost ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.playReveal();
+                  onSkip();
+                }}
+                data-testid="start-game-btn"
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.99]"
+              >
+                <span>ابدأ اللعب الآن 🚀</span>
+              </button>
+              {!amIReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFX.playSuccess();
+                    triggerHaptic(35);
+                    onReady();
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-700/80 bg-slate-950 px-4 text-xs font-extrabold text-emerald-300 transition-colors hover:border-emerald-400/60"
+                >
+                  <ThumbsUp className="h-4 w-4" />
+                  <span>تأكيد جاهزيتي وانتظار البقية 👍</span>
+                </button>
+              )}
+            </>
+          ) : amIReady ? (
+            <div className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-6 text-sm font-extrabold text-emerald-300">
               <CheckCircle2 className="h-5 w-5" />
-              <span>تم تأكيد جاهزيتك! بانتظار البقية...</span>
+              <span>تم تأكيد جاهزيتك — بانتظار بدء الهوست...</span>
             </div>
           ) : (
             <button
@@ -163,24 +203,10 @@ export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: Ho
                 triggerHaptic(35);
                 onReady();
               }}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
             >
               <ThumbsUp className="h-5 w-5" />
               <span>فهمت، جاهز! 👍</span>
-            </button>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={() => {
-                soundFX.playReveal();
-                onSkip();
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-6 text-sm font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
-            >
-              <Zap className="h-4 w-4" />
-              <span>ابدأ اللعب الآن ⚡</span>
             </button>
           )}
         </div>

@@ -84,12 +84,12 @@ export function CodenamesGame({
 
   if (state.phase === 'setup') {
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-extrabold text-white">تشكيل فرق فك الشفرة</h2>
-            <p className="mt-1 text-xs font-bold text-slate-400">
-              لكل فريق قائد يرى خريطة الألوان السرية ويعطي تلميحاً من كلمة واحدة + رقم
+            <p className="mt-1 text-sm text-slate-400">
+              لكل فريق قائد يرى خريطة الألوان السرية ويعطي تلميحاً من كلمة واحدة + رقم.
             </p>
           </div>
           {isHost && (
@@ -100,7 +100,7 @@ export function CodenamesGame({
                   soundFX.playTick();
                   onShuffleTeams();
                 }}
-                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+                className="flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 <span>تبديل الفرق 🔄</span>
@@ -111,7 +111,7 @@ export function CodenamesGame({
                   soundFX.playTick();
                   onSwapSpymasters();
                 }}
-                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+                className="flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400"
               >
                 <Crown className="h-3.5 w-3.5" />
                 <span>تبديل القادة 👑</span>
@@ -121,8 +121,8 @@ export function CodenamesGame({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-extrabold text-rose-400">
+          <div className="rounded-xl bg-slate-950/60 p-4">
+            <h3 className="mb-3 flex items-center gap-1.5 text-base font-extrabold text-rose-400">
               <Users className="h-4 w-4" />
               <span>الفريق الأحمر 🔴 ({redTeam.length})</span>
             </h3>
@@ -132,13 +132,13 @@ export function CodenamesGame({
                 return (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white"
+                    className="flex items-center justify-between rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-bold text-white"
                   >
-                    <span>
+                    <span className="truncate">
                       {p.avatar} {p.name}
                     </span>
                     {isSpy && (
-                      <span className="rounded-lg bg-rose-500/20 px-2 py-0.5 text-[11px] font-extrabold text-rose-300">
+                      <span className="shrink-0 whitespace-nowrap text-xs font-extrabold text-rose-300">
                         القائد 👑
                       </span>
                     )}
@@ -148,8 +148,8 @@ export function CodenamesGame({
             </ul>
           </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-            <h3 className="mb-3 flex items-center gap-1.5 text-sm font-extrabold text-sky-400">
+          <div className="rounded-xl bg-slate-950/60 p-4">
+            <h3 className="mb-3 flex items-center gap-1.5 text-base font-extrabold text-sky-400">
               <Users className="h-4 w-4" />
               <span>الفريق الأزرق 🔵 ({blueTeam.length})</span>
             </h3>
@@ -159,13 +159,13 @@ export function CodenamesGame({
                 return (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white"
+                    className="flex items-center justify-between rounded-xl bg-slate-900/90 px-3 py-2 text-sm font-bold text-white"
                   >
-                    <span>
+                    <span className="truncate">
                       {p.avatar} {p.name}
                     </span>
                     {isSpy && (
-                      <span className="rounded-lg bg-sky-500/20 px-2 py-0.5 text-[11px] font-extrabold text-sky-300">
+                      <span className="shrink-0 whitespace-nowrap text-xs font-extrabold text-sky-300">
                         القائد 👑
                       </span>
                     )}
@@ -184,15 +184,15 @@ export function CodenamesGame({
               triggerHaptic(35);
               onStartRound();
             }}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-500 px-6 text-base font-extrabold text-white hover:bg-blue-400"
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-500 px-6 py-3.5 text-base font-extrabold text-white hover:bg-blue-400"
           >
             <Play className="h-5 w-5 fill-current" />
-            <span>ابدأ اللعب 🚀</span>
+            <span>ابدأ اللعب الآن 🚀</span>
           </button>
         ) : (
-          <div className="rounded-2xl bg-slate-950 p-4 text-center text-sm font-bold text-slate-300">
+          <p className="text-center text-sm font-bold text-slate-400">
             يرتب الهوست الفريقين والقادة الآن...
-          </div>
+          </p>
         )}
       </div>
     );
@@ -224,41 +224,34 @@ export function CodenamesGame({
   return (
     <div className="space-y-4">
       {/* Remaining Cards + Role Header (uniform dark surface) */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 sm:p-5">
         <div className="grid grid-cols-3 items-center gap-2 text-center tabular-nums">
-          <div className="rounded-2xl bg-slate-950 p-3">
-            <p className="text-[11px] font-bold text-rose-400">متبقي الأحمر 🔴</p>
+          <div className="rounded-xl bg-slate-950/70 p-3">
+            <p className="text-xs font-bold text-rose-400">الأحمر 🔴</p>
             <p className="mt-0.5 text-2xl font-extrabold text-white">{state.redRemaining}</p>
           </div>
-          <div className="rounded-2xl bg-slate-950 p-3">
-            <p className="text-[11px] font-bold text-slate-400">الدور الآن</p>
+          <div className="rounded-xl bg-slate-950/70 p-3">
+            <p className="text-xs font-bold text-slate-400">الدور الآن</p>
             <p className="mt-0.5 text-xs font-extrabold text-amber-300 sm:text-sm">
               {activeTeamName}
             </p>
           </div>
-          <div className="rounded-2xl bg-slate-950 p-3">
-            <p className="text-[11px] font-bold text-sky-400">متبقي الأزرق 🔵</p>
+          <div className="rounded-xl bg-slate-950/70 p-3">
+            <p className="text-xs font-bold text-sky-400">الأزرق 🔵</p>
             <p className="mt-0.5 text-2xl font-extrabold text-white">{state.blueRemaining}</p>
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
-          <span>
-            فريقك: {state.myTeam === 'red' ? 'الأحمر 🔴' : 'الأزرق 🔵'} ·{' '}
-            {state.isSpymaster ? 'أنت القائد (خريطة سريّة 👑)' : 'أنت عميل الميدان 🕵️'}
-          </span>
-          {state.isSpymaster && (
-            <span className="rounded-lg bg-slate-950 px-2 py-0.5 text-[11px] text-amber-300">
-              سري للقائد
-            </span>
-          )}
-        </div>
+        <p className="mt-3 text-center text-xs font-bold text-slate-400 sm:text-sm">
+          فريقك: {state.myTeam === 'red' ? 'الأحمر 🔴' : 'الأزرق 🔵'} ·{' '}
+          {state.isSpymaster ? 'أنت القائد (خريطة سريّة 👑)' : 'أنت عميل الميدان 🕵️'}
+        </p>
       </div>
 
       {state.turnNotice && (
         <div
           role="status"
-          className="animate-pop-in rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-center text-xs font-extrabold text-amber-300"
+          className="animate-pop-in rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-2.5 text-center text-sm font-extrabold text-amber-300"
         >
           {state.turnNotice}
         </div>
@@ -266,10 +259,10 @@ export function CodenamesGame({
 
       {/* Clue Input for Active Spymaster OR Active Clue Display */}
       {state.phase === 'clue' && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
           {isActiveSpymaster ? (
             <form onSubmit={handleClueSubmit} className="space-y-3">
-              <p className="text-sm font-extrabold text-white">
+              <p className="text-sm font-extrabold text-white sm:text-base">
                 أعطِ فريقك تلميحاً من كلمة واحدة + عدد البطاقات المرتبطة:
               </p>
               <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -282,7 +275,7 @@ export function CodenamesGame({
                     if (clueError) setClueError(null);
                   }}
                   placeholder="كلمة التلميح (بدون مسافات)..."
-                  className="min-h-[48px] flex-1 rounded-2xl border border-slate-700 bg-slate-950 px-4 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  className="min-h-[48px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                   required
                 />
                 <div className="flex items-center gap-2">
@@ -290,7 +283,7 @@ export function CodenamesGame({
                     aria-label="عدد الكلمات المرتبطة"
                     value={clueCount}
                     onChange={(e) => setClueCount(e.target.value)}
-                    className="min-h-[48px] w-24 rounded-2xl border border-slate-700 bg-slate-950 px-3 text-center text-base font-extrabold text-amber-300 tabular-nums"
+                    className="min-h-[48px] w-24 rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-base font-extrabold text-amber-300 tabular-nums"
                   >
                     {[1, 2, 3, 4, 5].map((n) => (
                       <option key={n} value={String(n)}>
@@ -301,7 +294,7 @@ export function CodenamesGame({
                   <button
                     type="submit"
                     disabled={submitting || !clueWord.trim()}
-                    className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50 sm:flex-none"
+                    className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50 sm:flex-none"
                   >
                     <Send className="h-4 w-4" />
                     <span>إرسال</span>
@@ -309,13 +302,13 @@ export function CodenamesGame({
                 </div>
               </div>
               {clueError && (
-                <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-200">
                   {clueError}
                 </div>
               )}
             </form>
           ) : (
-            <p className="text-center text-sm font-bold text-slate-300">
+            <p className="text-center text-sm font-bold text-slate-300 sm:text-base">
               يفكر قائد <strong className="text-white">{activeTeamName}</strong> الآن في تلميح ذكي...
             </p>
           )}
@@ -323,36 +316,36 @@ export function CodenamesGame({
       )}
 
       {state.phase === 'guess' && state.activeClue && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-800 bg-slate-900 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-5 py-4">
           <div>
-            <p className="text-xs font-bold text-slate-400">تلميح {state.activeClue.authorName}</p>
-            <p className="text-xl font-extrabold text-white sm:text-2xl tabular-nums">
+            <p className="text-xs font-bold text-slate-400">
+              تلميح {state.activeClue.authorName} · المحاولات:{' '}
+              <span className="text-amber-300 tabular-nums">
+                {state.guessesMadeThisTurn}/{state.guessesAllowedThisTurn}
+              </span>
+            </p>
+            <p className="mt-0.5 text-xl font-extrabold text-white sm:text-2xl tabular-nums">
               &quot;{state.activeClue.word}&quot; · {state.activeClue.number}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-xl bg-slate-950 px-3 py-1.5 text-xs font-extrabold text-amber-300 tabular-nums">
-              المحاولات: {state.guessesMadeThisTurn} / {state.guessesAllowedThisTurn}
-            </span>
-            {canOperateNow && state.guessesMadeThisTurn >= 1 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  soundFX.playTick();
-                  await onEndTurn();
-                }}
-                className="flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>إنهاء الدور ⏭️</span>
-              </button>
-            )}
-          </div>
+          {canOperateNow && state.guessesMadeThisTurn >= 1 && (
+            <button
+              type="button"
+              onClick={async () => {
+                soundFX.playTick();
+                await onEndTurn();
+              }}
+              className="flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-3.5 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>إنهاء الدور ⏭️</span>
+            </button>
+          )}
         </div>
       )}
 
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-center">
+        <div className="animate-pop-in space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <div>
             <h2 className="text-2xl font-extrabold text-white">
               {state.roundResult.winnerTeam === 'red'
@@ -369,7 +362,7 @@ export function CodenamesGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
               {room.currentRound >= room.totalRounds
                 ? 'عرض النتائج النهائية 🏆'
@@ -381,7 +374,7 @@ export function CodenamesGame({
 
       {/* 2-Step Confirm Bar for Operatives */}
       {canOperateNow && focusedTile && (
-        <div className="animate-pop-in flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/60 bg-slate-900 px-4 py-3">
+        <div className="animate-pop-in flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/60 bg-slate-900/95 px-4 py-3">
           <span className="text-sm font-extrabold text-white">
             البطاقة المحددة: <span className="text-amber-300">{focusedTile.word}</span>
           </span>
@@ -393,7 +386,7 @@ export function CodenamesGame({
               onConfirmReveal(focusedTile.index);
               setFocusedIndex(null);
             }}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+            className="flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
           >
             <Check className="h-4 w-4" />
             <span>تأكيد الكشف ✅</span>
@@ -425,7 +418,7 @@ export function CodenamesGame({
                 setFocusedIndex((prev) => (prev === tile.index ? null : tile.index));
                 onToggleSelect(tile.index);
               }}
-              className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl border p-1.5 text-center transition-colors sm:min-h-[72px] sm:rounded-2xl sm:p-2 ${colorStyle}`}
+              className={`relative flex min-h-[60px] flex-col items-center justify-center rounded-xl border p-1.5 text-center transition-colors sm:min-h-[72px] sm:rounded-2xl sm:p-2 ${colorStyle}`}
             >
               {tile.revealed && tile.color === 'bomb' && (
                 <Bomb className="mb-0.5 h-4 w-4 text-rose-400" />
@@ -443,7 +436,7 @@ export function CodenamesGame({
                   }`}
                 />
               )}
-              <span className="break-words text-[11px] font-extrabold leading-tight sm:text-sm">
+              <span className="break-words text-xs font-extrabold leading-snug sm:text-sm">
                 {tile.word}
               </span>
               {!tile.revealed && tile.selectedByIds.length > 0 && (

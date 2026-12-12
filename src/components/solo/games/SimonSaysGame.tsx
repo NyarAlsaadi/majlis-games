@@ -140,16 +140,16 @@ export function SimonSaysGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4">
-      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-300">
-        <span>
-          الجولة الحالية: <strong className="text-cyan-400 tabular-nums">{round}</strong>
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
+        <span className="tabular-nums">
+          الجولة الحالية: <strong className="text-cyan-400">{round}</strong>
         </span>
-        <span className="tabular-nums">أطول سلسلة مكتملة: {bestCleared}</span>
+        <span className="tabular-nums">أطول سلسلة: <strong className="text-slate-200">{bestCleared}</strong></span>
       </div>
 
       <div
-        className={`flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-extrabold ${
+        className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold ${
           finished
             ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
             : isPlayingSeq
@@ -157,7 +157,7 @@ export function SimonSaysGame({
               : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
         }`}
       >
-        <Volume2 className="h-4 w-4" />
+        <Volume2 className="h-4 w-4 shrink-0" />
         <span>
           {finished
             ? 'انتهى التسلسل عند أول خطأ'
@@ -177,7 +177,7 @@ export function SimonSaysGame({
               type="button"
               disabled={isPlayingSeq || finished}
               onClick={() => handlePadTap(pad.id)}
-              className={`flex aspect-square items-center justify-center rounded-3xl border-2 text-lg font-extrabold transition-all active:scale-95 ${
+              className={`flex aspect-square items-center justify-center rounded-2xl border-2 text-lg font-extrabold transition-all active:scale-95 ${
                 isLit
                   ? `${pad.activeBg} border-white text-slate-950 scale-[1.03] shadow-lg`
                   : `${pad.baseBg} text-white hover:brightness-110 disabled:cursor-not-allowed`
@@ -190,7 +190,7 @@ export function SimonSaysGame({
       </div>
 
       {finished && (
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-cyan-300">
             سجلت سلسلة من {bestCleared} إشارات متتالية!
           </p>
@@ -198,7 +198,7 @@ export function SimonSaysGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-4 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>سلسلة جديدة</span>

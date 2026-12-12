@@ -60,10 +60,10 @@ export function HerdMentalityGame({
     const myEarned = r.pointsEarned[room.myPlayerId] ?? 0;
 
     return (
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-lime-500/15 text-lime-400">
-            <Trophy className="h-7 w-7" />
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-lime-500/15 text-lime-400">
+            <Trophy className="h-6 w-6" />
           </div>
           <p className="text-xs font-extrabold text-lime-400">{state.category}</p>
           <h2 className="mt-1 text-2xl font-extrabold text-white">
@@ -82,10 +82,10 @@ export function HerdMentalityGame({
           {r.clusters.map((cluster) => (
             <div
               key={cluster.clusterId}
-              className={`rounded-2xl border p-4 ${
+              className={`rounded-xl border p-4 ${
                 cluster.isTopGroup
                   ? 'border-lime-500/50 bg-lime-500/10'
-                  : 'border-slate-800 bg-slate-950'
+                  : 'border-slate-800 bg-slate-950/60'
               }`}
             >
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -104,7 +104,7 @@ export function HerdMentalityGame({
                 {cluster.members.map((m) => (
                   <span
                     key={m.playerId}
-                    className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200"
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 px-2.5 py-1 text-xs font-bold text-slate-200"
                   >
                     <span>{m.avatar}</span>
                     <span>{m.playerName}</span>
@@ -122,7 +122,7 @@ export function HerdMentalityGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'
@@ -136,13 +136,13 @@ export function HerdMentalityGame({
   if (state.phase === 'cluster_review') {
     const clusters = state.clusters ?? [];
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
-          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-lime-500/15 text-lime-400">
+          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-lime-500/15 text-lime-400">
             <Users className="h-6 w-6" />
           </div>
           <h2 className="text-xl font-extrabold text-white">مراجعة تجميع الإجابات</h2>
-          <p className="mt-1 text-xs font-bold text-slate-400">
+          <p className="mt-1 text-sm text-slate-400">
             {isHost
               ? 'يمكنك دمج أي مجموعتين تعبران عن نفس الفكرة بالنقر على الأولى ثم الثانية، ثم اعتماد النتيجة.'
               : 'يراجع المضيف الإجابات المتقاربة قبل اعتماد نقاط الأغلبية...'}
@@ -155,12 +155,12 @@ export function HerdMentalityGame({
             return (
               <div
                 key={cluster.clusterId}
-                className={`rounded-2xl border p-4 transition-colors ${
+                className={`rounded-xl border p-4 transition-colors ${
                   isSelected
                     ? 'border-amber-400 bg-amber-500/15'
                     : cluster.isTopGroup
-                      ? 'border-lime-500/40 bg-slate-950'
-                      : 'border-slate-800 bg-slate-950'
+                      ? 'border-lime-500/40 bg-slate-950/60'
+                      : 'border-slate-800 bg-slate-950/60'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -185,7 +185,7 @@ export function HerdMentalityGame({
                           setMergeSourceId(null);
                         }
                       }}
-                      className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                      className={`flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
                         isSelected
                           ? 'border-amber-400 bg-amber-500 text-slate-950'
                           : mergeSourceId
@@ -209,7 +209,7 @@ export function HerdMentalityGame({
                   {cluster.members.map((m) => (
                     <span
                       key={m.playerId}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200"
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 px-2.5 py-1 text-xs font-bold text-slate-200"
                     >
                       <span>{m.avatar}</span>
                       <span>{m.playerName}:</span>
@@ -226,7 +226,7 @@ export function HerdMentalityGame({
           <button
             type="button"
             onClick={onConfirmResults}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-lime-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-lime-400"
+            className="flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-lime-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-lime-400"
           >
             <Check className="h-5 w-5" />
             <span>اعتماد النقاط وإعلان النتيجة</span>
@@ -237,8 +237,8 @@ export function HerdMentalityGame({
   }
 
   return (
-    <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
+    <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+      <div className="rounded-xl bg-slate-950/60 p-5 text-center">
         <p className="text-xs font-extrabold text-lime-400">{state.category}</p>
         <h2 className="mt-1.5 text-2xl font-extrabold leading-snug text-white">
           {state.prompt}
@@ -246,15 +246,15 @@ export function HerdMentalityGame({
       </div>
 
       {state.myAnswer !== undefined ? (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center">
-          <p className="text-sm font-extrabold text-emerald-300">
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center">
+          <p className="text-base font-extrabold text-emerald-300">
             تم تثبيت إجابتك: "{state.myAnswer}" ✓
           </p>
-          <p className="mt-1 text-xs text-slate-300">بانتظار بقية لاعبي المجلس...</p>
+          <p className="mt-1 text-sm text-slate-300">بانتظار بقية لاعبي المجلس...</p>
         </div>
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-          <label htmlFor="herd-answer-input" className="block text-xs font-bold text-slate-300">
+          <label htmlFor="herd-answer-input" className="block text-sm font-bold text-slate-300">
             اكتب الجواب الذي تتوقع أن يكتبه معظم المجلس:
           </label>
           <input
@@ -264,17 +264,17 @@ export function HerdMentalityGame({
             onChange={(e) => setAnswer(e.target.value)}
             placeholder="اكتب إجابتك القصيرة هنا..."
             maxLength={60}
-            className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-lime-400 focus:outline-none"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-lime-400 focus:outline-none"
           />
           {errorMsg && (
-            <p role="alert" className="text-xs font-bold text-rose-300">
+            <p role="alert" className="text-sm font-bold text-rose-300">
               {errorMsg}
             </p>
           )}
           <button
             type="submit"
             disabled={submitting || !answer.trim()}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-lime-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-lime-400 disabled:opacity-50"
+            className="flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-lime-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-lime-400 disabled:opacity-50"
           >
             <Send className="h-5 w-5" />
             <span>إرسال الإجابة</span>

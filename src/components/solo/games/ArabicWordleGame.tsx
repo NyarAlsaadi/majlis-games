@@ -227,26 +227,23 @@ export function ArabicWordleGame({
   }, [handleKeyPress, status, submitGuess]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3.5">
-      <div className="flex w-full items-center justify-between gap-2 text-xs font-bold text-slate-400">
-        <span className="truncate">خمن الكلمة الخماسية (٦ محاولات)</span>
-        <div className="flex shrink-0 items-center gap-2">
-          {status === 'playing' && (
-            <button
-              type="button"
-              onClick={handleSurrender}
-              data-testid="wordle-surrender-btn"
-              className={`min-h-[30px] whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition-colors ${
-                confirmSurrender
-                  ? 'border-rose-400 bg-rose-500 text-white'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
-              }`}
-            >
-              {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
-            </button>
-          )}
-          <span className="whitespace-nowrap tabular-nums text-slate-200">{guesses.length} / ٦</span>
-        </div>
+    <div className="mx-auto flex w-full max-w-xl flex-1 min-h-0 flex-col items-center justify-between gap-2.5">
+      <div className="flex w-full max-w-md items-center justify-between gap-2 text-xs font-bold text-slate-400">
+        <span className="truncate">خمن الكلمة الخماسية · <strong className="tabular-nums text-slate-200">{guesses.length} / ٦</strong></span>
+        {status === 'playing' && (
+          <button
+            type="button"
+            onClick={handleSurrender}
+            data-testid="wordle-surrender-btn"
+            className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
+              confirmSurrender
+                ? 'border-rose-400 bg-rose-500 text-white'
+                : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
+            }`}
+          >
+            {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -259,7 +256,7 @@ export function ArabicWordleGame({
       )}
 
       {/* 6x5 RTL Wordle Grid */}
-      <div dir="rtl" className="grid w-full max-w-[310px] gap-2">
+      <div dir="rtl" className="my-auto grid w-full max-w-[285px] gap-1.5 sm:max-w-[310px] sm:gap-2">
         {Array.from({ length: WORDLE_MAX_GUESSES }).map((_, rowIdx) => {
           const submittedWord = guesses[rowIdx];
           const isActiveRow = rowIdx === guesses.length && status === 'playing';
@@ -271,7 +268,7 @@ export function ArabicWordleGame({
           const evaluations = submittedWord ? evaluateWordleGuess(submittedWord, targetWord) : null;
 
           return (
-            <div key={rowIdx} className="grid grid-cols-5 gap-2">
+            <div key={rowIdx} className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {Array.from({ length: WORDLE_WORD_LENGTH }).map((__, colIdx) => {
                 const char = rowChars[colIdx] || '';
                 const evalState = evaluations ? evaluations[colIdx] : null;
@@ -299,7 +296,7 @@ export function ArabicWordleGame({
       {status !== 'playing' && (
         <div
           data-testid="wordle-end-card"
-          className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center"
+          className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-center"
         >
           <p className={`text-base font-extrabold ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
             {status === 'won'
@@ -312,7 +309,7 @@ export function ArabicWordleGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="mt-3 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>كلمة جديدة</span>

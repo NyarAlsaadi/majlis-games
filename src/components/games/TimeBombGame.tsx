@@ -79,13 +79,13 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
     const r = state.roundResult;
     const iLost = r.loserId === room.myPlayerId;
     return (
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-400">
-          <Flame className="h-9 w-9" />
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
+          <Flame className="h-8 w-8" />
         </div>
         <div>
           <p className="text-xs font-extrabold text-rose-400">بوووم! 💥 انفجرت القنبلة</p>
-          <h2 className="mt-1 text-3xl font-extrabold text-white">
+          <h2 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">
             انفجرت في يد {r.loserName}!
           </h2>
           <p className="mt-2 text-sm font-bold text-slate-300">
@@ -94,20 +94,20 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
               : 'نجوت من الانفجار! (+٢٥ نقطة لكل ناجٍ)'}
           </p>
         </div>
-        <div className="rounded-2xl bg-slate-950 p-4 text-sm text-slate-300">
+        <p className="rounded-xl bg-slate-950/60 p-3.5 text-sm text-slate-300">
           التحدي كان: <strong className="text-amber-300">{r.prompt}</strong>
-        </div>
+        </p>
 
         {r.answerHistory.length > 0 && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-right">
-            <p className="mb-2.5 text-xs font-extrabold text-slate-400">
+          <div className="border-t border-slate-800 pt-3 text-right">
+            <p className="mb-2 text-xs font-extrabold text-slate-400">
               سجل الإجابات الصحيحة ({r.answerHistory.length}):
             </p>
             <div className="flex flex-wrap gap-2">
               {r.answerHistory.map((item, idx) => (
                 <span
                   key={`${item.playerName}_${idx}`}
-                  className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
+                  className="rounded-lg bg-slate-950/70 px-3 py-1.5 text-xs font-bold text-slate-200"
                 >
                   <strong className="text-amber-300">{item.answer}</strong> · {item.playerName}
                 </span>
@@ -120,7 +120,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'
@@ -132,17 +132,9 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
   }
 
   return (
-    <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-      {/* Uniform Stealth Prompt Box */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
-        <p className="text-xs font-bold text-amber-400">التحدي السريع · عداد متزامن على الجميع</p>
-        <h2 className="mt-1.5 text-2xl font-extrabold leading-snug text-white sm:text-3xl">
-          {state.prompt}
-        </h2>
-      </div>
-
-      {/* Bomb Holder Status */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm">
+    <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+      {/* Unboxed Bomb Holder Status */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 text-sm">
         <span className="flex items-center gap-2 font-bold text-slate-200">
           <Bomb className="h-5 w-5 text-rose-400" />
           <span>
@@ -154,17 +146,25 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
         </span>
       </div>
 
+      {/* Uniform Stealth Prompt Box */}
+      <div className="rounded-xl bg-slate-950/60 p-4 text-center">
+        <p className="text-xs font-bold text-amber-400">التحدي السريع · عداد متزامن على الجميع</p>
+        <h2 className="mt-1.5 text-2xl font-extrabold leading-snug text-white sm:text-3xl">
+          {state.prompt}
+        </h2>
+      </div>
+
       {state.vetoAlert && (
         <div
           role="alert"
-          className="animate-pop-in rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-center text-sm font-extrabold text-rose-200"
+          className="animate-pop-in rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-center text-sm font-extrabold text-rose-200"
         >
           {state.vetoAlert}
         </div>
       )}
 
       {state.amIHolder ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 rounded-xl bg-slate-950/60 p-4 sm:p-5">
           <p className="text-center text-base font-extrabold text-amber-300">
             القنبلة بيدك الآن! اكتب إجابة عربية جديدة ومررها بسرعة 💣
           </p>
@@ -184,12 +184,12 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
               placeholder="اكتب إجابتك غير المكررة هنا..."
               maxLength={60}
               autoFocus
-              className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
           </div>
 
           {passError && (
-            <p role="alert" className="text-center text-xs font-extrabold text-rose-300">
+            <p role="alert" className="text-center text-sm font-extrabold text-rose-300">
               {passError}
             </p>
           )}
@@ -197,7 +197,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
           <button
             type="submit"
             disabled={submitting || answer.trim().length < 2}
-            className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+            className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50 sm:text-lg"
           >
             <Send className="h-5 w-5" />
             <span>{submitting ? 'جاري التحقق والتمرير...' : 'اعتماد الإجابة وتمرير القنبلة ⚡'}</span>
@@ -218,7 +218,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
                       setSelectedTarget(p.id);
                       void handleSubmit(undefined, p.id);
                     }}
-                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45"
+                    className="flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45"
                   >
                     <span>{p.avatar}</span>
                     <span>{p.name}</span>
@@ -229,14 +229,14 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
           )}
         </form>
       ) : (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center text-sm font-bold text-slate-300">
+        <p className="rounded-xl bg-slate-950/60 p-4 text-center text-sm font-bold text-slate-300 sm:text-base">
           يكتب <strong className="text-white">{state.bombHolderName}</strong> إجابته الآن — ممنوع التكرار!
-        </div>
+        </p>
       )}
 
       {/* Previous answers strip */}
       {state.previousAnswers.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
+        <div className="border-t border-slate-800 pt-3">
           <p className="mb-2 text-xs font-bold text-slate-400">
             الإجابات السابقة (ممنوع تكرارها):
           </p>
@@ -244,7 +244,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
             {state.previousAnswers.slice(-12).map((entry, idx) => (
               <span
                 key={`${entry.playerId}_${idx}`}
-                className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200"
+                className="rounded-lg bg-slate-950/70 px-3 py-1.5 text-xs font-bold text-slate-200"
               >
                 {entry.answer}
               </span>
@@ -264,13 +264,13 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
             triggerHaptic(30);
             onVeto();
           }}
-          className={`flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-extrabold transition-colors tabular-nums ${
+          className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-extrabold transition-colors tabular-nums ${
             state.alreadyVetoed
               ? 'border-slate-700 bg-slate-950 text-slate-400'
               : 'border-rose-500/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
           }`}
         >
-          <ShieldAlert className="h-4 w-4" />
+          <ShieldAlert className="h-4 w-4 shrink-0" />
           <span>
             {state.alreadyVetoed
               ? `تم الاعتراض على "${state.lastAnswerText ?? state.lastPasserName}" (${state.vetoCount}/${state.vetoThreshold})`

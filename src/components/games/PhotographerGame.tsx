@@ -107,13 +107,13 @@ export function PhotographerGame({
           : 'ارفع صورك للمسابقة';
 
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
-            {state.mode === 'stories' ? <PenLine className="h-7 w-7" /> : <Camera className="h-7 w-7" />}
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+            {state.mode === 'stories' ? <PenLine className="h-6 w-6" /> : <Camera className="h-6 w-6" />}
           </div>
           <h2 className="text-2xl font-extrabold text-white">{headerTitle}</h2>
-          <p className="mt-1 text-sm text-slate-300">
+          <p className="mt-1.5 text-sm text-slate-300">
             {state.mode === 'photos' && (
               <>
                 المطلوب: <span className="font-bold text-amber-400 tabular-nums">{photoQuota}</span> صورة من جوالك (تُضغط وتُحذف بعد اللعبة تلقائياً)
@@ -130,20 +130,20 @@ export function PhotographerGame({
           </p>
         </div>
 
-        {/* Upload / Story Progress Summary */}
-        <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-slate-950 p-3.5 text-sm font-bold text-slate-300 tabular-nums">
+        {/* Unboxed Progress Summary */}
+        <p className="text-center text-sm font-bold text-slate-300 tabular-nums">
           {photoQuota > 0 && (
             <span>
-              الصور: <strong className="text-sky-400">{state.uploadedPhotoCount}</strong> / {photoQuota}
+              الصور: <strong className="text-sky-400">{state.uploadedPhotoCount}</strong>/{photoQuota}
             </span>
           )}
-          {photoQuota > 0 && storyQuota > 0 && <span className="text-slate-600">·</span>}
+          {photoQuota > 0 && storyQuota > 0 && <span className="mx-2 text-slate-600">·</span>}
           {storyQuota > 0 && (
             <span>
-              السواليف: <strong className="text-amber-400">{state.uploadedStoryCount}</strong> / {storyQuota}
+              السواليف: <strong className="text-amber-400">{state.uploadedStoryCount}</strong>/{storyQuota}
             </span>
           )}
-        </div>
+        </p>
 
         <input
           ref={fileRef}
@@ -154,7 +154,7 @@ export function PhotographerGame({
         />
 
         {done ? (
-          <div className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-4 font-bold text-emerald-300">
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-4 text-sm font-bold text-emerald-300 sm:text-base">
             <CheckCircle2 className="h-5 w-5" />
             <span>تم استلام مشاركتك بنجاح! بانتظار البقية...</span>
           </div>
@@ -162,7 +162,7 @@ export function PhotographerGame({
           <div className="space-y-4">
             {/* Photo Upload Box */}
             {photoQuota > 0 && (
-              <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
+              <div className="space-y-2.5 rounded-xl bg-slate-950/60 p-4">
                 <div className="flex items-center justify-between text-xs font-bold text-sky-400">
                   <span>📸 رفع صورة</span>
                   <span className="tabular-nums">
@@ -170,12 +170,12 @@ export function PhotographerGame({
                   </span>
                 </div>
                 {uploadError && (
-                  <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                  <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-200">
                     {uploadError}
                   </div>
                 )}
                 {!needsPhoto ? (
-                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-xs font-extrabold text-emerald-300">
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-sm font-extrabold text-emerald-300">
                     <CheckCircle2 className="h-4 w-4" />
                     <span>تم رفع الصورة المطلوبة ✓</span>
                   </div>
@@ -184,7 +184,7 @@ export function PhotographerGame({
                     type="button"
                     disabled={compressing || isSubmitting}
                     onClick={() => fileRef.current?.click()}
-                    className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
+                    className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-sky-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
                   >
                     <Upload className="h-5 w-5" />
                     <span>{compressing ? 'جاري ضغط الصورة...' : 'اختر صورة من الجوال أو الكاميرا'}</span>
@@ -197,7 +197,7 @@ export function PhotographerGame({
             {storyQuota > 0 && (
               <form
                 onSubmit={handleStorySend}
-                className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4"
+                className="space-y-3 rounded-xl bg-slate-950/60 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-amber-400">
@@ -212,7 +212,7 @@ export function PhotographerGame({
                         setStoryText(nextPrompt);
                         if (storyError) setStoryError(null);
                       }}
-                      className="flex min-h-[34px] items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+                      className="flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
                     >
                       <Lightbulb className="h-3.5 w-3.5" />
                       <span>💡 عطني فكرة</span>
@@ -221,7 +221,7 @@ export function PhotographerGame({
                 </div>
 
                 {!needsStory ? (
-                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-xs font-extrabold text-emerald-300">
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-3 text-sm font-extrabold text-emerald-300">
                     <CheckCircle2 className="h-4 w-4" />
                     <span>تم إرسال السالفة بنجاح ✓</span>
                   </div>
@@ -236,21 +236,21 @@ export function PhotographerGame({
                         if (storyError) setStoryError(null);
                       }}
                       placeholder="اكتب سالفة غريبة أو موقف صار لك دون ذكر اسمك..."
-                      className="w-full rounded-2xl border border-slate-700 bg-slate-950 p-3.5 text-base font-bold leading-relaxed text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3.5 text-base font-bold leading-relaxed text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                     />
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                    <div className="flex items-center justify-between text-xs text-slate-400 tabular-nums">
                       <span>لا تذكر اسمك داخل النص!</span>
                       <span>{storyText.length} / 240</span>
                     </div>
                     {storyError && (
-                      <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                      <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-sm font-bold text-rose-200">
                         {storyError}
                       </div>
                     )}
                     <button
                       type="submit"
                       disabled={isSubmitting || storyText.trim().length < 4}
-                      className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                      className="flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
                     >
                       <Send className="h-5 w-5" />
                       <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال السالفة'}</span>
@@ -268,7 +268,7 @@ export function PhotographerGame({
             {room.players.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold"
+                className="flex items-center justify-between rounded-xl bg-slate-950/60 px-3 py-2 text-xs font-bold sm:text-sm"
               >
                 <span className="text-slate-200">
                   {p.avatar} {p.name}
@@ -291,30 +291,30 @@ export function PhotographerGame({
   const isStory = state.currentItemKind === 'story';
 
   return (
-    <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
-      <div className="flex items-center justify-between text-xs font-extrabold text-sky-300">
+    <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+      <div className="flex items-center justify-between text-xs font-extrabold text-sky-300 sm:text-sm">
         <span className="tabular-nums">
           بطاقة {state.currentPhotoIndex + 1} من {state.totalPhotos}
         </span>
-        <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-slate-300">
+        <span className="text-slate-300">
           {isStory ? '✍️ سالفة' : '📸 صورة'}
         </span>
       </div>
 
       {!isStory && state.currentPhotoDataUrl && (
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black/50 p-1">
+        <div className="overflow-hidden rounded-xl bg-black/50 p-1">
           <img
             src={state.currentPhotoDataUrl}
             alt="صورة الجولة"
             referrerPolicy="no-referrer"
-            className="max-h-[58dvh] w-full rounded-2xl bg-black/50 object-contain"
+            className="max-h-[58dvh] w-full rounded-xl bg-black/50 object-contain"
           />
         </div>
       )}
 
       {isStory && state.currentStoryText && (
-        <div className="animate-pop-in relative overflow-hidden rounded-3xl border border-amber-500/40 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-6 sm:p-8">
-          <Quote className="mb-3 h-7 w-7 text-amber-400/70" />
+        <div className="animate-pop-in relative overflow-hidden rounded-2xl border border-amber-500/40 bg-slate-950/80 p-6 sm:p-7">
+          <Quote className="mb-3 h-6 w-6 text-amber-400/70" />
           <p className="text-xl font-extrabold leading-relaxed text-white sm:text-2xl">
             &quot;{state.currentStoryText}&quot;
           </p>
@@ -325,11 +325,11 @@ export function PhotographerGame({
       )}
 
       {state.phase === 'reveal_discuss' && (
-        <div className="space-y-3 rounded-2xl bg-slate-950 p-5 text-center">
+        <div className="space-y-3 rounded-xl bg-slate-950/60 p-5 text-center">
           <h2 className="text-xl font-extrabold text-white">
             {isStory ? 'اقرؤوا السالفة وناقشوا!' : 'تأملوا الصورة وناقشوا!'}
           </h2>
-          <p className="mt-1 text-sm text-slate-300">
+          <p className="mt-1 text-sm text-slate-300 sm:text-base">
             {isStory
               ? 'من في المجلس يملك هذا الموقف؟ استجوبوا بعضكم قبل بدء التصويت.'
               : 'من في المجلس التقط هذه الصورة؟ استجوبوا بعضكم قبل بدء التصويت.'}
@@ -352,7 +352,7 @@ export function PhotographerGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="mt-2 flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-sky-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
+              className="mt-2 flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-sky-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
             >
               بدء التصويت 🗳️
             </button>
@@ -396,10 +396,10 @@ export function PhotographerGame({
                       triggerHaptic(35);
                       onVote(p.id);
                     }}
-                    className={`flex min-h-[52px] items-center justify-between rounded-2xl border px-4 py-3 text-right transition-colors disabled:cursor-default ${
+                    className={`flex min-h-[52px] items-center justify-between rounded-xl border px-4 py-3 text-right transition-colors disabled:cursor-default ${
                       selected
                         ? 'border-amber-400 bg-amber-500/20 text-white'
-                        : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-slate-700'
+                        : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-700'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 font-bold">
@@ -420,7 +420,7 @@ export function PhotographerGame({
       )}
 
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-4 rounded-2xl bg-slate-950 p-5">
+        <div className="animate-pop-in space-y-4 rounded-xl bg-slate-950/60 p-5">
           <div className="text-center">
             <p className="text-xs font-bold text-sky-400">
               {state.roundResult.itemKind === 'story' ? 'راعي السالفة الحقيقي' : 'المصوّر الحقيقي'}
@@ -460,7 +460,7 @@ export function PhotographerGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="mt-2 flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="mt-2 flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
               {room.currentRound >= room.totalRounds &&
               state.currentPhotoIndex + 1 >= state.totalPhotos

@@ -24,11 +24,11 @@ export function SubmissionProgressPill({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {room.allDoneFlash ? (
         <div
           role="status"
-          className="animate-pop-in flex items-center justify-center gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-500/20 px-4 py-3 text-sm font-extrabold text-emerald-200"
+          className="animate-pop-in flex items-center justify-center gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-500/20 px-4 py-2.5 text-sm font-extrabold text-emerald-200"
         >
           <Zap className="h-4 w-4 text-amber-300" />
           <span>الكل خلص! ⚡</span>
@@ -37,23 +37,23 @@ export function SubmissionProgressPill({
         progress && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs font-extrabold text-slate-200 tabular-nums">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
               <span>
-                أنجزوا المهمة: {progress.submitted} / {progress.total}
+                أنجزوا: {progress.submitted} / {progress.total}
               </span>
             </div>
 
             {eligiblePlayers.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold">
                 {eligiblePlayers.map((p) => (
                   <span
                     key={p.id}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold ${
+                    className={`inline-flex items-center gap-1 ${
                       !p.connected
-                        ? 'bg-rose-500/10 text-rose-400'
+                        ? 'text-rose-400'
                         : p.hasSubmitted
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-slate-950 text-slate-400'
+                          ? 'text-emerald-300'
+                          : 'text-slate-400'
                     }`}
                   >
                     <span>{p.avatar}</span>
@@ -63,7 +63,7 @@ export function SubmissionProgressPill({
                     ) : p.hasSubmitted ? (
                       <span className="text-emerald-400">✓</span>
                     ) : (
-                      <span className="text-[11px] text-slate-500">يكتب / يفكّر... ⏳</span>
+                      <span className="text-slate-500">⏳</span>
                     )}
                   </span>
                 ))}
@@ -74,10 +74,10 @@ export function SubmissionProgressPill({
               <button
                 type="button"
                 onClick={onSkipWaiting}
-                className="flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+                className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
               >
                 <FastForward className="h-3.5 w-3.5" />
-                <span>تخطي المنتظرين ⏭️</span>
+                <span>تخطي المنتظرين</span>
               </button>
             )}
           </div>

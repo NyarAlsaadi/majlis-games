@@ -147,10 +147,10 @@ export function ChimpTestGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3.5">
-      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-300">
-        <span>
-          المستوى: <strong className="text-violet-400 tabular-nums">{level} أرقام</strong> (أفضل: {bestCleared})
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
+        <span className="tabular-nums">
+          المستوى: <strong className="text-violet-400">{level} أرقام</strong> · أفضل: {bestCleared}
         </span>
         <span className="flex items-center gap-1 text-rose-400 tabular-nums">
           <Heart className="h-3.5 w-3.5 fill-current" />
@@ -158,19 +158,19 @@ export function ChimpTestGame({
         </span>
       </div>
 
-      <div className="flex w-full items-center justify-center gap-1.5 text-[11px] font-bold text-slate-400">
-        <Eye className="h-3.5 w-3.5 text-amber-400" />
+      <div className="flex w-full items-center justify-center gap-1.5 text-xs font-bold text-slate-300">
+        <Eye className="h-4 w-4 text-amber-400" />
         <span>
           {numbersHidden
             ? `اضغط المربعات بالترتيب (${nextExpected}..${level})`
-            : 'تختفي الأرقام بعد الضغط على ١ أو بعد ٣ ثوانٍ!'}
+            : 'تختفي الأرقام بعد الضغط على ١ أو بعد ٣ ثوانٍ'}
         </span>
       </div>
 
       {/* 5x8 High-Contrast Grid (>= 44px touch cells on mobile) */}
       <div
         dir="ltr"
-        className="grid w-full grid-cols-8 gap-1.5 rounded-2xl border border-slate-800 bg-slate-950 p-2 select-none"
+        className="grid w-full grid-cols-8 gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/90 p-2.5 select-none"
       >
         {Array.from({ length: CHIMP_TOTAL_CELLS }).map((_, idx) => {
           const val = tileByCell.get(idx);
@@ -188,7 +188,7 @@ export function ChimpTestGame({
                   ? numbersHidden
                     ? 'border-slate-500 bg-slate-200 text-transparent'
                     : 'border-violet-400 bg-violet-600 text-white'
-                  : 'border-transparent bg-slate-900/35 text-transparent pointer-events-none'
+                  : 'border-transparent bg-slate-950/50 text-transparent pointer-events-none'
               }`}
             >
               {hasTile ? (numbersHidden ? '•' : val) : ''}
@@ -198,7 +198,7 @@ export function ChimpTestGame({
       </div>
 
       {feedback === 'finished' && (
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-violet-300">
             {bestCleared >= CHIMP_MAX_LEVEL
               ? 'ذاكرة خارقة! أكملت أعلى مستوى (١٢ رقماً)!'
@@ -208,7 +208,7 @@ export function ChimpTestGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-4 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>محاولة جديدة</span>

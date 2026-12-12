@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, KeyRound, Lock, Play, Send, Shuffle, Trophy } from 'lucide-react';
+import { Check, KeyRound, Lock, Play, Shuffle, Trophy } from 'lucide-react';
 import type { RoomClientSnapshot, SafeCrackClientState, SafeCrackTeam } from '../../shared/types';
 import { normalizeDigits } from '../../utils/digits';
 import { soundFX } from '../../utils/sound';
@@ -94,14 +94,14 @@ export function SafeCrackGame({
 
   if (state.phase === 'setup') {
     const renderTeam = (team: SafeCrackTeam, title: string, accent: string, list: typeof redPlayers) => (
-      <div className={`rounded-2xl border bg-slate-950 p-4 ${accent}`}>
+      <div className={`rounded-xl border bg-slate-950/60 p-4 ${accent}`}>
         <h3 className="mb-3 text-base font-extrabold text-white">{title}</h3>
         <div className="space-y-2">
           {list.map((p) => (
-            <div key={p.id} className="flex items-center justify-between rounded-xl bg-slate-900 px-3 py-2 text-sm">
-              <div className="flex items-center gap-2">
+            <div key={p.id} className="flex items-center justify-between rounded-xl bg-slate-900/90 px-3 py-2 text-sm">
+              <div className="flex items-center gap-2 min-w-0">
                 <span>{p.avatar}</span>
-                <span className="font-bold text-slate-100">{p.name}</span>
+                <span className="truncate font-bold text-slate-100">{p.name}</span>
               </div>
               {isHost && (
                 <button
@@ -111,7 +111,7 @@ export function SafeCrackGame({
                     if (!res.ok) setErrorMsg(res.error || 'لا يمكن النقل');
                     else setErrorMsg(null);
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-amber-400"
+                  className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:border-amber-400"
                 >
                   نقل ⇄
                 </button>
@@ -123,31 +123,31 @@ export function SafeCrackGame({
     );
 
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
           <h2 className="text-xl font-extrabold text-white">توزيع فرق كسر الخزنة</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            لكل فريق خزنة خاصة من ٤ أرقام مختلفة وحل وحيد — تتوزع الأدلة بين زملائك بالتساوي!
+          <p className="mt-1.5 text-sm text-slate-400">
+            لكل فريق خزنة خاصة من ٤ أرقام مختلفة — تتوزع الأدلة بين زملائك بالتساوي.
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {renderTeam('red', 'الفريق الأحمر 🔴', 'border-rose-500/40', redPlayers)}
-          {renderTeam('blue', 'الفريق الأزرق 🔵', 'border-sky-500/40', bluePlayers)}
+          {renderTeam('red', 'الفريق الأحمر 🔴', 'border-rose-500/35', redPlayers)}
+          {renderTeam('blue', 'الفريق الأزرق 🔵', 'border-sky-500/35', bluePlayers)}
         </div>
 
         {errorMsg && (
-          <p role="alert" className="text-center text-xs font-bold text-rose-300">
+          <p role="alert" className="text-center text-sm font-bold text-rose-300">
             {errorMsg}
           </p>
         )}
 
-        {isHost && (
+        {isHost ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
               onClick={onShuffleTeams}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-950 px-5 text-sm font-extrabold text-slate-200 hover:border-amber-400"
+              className="flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-5 py-3 text-sm font-extrabold text-slate-200 hover:border-amber-400"
             >
               <Shuffle className="h-4 w-4" />
               <span>خلط عشوائي 🎲</span>
@@ -155,12 +155,16 @@ export function SafeCrackGame({
             <button
               type="button"
               onClick={onStartRound}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-5 text-sm font-extrabold text-white hover:bg-indigo-400"
+              className="flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-indigo-500 px-5 py-3.5 text-base font-extrabold text-white hover:bg-indigo-400"
             >
               <Play className="h-4 w-4 fill-current" />
-              <span>ابدأ سباق الـ ١٠٠ ثانية ⚡</span>
+              <span>ابدأ اللعب الآن 🚀</span>
             </button>
           </div>
+        ) : (
+          <p className="text-center text-sm font-bold text-slate-400">
+            يرتب الهوست الفريقين الآن قبل بدء السباق...
+          </p>
         )}
       </div>
     );
@@ -169,12 +173,12 @@ export function SafeCrackGame({
   if (state.phase === 'round_result' && state.roundResult) {
     const r = state.roundResult;
     return (
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
-          <Trophy className="h-8 w-8" />
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
+          <Trophy className="h-7 w-7" />
         </div>
         <div>
-          <h2 className="text-3xl font-extrabold text-white">
+          <h2 className="text-2xl font-extrabold text-white sm:text-3xl">
             {r.winnerTeam === 'red'
               ? 'كسر الفريق الأحمر الخزنة أولاً! 🔴'
               : r.winnerTeam === 'blue'
@@ -188,8 +192,8 @@ export function SafeCrackGame({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-indigo-500/30 bg-slate-950 p-4">
-          <p className="text-xs font-bold text-slate-400">الرمز السري للخزنة:</p>
+        <div className="rounded-xl bg-slate-950/70 p-4">
+          <p className="text-xs font-bold text-slate-400">الرمز السري للخزنة</p>
           <p dir="ltr" className="mt-1 text-3xl font-extrabold tracking-[0.3em] text-amber-300 tabular-nums">
             {r.secretCode}
           </p>
@@ -199,7 +203,7 @@ export function SafeCrackGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'
@@ -211,44 +215,44 @@ export function SafeCrackGame({
   }
 
   return (
-    <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-      {/* Race Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-xs font-extrabold">
-        <span className="text-rose-300 tabular-nums">🔴 محاولات الأحمر: {state.redAttempts.length}</span>
+    <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+      {/* Unboxed Team Race Summary */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 text-xs font-extrabold sm:text-sm">
+        <span className="text-rose-300 tabular-nums">🔴 الأحمر: {state.redAttempts.length}</span>
         <span className="text-amber-300">
-          أنت في: {state.myTeam === 'red' ? 'الفريق الأحمر 🔴' : 'الفريق الأزرق 🔵'}
+          فريقك: {state.myTeam === 'red' ? 'الأحمر 🔴' : 'الأزرق 🔵'}
         </span>
-        <span className="text-sky-300 tabular-nums">🔵 محاولات الأزرق: {state.blueAttempts.length}</span>
+        <span className="text-sky-300 tabular-nums">🔵 الأزرق: {state.blueAttempts.length}</span>
       </div>
 
       {state.turnNotice && (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200">
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-center text-sm font-extrabold text-amber-200">
           {state.turnNotice}
         </div>
       )}
 
       {/* Private Team Clues Assigned to This Player */}
-      <div className="rounded-2xl border border-indigo-500/30 bg-slate-950 p-5">
-        <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-indigo-300">
-          <KeyRound className="h-4 w-4" />
-          <span>أدلتك الخاصة على جوالك (شاركها مع زملائك فقط!):</span>
+      <div className="rounded-xl bg-slate-950/60 p-4">
+        <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-indigo-300">
+          <KeyRound className="h-4 w-4 shrink-0" />
+          <span>أدلتك الخاصة على جوالك (شاركها مع زملائك فقط)</span>
         </div>
         {state.myClues.length === 0 ? (
-          <p className="text-xs text-slate-400">كل الأدلة موزعة على بقية أعضاء فريقك — تواصل معهم!</p>
+          <p className="text-sm text-slate-400">كل الأدلة موزعة على بقية أعضاء فريقك — تواصل معهم!</p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-1.5">
             {state.myClues.map((clue) => (
               <li
                 key={clue.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-slate-100 sm:text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/80 px-3 py-2 text-sm font-bold text-slate-100"
               >
                 <span className="flex items-center gap-2">
                   <Check className="h-4 w-4 shrink-0 text-indigo-400" />
                   <span>{clue.text}</span>
                 </span>
                 {clue.redistributedFromName && (
-                  <span className="text-[11px] font-bold text-amber-300">
-                    (منقول من {clue.redistributedFromName})
+                  <span className="text-xs font-bold text-amber-300">
+                    منقول من {clue.redistributedFromName}
                   </span>
                 )}
               </li>
@@ -257,34 +261,24 @@ export function SafeCrackGame({
         )}
       </div>
 
-      {/* 4-Digit Guess Form */}
-      <form onSubmit={(e) => void handleGuessSubmit(e)} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-5">
-        <label htmlFor="safe-crack-code" className="flex items-center gap-2 text-xs font-extrabold text-slate-300">
+      {/* 4-Digit Guess Display & iOS Numeric Keypad */}
+      <form onSubmit={(e) => void handleGuessSubmit(e)} className="space-y-3">
+        <label htmlFor="safe-crack-code" className="flex items-center gap-2 text-sm font-extrabold text-slate-200">
           <Lock className="h-4 w-4 text-amber-400" />
-          <span>جرّب فتح الخزنة (٤ أرقام مختلفة — مثل ٣٨١٤):</span>
+          <span>أدخل رمز الخزنة (٤ أرقام مختلفة):</span>
         </label>
-        <div className="flex gap-2">
-          <input
-            id="safe-crack-code"
-            type="text"
-            dir="ltr"
-            readOnly
-            inputMode="none"
-            value={guessInput}
-            placeholder="0000"
-            className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3.5 text-center text-2xl font-extrabold tracking-[0.4em] text-white tabular-nums placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={submitting || guessInput.length !== 4}
-            className="flex min-h-[52px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-indigo-500 px-5 text-sm font-extrabold text-white hover:bg-indigo-400 disabled:opacity-45"
-          >
-            <Send className="h-4 w-4" />
-            <span>فحص</span>
-          </button>
-        </div>
+        <input
+          id="safe-crack-code"
+          type="text"
+          dir="ltr"
+          readOnly
+          inputMode="none"
+          value={guessInput}
+          placeholder="0000"
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-3xl font-extrabold tracking-[0.45em] text-white tabular-nums placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
+        />
         {errorMsg && (
-          <p role="alert" className="text-center text-xs font-bold text-rose-300">
+          <p role="alert" className="text-center text-sm font-bold text-rose-300">
             {errorMsg}
           </p>
         )}
@@ -300,12 +294,16 @@ export function SafeCrackGame({
               setGuessInput((prev) => prev.slice(0, -1));
               if (errorMsg) setErrorMsg(null);
             }}
+            onClear={() => {
+              setGuessInput('');
+              if (errorMsg) setErrorMsg(null);
+            }}
             onSubmit={() => {
               void submitCode(guessInput);
             }}
             disabled={submitting}
             submitDisabled={submitting || guessInput.length !== 4}
-            submitLabel="فحص ✅"
+            submitLabel="فحص الرمز ✅"
             disabledDigits={guessInput.split('').map(Number)}
           />
         </div>
@@ -313,15 +311,15 @@ export function SafeCrackGame({
 
       {/* Team Attempt History */}
       {myAttempts.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-          <p className="mb-2.5 text-xs font-bold text-slate-400">
-            محاولات فريقك السابقة ({myAttempts.length}):
+        <div className="border-t border-slate-800 pt-3">
+          <p className="mb-2 text-xs font-bold text-slate-400">
+            محاولات فريقك ({myAttempts.length}):
           </p>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {myAttempts.slice(0, 8).map((att, idx) => (
               <div
                 key={`${att.code}_${idx}`}
-                className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2 text-xs font-extrabold"
+                className="flex items-center justify-between rounded-xl bg-slate-950/60 px-3.5 py-2 text-xs font-extrabold sm:text-sm"
               >
                 <span dir="ltr" className="text-base tracking-[0.25em] text-amber-300 tabular-nums">
                   {att.code}

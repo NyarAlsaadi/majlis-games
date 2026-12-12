@@ -12,7 +12,6 @@ import {
 import { GUESS_PLACE_CATEGORIES } from '../../../shared/categoryPacks';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
-import { CategorySelectorChips } from '../../ui/CategorySelectorChips';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 function getPlaceholderForCategory(categoryId?: string): string {
@@ -36,7 +35,6 @@ export function GuessPlaceGame({
   mode,
   matchSeed,
   selectedCategories,
-  onCategoriesChange,
   duelStartedAt,
   onProgress,
   onSoloComplete,
@@ -179,41 +177,17 @@ export function GuessPlaceGame({
 
   if (!currentPlace) return null;
   const currentCluePoints = GUESS_PLACE_CLUE_POINTS[clueIdx] ?? 20;
-  const canEditCategoryInSolo =
-    mode === 'solo' &&
-    Boolean(onCategoriesChange) &&
-    roundIdx === 0 &&
-    clueIdx === 0 &&
-    strikes === 0 &&
-    !roundOutcome &&
-    !finished;
   const activeCatMeta = GUESS_PLACE_CATEGORIES.find((c) => c.id === activeCategoryId);
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5">
-      {canEditCategoryInSolo && onCategoriesChange && (
-        <CategorySelectorChips
-          title="اختر الفئة:"
-          packs={GUESS_PLACE_CATEGORIES}
-          selectedIds={[activeCategoryId]}
-          onChange={onCategoriesChange}
-          singleSelect
-          accent="teal"
-        />
-      )}
-
-      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-        <span className="flex items-center gap-2">
-          <span>
-            التحدي <strong className="text-teal-400 tabular-nums">{roundIdx + 1} / {deck.length}</strong>
-          </span>
-          <span className="rounded-lg border border-teal-500/35 bg-teal-500/15 px-2 py-0.5 text-[11px] font-extrabold text-teal-200">
-            {currentPlace.kind}
-          </span>
-          {!canEditCategoryInSolo && activeCatMeta && activeCatMeta.id !== 'all' && (
-            <span className="hidden text-[11px] text-slate-400 sm:inline">
-              ({activeCatMeta.icon} {activeCatMeta.label})
-            </span>
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
+        <span className="tabular-nums">
+          التحدي <strong className="text-teal-400">{roundIdx + 1} / {deck.length}</strong>
+          {' · '}
+          <span className="text-teal-200">{currentPlace.kind}</span>
+          {activeCatMeta && activeCatMeta.id !== 'all' && (
+            <span className="hidden sm:inline"> · {activeCatMeta.label}</span>
           )}
         </span>
         <span className="tabular-nums">
@@ -222,27 +196,27 @@ export function GuessPlaceGame({
       </div>
 
       {/* Strikes & Current Clue Value */}
-      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-4 py-2.5 text-xs font-bold">
+      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-sm font-bold">
         <span className="text-slate-300">
-          قيمة التخمين الآن:{' '}
+          قيمة التخمين:{' '}
           <strong className="text-emerald-400 tabular-nums">{currentCluePoints} نقطة</strong>
         </span>
-        <span className="flex items-center gap-1 text-rose-400 tabular-nums">
-          <XCircle className="h-3.5 w-3.5" />
+        <span className="flex items-center gap-1.5 text-rose-400 tabular-nums">
+          <XCircle className="h-4 w-4" />
           أخطاء: {strikes}/{GUESS_PLACE_MAX_STRIKES}
         </span>
       </div>
 
       {/* Progressive Clues */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {currentPlace.clues.slice(0, clueIdx + 1).map((clue, i) => (
           <div
             key={i}
-            className="animate-pop-in flex items-start gap-2.5 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-100"
+            className="animate-pop-in flex items-start gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3.5 text-base font-semibold leading-relaxed text-slate-100"
           >
-            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" />
+            <MapPin className="mt-1 h-4 w-4 shrink-0 text-teal-400" />
             <span>
-              <strong className="ml-1 text-xs text-teal-300">تلميح {i + 1}:</strong>
+              <strong className="ml-1.5 text-xs font-extrabold text-teal-300">تلميح {i + 1}:</strong>
               {clue}
             </span>
           </div>
@@ -263,13 +237,13 @@ export function GuessPlaceGame({
                 }
               }}
               placeholder={getPlaceholderForCategory(activeCategoryId)}
-              className="flex-1 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
+              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-base font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
             />
             <button
               type="button"
               disabled={!query.trim()}
               onClick={() => submitAnswer(query)}
-              className="flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-teal-500 px-4 text-sm font-extrabold text-slate-950 disabled:opacity-40"
+              className="flex min-h-[48px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-teal-500 px-5 text-base font-bold text-slate-950 hover:bg-teal-400 disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
               <span>تخمين</span>
@@ -278,13 +252,13 @@ export function GuessPlaceGame({
 
           {/* Autocomplete Suggestions */}
           {suggestions.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {suggestions.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => submitAnswer(s.canonicalName)}
-                  className="min-h-[38px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-200 transition-colors hover:border-teal-400 hover:text-white"
+                  className="min-h-[40px] whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 text-sm font-bold text-slate-200 transition-colors hover:border-teal-400 hover:text-white"
                 >
                   {s.canonicalName}
                 </button>
@@ -296,9 +270,9 @@ export function GuessPlaceGame({
             <button
               type="button"
               onClick={handleRevealNextClue}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/90 px-4 text-sm font-bold text-amber-300 hover:border-amber-400"
             >
-              <Lightbulb className="h-4 w-4" />
+              <Lightbulb className="h-4 w-4 shrink-0" />
               <span>كشف التلميح التالي (تصبح القيمة {GUESS_PLACE_CLUE_POINTS[clueIdx + 1]} نقطة)</span>
             </button>
           )}
@@ -307,7 +281,7 @@ export function GuessPlaceGame({
 
       {roundOutcome && !finished && (
         <div
-          className={`rounded-2xl border p-4 text-center ${
+          className={`rounded-2xl border p-5 text-center ${
             roundOutcome.solved
               ? 'border-emerald-500/40 bg-emerald-500/15'
               : 'border-rose-500/40 bg-rose-500/15'
@@ -319,12 +293,12 @@ export function GuessPlaceGame({
               : `انتهت المحاولات — الإجابة الصحيحة: ${roundOutcome.answer}`}
           </p>
           {roundOutcome.summary && (
-            <p className="mt-1 text-xs font-semibold text-slate-200">{roundOutcome.summary}</p>
+            <p className="mt-1.5 text-sm text-slate-200">{roundOutcome.summary}</p>
           )}
           <button
             type="button"
             onClick={advanceRound}
-            className="mt-3 min-h-[44px] rounded-xl bg-amber-500 px-6 text-sm font-extrabold text-slate-950"
+            className="mt-4 min-h-[48px] whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
           >
             {roundIdx + 1 >= deck.length ? 'عرض النتيجة النهائية' : 'التحدي التالي'}
           </button>
@@ -332,7 +306,7 @@ export function GuessPlaceGame({
       )}
 
       {finished && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-teal-300">
             أحسنت! مجموعك النهائي: {score} نقطة (أصبت {solvedCount} من {deck.length})
           </p>
@@ -340,7 +314,7 @@ export function GuessPlaceGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-4 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>جولة جديدة</span>

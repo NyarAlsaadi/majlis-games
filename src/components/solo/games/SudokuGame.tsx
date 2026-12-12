@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eraser, Pencil, RotateCcw, Undo2 } from 'lucide-react';
-import type { SudokuDifficulty } from '../../../shared/soloTypes';
+import { Pencil, RotateCcw, Undo2 } from 'lucide-react';
 import {
   autoClearPencilNotes,
   generateSudokuPuzzle,
@@ -12,12 +11,6 @@ import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
 import { NumericKeypad } from '../../ui/NumericKeypad';
 import type { SoloGameComponentProps } from '../soloGameProps';
-
-const DIFFICULTY_LABELS: Record<SudokuDifficulty, string> = {
-  easy: 'سهل (٣٦ خانة)',
-  medium: 'متوسط (٤٥ خانة)',
-  hard: 'صعب (٥٣ خانة)'
-};
 
 interface SudokuHistoryEntry {
   board: number[];
@@ -33,10 +26,9 @@ export function SudokuGame({
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
-  const [difficulty, setDifficulty] = useState<SudokuDifficulty>(propDifficulty);
   const generated = useMemo(
-    () => generateSudokuPuzzle(mode === 'duel' ? propDifficulty : difficulty, mulberry32(matchSeed)),
-    [difficulty, matchSeed, mode, propDifficulty]
+    () => generateSudokuPuzzle(propDifficulty, mulberry32(matchSeed)),
+    [matchSeed, propDifficulty]
   );
 
   const [board, setBoard] = useState<number[]>(() => [...generated.puzzle]);
@@ -286,30 +278,7 @@ export function SudokuGame({
   }, [handleDigitInput, handleErase, status]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3.5">
-      {/* Difficulty Selector (Solo only) */}
-      {mode === 'solo' && (
-        <div className="grid w-full grid-cols-3 gap-1.5 rounded-2xl bg-slate-950 p-1">
-          {(['easy', 'medium', 'hard'] as const).map((diff) => (
-            <button
-              key={diff}
-              type="button"
-              onClick={() => {
-                setDifficulty(diff);
-                onRestartSolo?.();
-              }}
-              className={`min-h-[40px] rounded-xl px-2 text-xs font-extrabold transition-colors ${
-                difficulty === diff
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-300 hover:bg-slate-900'
-              }`}
-            >
-              {DIFFICULTY_LABELS[diff]}
-            </button>
-          ))}
-        </div>
-      )}
-
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-between gap-2.5">
       {/* Status Bar */}
       <div className="flex w-full items-center justify-between gap-2 text-xs font-bold text-slate-400">
         <span className="whitespace-nowrap tabular-nums">
@@ -317,33 +286,32 @@ export function SudokuGame({
           <strong className={mistakes >= 2 ? 'text-rose-400' : 'text-slate-100'}>
             {mistakes} / {SUDOKU_MAX_MISTAKES}
           </strong>
+          {' · '}
+          التقدم:{' '}
+          <strong className="text-sky-400">
+            {solvedCount} / {totalMissing}
+          </strong>
         </span>
         {status === 'playing' && (
           <button
             type="button"
             onClick={handleSurrender}
             data-testid="sudoku-surrender-btn"
-            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition-colors ${
+            className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
               confirmSurrender
                 ? 'border-rose-400 bg-rose-500 text-white'
-                : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
+                : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
             }`}
           >
             {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
           </button>
         )}
-        <span className="whitespace-nowrap tabular-nums">
-          التقدم:{' '}
-          <strong className="text-sky-400">
-            {solvedCount} / {totalMissing}
-          </strong>
-        </span>
       </div>
 
       {/* 9x9 Grid (LTR for canonical Sudoku numbers) */}
       <div
         dir="ltr"
-        className="grid w-full max-w-[360px] grid-cols-9 overflow-hidden rounded-2xl border-2 border-slate-500 bg-slate-950 select-none"
+        className="grid w-full max-w-[335px] sm:max-w-[360px] grid-cols-9 overflow-hidden rounded-2xl border-2 border-slate-500 bg-slate-950 select-none"
       >
         {board.map((val, idx) => {
           const r = Math.floor(idx / 9);
@@ -404,7 +372,7 @@ export function SudokuGame({
       {status !== 'playing' ? (
         <div
           data-testid="sudoku-end-card"
-          className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center"
+          className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-center"
         >
           <p className={`text-base font-extrabold ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
             {status === 'won'
@@ -417,7 +385,7 @@ export function SudokuGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="mt-3 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>شبكة جديدة</span>
@@ -425,16 +393,16 @@ export function SudokuGame({
           )}
         </div>
       ) : (
-        <>
-          {/* Tools Row */}
-          <div className="grid w-full grid-cols-3 gap-2">
+        <div className="w-full space-y-2">
+          {/* Clean Tools Row */}
+          <div className="mx-auto grid w-full max-w-sm grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setPencilMode((p) => !p)}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition-colors ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-extrabold transition-colors ${
                 pencilMode
                   ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:bg-slate-800'
               }`}
             >
               <Pencil className="h-4 w-4" />
@@ -444,26 +412,18 @@ export function SudokuGame({
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
             >
               <Undo2 className="h-4 w-4" />
               <span>تراجع</span>
             </button>
-            <button
-              type="button"
-              onClick={handleErase}
-              disabled={selectedCell === null}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-            >
-              <Eraser className="h-4 w-4" />
-              <span>مسح</span>
-            </button>
           </div>
 
-          {/* Compact 3x3 Numeric Keypad */}
+          {/* Authentic iOS 3x4 Numeric Keypad */}
           <NumericKeypad
             onDigit={handleDigitInput}
             onBackspace={handleErase}
+            onClear={handleErase}
             disabled={selectedCell === null}
             hideZero
             disabledDigits={
@@ -473,7 +433,7 @@ export function SudokuGame({
             }
             activeDigit={selectedValue > 0 ? selectedValue : null}
           />
-        </>
+        </div>
       )}
     </div>
   );

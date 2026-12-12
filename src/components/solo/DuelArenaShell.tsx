@@ -79,38 +79,41 @@ export function DuelArenaShell({
           : 'تعادل متكافئ 🤝';
 
   return (
-    <div className={`flex min-h-[100dvh] flex-col ${theme.stageBgClass} pb-safe`}>
-      {/* Slim Game Stage Header */}
-      <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${theme.headerClass}`}>
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+    <div
+      data-testid="dedicated-game-stage"
+      className={`flex h-[100dvh] flex-col overflow-hidden ${theme.stageBgClass} pb-safe`}
+    >
+      {/* Ultra-Slim Game Stage Header (h-12) */}
+      <header className={`sticky top-0 z-30 h-12 shrink-0 border-b backdrop-blur-md ${theme.headerClass}`}>
+        <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <Swords className={`h-4 w-4 shrink-0 ${theme.accentTextClass}`} />
             <h1 className="truncate text-sm font-extrabold text-white sm:text-base">
               {meta?.title}
-              {gameId === 'sudoku' ? ` (${SUDOKU_DIFF_LABELS[difficulty]})` : ''}
+              {gameId === 'sudoku' ? ` · ${SUDOKU_DIFF_LABELS[difficulty]}` : ''}
             </h1>
+            <span className="hidden whitespace-nowrap text-xs font-bold text-slate-400 tabular-nums sm:inline">
+              · {myProgress.score.toLocaleString('en-US')} × {opponentProgress.score.toLocaleString('en-US')}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setRulesOpen(true)}
               data-testid="rules-btn"
               aria-label="ملخص قوانين اللعبة"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-amber-300 hover:border-amber-400"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="hidden text-xs font-extrabold text-slate-300 tabular-nums sm:inline">
-              {myProgress.score.toLocaleString('en-US')} × {opponentProgress.score.toLocaleString('en-US')}
-            </span>
             {onToggleMute && (
               <button
                 type="button"
                 onClick={onToggleMute}
                 data-testid="mute-toggle-btn"
                 aria-label={muted ? 'تشغيل الصوت 🔇' : 'كتم الصوت 🔊'}
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm hover:bg-slate-700"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm hover:bg-slate-700"
               >
                 <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
               </button>
@@ -119,7 +122,7 @@ export function DuelArenaShell({
               type="button"
               onClick={onExit}
               data-testid="stage-exit-btn"
-              className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 text-xs font-extrabold text-slate-200 hover:border-rose-500/50 hover:text-rose-200"
+              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-700/80 bg-slate-800/85 px-2.5 text-xs font-extrabold text-slate-200 hover:border-rose-500/50 hover:text-rose-200"
             >
               <span>خروج</span>
               <X className="h-3.5 w-3.5" />
@@ -128,15 +131,15 @@ export function DuelArenaShell({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-between gap-3 px-3 py-3 sm:px-6 sm:py-5">
-        {/* Spoiler-Free Live Comparison Strip */}
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800/90 bg-slate-950/90 p-2.5">
-          <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-slate-900 px-3 py-2">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">
+        {/* Clean Live Comparison Strip */}
+        <div className="grid shrink-0 grid-cols-2 gap-2.5">
+          <div className="flex items-center justify-between rounded-2xl border border-amber-500/30 bg-slate-900/90 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="text-lg">{myAvatar}</span>
               <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-amber-300">أنت ({myName})</p>
-                <p className="truncate text-[11px] font-semibold text-slate-300">
+                <p className="truncate text-xs font-extrabold text-amber-300">{myName}</p>
+                <p className="truncate text-xs font-medium text-slate-400">
                   {myProgress.stageLabel}
                 </p>
               </div>
@@ -146,14 +149,12 @@ export function DuelArenaShell({
             </span>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-3 py-2">
+          <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/90 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="text-lg">{opponentAvatar}</span>
               <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-sky-300">
-                  خصمك ({opponentName})
-                </p>
-                <p className="truncate text-[11px] font-semibold text-slate-300">
+                <p className="truncate text-xs font-extrabold text-sky-300">{opponentName}</p>
+                <p className="truncate text-xs font-medium text-slate-400">
                   {opponentProgress.stageLabel}
                 </p>
               </div>
@@ -168,7 +169,7 @@ export function DuelArenaShell({
         {!opponentConnected && status === 'active' && (
           <div
             role="status"
-            className="flex items-center justify-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-extrabold text-amber-200"
+            className="flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-extrabold text-amber-200"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>انقطع اتصال خصمك — سيتم احتساب فوز بالانسحاب تلقائياً إذا لم يعد خلال ١٠ ثوانٍ</span>
@@ -179,19 +180,19 @@ export function DuelArenaShell({
         {status === 'finished' && (
           <div
             data-testid="duel-verdict-card"
-            className={`animate-pop-in my-auto rounded-3xl border-2 p-5 text-center ${
+            className={`animate-pop-in my-auto rounded-2xl border p-6 text-center ${
               winner === 'me'
-                ? 'border-emerald-400/70 bg-emerald-500/15'
+                ? 'border-emerald-400/60 bg-emerald-500/15'
                 : winner === 'opponent'
                   ? 'border-rose-400/60 bg-rose-500/15'
                   : 'border-amber-400/60 bg-amber-500/15'
             }`}
           >
-            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950/70 text-amber-400">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950/70 text-amber-400">
               <Trophy className="h-6 w-6" />
             </div>
             <h3 className="text-2xl font-black text-white">{verdictHeading}</h3>
-            <p className="mt-1 text-xs font-bold text-slate-200">
+            <p className="mt-1.5 text-sm font-medium text-slate-200">
               {winReason === 'forfeit'
                 ? 'غادر الخصم أو انقطع اتصاله عن التحدي.'
                 : `${myProgress.detailText || myProgress.stageLabel} · خصمك: ${
@@ -199,12 +200,12 @@ export function DuelArenaShell({
                   }`}
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 disabled={rematchRequestedByMe && !rematchRequestedByOpponent}
                 onClick={onRequestRematch}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-60"
+                className="inline-flex min-h-[48px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-5 py-3.5 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-60"
               >
                 <RotateCw className="h-4 w-4" />
                 <span>
@@ -218,7 +219,7 @@ export function DuelArenaShell({
               <button
                 type="button"
                 onClick={onExit}
-                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-900 px-5 text-sm font-extrabold text-slate-200 hover:bg-slate-800"
+                className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900 px-5 py-3.5 text-base font-bold text-slate-200 hover:bg-slate-800"
               >
                 <span>إنهاء والعودة</span>
               </button>
@@ -228,14 +229,14 @@ export function DuelArenaShell({
 
         {/* Waiting Notice when I finished first */}
         {status === 'active' && myProgress.finished && (
-          <div className="rounded-2xl border border-sky-500/40 bg-sky-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-sky-200">
+          <div className="shrink-0 rounded-2xl border border-sky-500/40 bg-sky-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-sky-200">
             أتممت دورك! بانتظار إكمال خصمك لحسم النتيجة النهائية...
           </div>
         )}
 
-        {/* Game Board */}
+        {/* Pure Gameplay Board */}
         {status === 'active' && (
-          <div className={`flex-1 rounded-3xl border p-3.5 sm:p-6 ${theme.frameClass}`}>
+          <div className="flex flex-1 min-h-0 flex-col justify-between">
             <LazySoloGameRenderer
               key={`${gameId}-${matchSeed}-${difficulty}-${(selectedCategories ?? []).join(',')}`}
               gameId={gameId}

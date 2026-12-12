@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Lock, LogOut, RefreshCw, RotateCcw, Scissors, SlidersHorizontal, Trophy } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, RotateCcw, Scissors, Trophy } from 'lucide-react';
 import {
   buildMillionaireRun,
   getMillionaireFiftyFiftyEliminated,
   getMillionaireSafeHaven,
   MILLIONAIRE_PRIZE_LADDER
 } from '../../../engine/soloGamesLogic';
-import { MILLIONAIRE_PACKS } from '../../../shared/categoryPacks';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
-import { CategorySelectorChips } from '../../ui/CategorySelectorChips';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
@@ -18,7 +16,6 @@ export function MillionaireGame({
   mode,
   matchSeed,
   selectedCategories,
-  onCategoriesChange,
   duelStartedAt,
   onProgress,
   onSoloComplete,
@@ -30,7 +27,6 @@ export function MillionaireGame({
   );
 
   const [qIndex, setQIndex] = useState(0);
-  const [showPackPicker, setShowPackPicker] = useState(false);
   const [swappedThisIndex, setSwappedThisIndex] = useState<Record<number, boolean>>({});
   const [usedFifty, setUsedFifty] = useState(false);
   const [usedSwap, setUsedSwap] = useState(false);
@@ -139,7 +135,6 @@ export function MillionaireGame({
 
   const handleOptionTap = (idx: number) => {
     if (revealState !== 'idle' || finishedInfo || eliminatedIndices.includes(idx)) return;
-    setShowPackPicker(false);
     setSelectedIdx(idx);
     setRevealState('locking');
     soundFX.playTick();
@@ -181,54 +176,19 @@ export function MillionaireGame({
     timersRef.current.push(t1);
   };
 
-  const activePackIds =
-    selectedCategories && selectedCategories.length > 0
-      ? selectedCategories
-      : MILLIONAIRE_PACKS.map((p) => p.id);
-  const canEditCategories =
-    mode === 'solo' && Boolean(onCategoriesChange) && qIndex === 0 && revealState === 'idle' && !finishedInfo;
-
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5">
-      {canEditCategories && onCategoriesChange && (
-        <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => setShowPackPicker((v) => !v)}
-            data-testid="millionaire-category-toggle"
-            className="flex min-h-[38px] w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400/60"
-          >
-            <span className="flex items-center gap-1.5">
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>
-                فئات الأسئلة ({activePackIds.length === MILLIONAIRE_PACKS.length ? 'الكل' : `${activePackIds.length}/${MILLIONAIRE_PACKS.length}`})
-              </span>
-            </span>
-            <ChevronDown className={`h-4 w-4 transition-transform ${showPackPicker ? 'rotate-180' : ''}`} />
-          </button>
-          {showPackPicker && (
-            <CategorySelectorChips
-              title="اختر فئات أسئلة المليون:"
-              packs={MILLIONAIRE_PACKS}
-              selectedIds={activePackIds}
-              onChange={onCategoriesChange}
-              accent="amber"
-            />
-          )}
-        </div>
-      )}
-
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
       {/* Top Prize Status */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-300">
-        <span>
-          السؤال <strong className="text-amber-400 tabular-nums">{qIndex + 1} / ١٥</strong> · {activeQuestion.category}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
+        <span className="tabular-nums">
+          السؤال <strong className="text-amber-400">{qIndex + 1} / ١٥</strong> · {activeQuestion.category}
         </span>
         <span className="tabular-nums">
-          الهدف الحالي:{' '}
+          الهدف:{' '}
           <strong className="text-emerald-400">{currentTargetPrize.toLocaleString('en-US')}</strong>
           {guaranteedFloor > 0 && (
-            <span className="mr-2 text-amber-300">
-              (مضمون: {guaranteedFloor.toLocaleString('en-US')})
+            <span className="text-amber-300">
+              {' · '}مضمون: {guaranteedFloor.toLocaleString('en-US')}
             </span>
           )}
         </span>
@@ -265,7 +225,7 @@ export function MillionaireGame({
             type="button"
             disabled={usedFifty || revealState !== 'idle'}
             onClick={handleUseFifty}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-[11px] font-extrabold text-slate-100 hover:border-amber-400 disabled:opacity-40"
+            className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-xs font-bold text-slate-100 hover:border-amber-400 disabled:opacity-40"
           >
             <Scissors className="h-3.5 w-3.5 text-amber-400" />
             <span>٥٠:٥٠</span>
@@ -274,7 +234,7 @@ export function MillionaireGame({
             type="button"
             disabled={usedSwap || revealState !== 'idle'}
             onClick={handleUseSwap}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-[11px] font-extrabold text-slate-100 hover:border-sky-400 disabled:opacity-40"
+            className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-xs font-bold text-slate-100 hover:border-sky-400 disabled:opacity-40"
           >
             <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
             <span>تبديل</span>
@@ -283,7 +243,7 @@ export function MillionaireGame({
             type="button"
             disabled={usedFloorLock || currentEarned <= 0 || revealState !== 'idle'}
             onClick={handleLockFloor}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-[11px] font-extrabold text-slate-100 hover:border-emerald-400 disabled:opacity-40"
+            className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-xs font-bold text-slate-100 hover:border-emerald-400 disabled:opacity-40"
           >
             <Lock className="h-3.5 w-3.5 text-emerald-400" />
             <span>تثبيت</span>
@@ -292,7 +252,7 @@ export function MillionaireGame({
             type="button"
             disabled={currentEarned <= 0 || revealState !== 'idle'}
             onClick={handleCashOut}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-[11px] font-extrabold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+            className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-xs font-bold text-amber-300 hover:border-amber-400 disabled:opacity-40"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>انسحاب</span>
@@ -301,8 +261,8 @@ export function MillionaireGame({
       )}
 
       {/* Question Card */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-950 p-5 text-center">
-        <p className="text-lg font-extrabold leading-relaxed text-white">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6 text-center">
+        <p className="text-lg font-extrabold leading-relaxed text-white sm:text-xl">
           {activeQuestion.question}
         </p>
       </div>
@@ -314,7 +274,7 @@ export function MillionaireGame({
           const isSelected = selectedIdx === idx;
           const isCorrect = idx === activeQuestion.correctIndex;
 
-          let btnStyle = 'border-slate-800 bg-slate-900 text-slate-100 hover:border-amber-500/60';
+          let btnStyle = 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-amber-500/60';
           if (isEliminated) {
             btnStyle = 'border-slate-900 bg-slate-950 text-slate-700 opacity-30';
           } else if (revealState === 'locking' && isSelected) {
@@ -333,7 +293,7 @@ export function MillionaireGame({
               type="button"
               disabled={isEliminated || revealState !== 'idle' || Boolean(finishedInfo)}
               onClick={() => handleOptionTap(idx)}
-              className={`flex min-h-[54px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-right text-sm font-extrabold transition-all active:scale-[0.98] ${btnStyle}`}
+              className={`flex min-h-[54px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-right text-base font-bold transition-all active:scale-[0.98] ${btnStyle}`}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-950/60 text-xs font-extrabold text-amber-400">
                 {OPTION_LETTERS[idx]}
@@ -345,7 +305,7 @@ export function MillionaireGame({
       </div>
 
       {finishedInfo && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <div className="mb-1 flex items-center justify-center gap-2 text-amber-400">
             <Trophy className="h-5 w-5" />
             <span className="text-base font-extrabold">
@@ -360,7 +320,7 @@ export function MillionaireGame({
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-4 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>محاولة جديدة</span>

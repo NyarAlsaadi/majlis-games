@@ -44,7 +44,7 @@ export function FrequencyGame({
   }, [state.phase, room.currentRound, state.myGuess]);
 
   const renderSpectrumHeader = () => (
-    <div className="rounded-2xl bg-slate-950 p-4">
+    <div className="rounded-xl bg-slate-950/60 p-4">
       <div className="flex items-center justify-between gap-2 text-sm font-extrabold sm:text-base">
         <span className="text-sky-400">0% · {state.leftLabel}</span>
         <span className="text-rose-400">{state.rightLabel} · 100%</span>
@@ -54,18 +54,15 @@ export function FrequencyGame({
 
   if (state.phase === 'clue') {
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Radio className="h-6 w-6 text-violet-400" />
+            <Radio className="h-5 w-5 text-violet-400" />
             <h2 className="text-xl font-extrabold text-white">مقياس التردد</h2>
           </div>
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-violet-300">
-              المستوى: {DIFFICULTY_LABEL[state.difficulty]}
-            </span>
-            <span className="text-slate-400">المرسل: {state.transmitterName}</span>
-          </div>
+          <span className="text-xs font-bold text-slate-400 sm:text-sm">
+            المستوى: <strong className="text-violet-300">{DIFFICULTY_LABEL[state.difficulty]}</strong> · المرسل: {state.transmitterName}
+          </span>
         </div>
 
         {renderSpectrumHeader()}
@@ -101,7 +98,7 @@ export function FrequencyGame({
               }}
               className="space-y-3"
             >
-              <label htmlFor="freq-clue" className="block text-sm font-bold text-slate-200">
+              <label htmlFor="freq-clue" className="block text-sm font-bold text-slate-200 sm:text-base">
                 اكتب تلميحاً (كلمة أو عبارة قصيرة) يصف هذه الدرجة بدقة:
               </label>
               <input
@@ -112,13 +109,13 @@ export function FrequencyGame({
                 value={clueInput}
                 onChange={(e) => setClueInput(e.target.value)}
                 placeholder="مثال: قهوة فاترة، تصرف شبه متهور..."
-                className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white focus:border-violet-400 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white focus:border-violet-400 focus:outline-none"
                 required
               />
               <button
                 type="submit"
                 disabled={isSubmitting || !clueInput.trim()}
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-violet-500 px-6 text-base font-extrabold text-white hover:bg-violet-400 disabled:opacity-50"
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-violet-500 px-6 py-3.5 text-base font-extrabold text-white hover:bg-violet-400 disabled:opacity-50"
               >
                 <Send className="h-5 w-5" />
                 <span>{isSubmitting ? 'جاري الإرسال...' : 'إرسال التلميح للمجلس'}</span>
@@ -126,7 +123,7 @@ export function FrequencyGame({
             </form>
           </div>
         ) : (
-          <div className="rounded-2xl bg-slate-950 p-6 text-center">
+          <div className="rounded-xl bg-slate-950/60 p-6 text-center">
             <p className="text-base font-bold text-slate-300">
               يقوم <strong className="text-amber-400">{state.transmitterName}</strong> الآن بكتابة تلميح يطابق النسبة السرية...
             </p>
@@ -138,24 +135,22 @@ export function FrequencyGame({
 
   if (state.phase === 'guess') {
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         {renderSpectrumHeader()}
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
-          <div className="flex items-center justify-center gap-2 text-xs font-bold text-violet-300">
-            <span>تلميح {state.transmitterName}</span>
-            <span>·</span>
-            <span>المستوى: {DIFFICULTY_LABEL[state.difficulty]}</span>
-          </div>
+        <div className="rounded-xl bg-slate-950/60 p-5 text-center">
+          <p className="text-xs font-bold text-violet-300">
+            تلميح {state.transmitterName} · المستوى: {DIFFICULTY_LABEL[state.difficulty]}
+          </p>
           <h2 className="mt-1 text-2xl font-extrabold text-white">&quot;{state.clue}&quot;</h2>
         </div>
 
         {state.isTransmitter ? (
-          <div className="rounded-2xl bg-slate-950 p-5 text-center font-bold text-slate-300">
+          <div className="rounded-xl bg-slate-950/60 p-5 text-center text-base font-bold text-slate-300">
             ينشغل اللاعبون الآن بضبط مؤشراتهم بناءً على تلميحك...
           </div>
         ) : guessed ? (
-          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center font-bold text-emerald-300 tabular-nums">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center text-base font-bold text-emerald-300 tabular-nums">
             تم تثبيت توقعك عند {state.myGuess ?? sliderVal}% — بانتظار البقية...
           </div>
         ) : (
@@ -175,14 +170,14 @@ export function FrequencyGame({
                 onChange={(e) => setSliderVal(Number(e.target.value))}
                 className="majlis-slider w-full rounded-full bg-gradient-to-r from-sky-500 via-amber-400 to-rose-500"
               />
-              <div className="mt-1.5 flex items-center justify-between text-[11px] font-bold text-slate-400 tabular-nums">
+              <div className="mt-1.5 flex items-center justify-between text-xs font-bold text-slate-400 tabular-nums">
                 <span>0%</span>
                 <span>25%</span>
                 <span>50%</span>
                 <span>75%</span>
                 <span>100%</span>
               </div>
-              <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-slate-400">
+              <div className="mt-2 flex items-center justify-between text-xs font-bold text-slate-400">
                 <span className="text-sky-400">← نحو {state.leftLabel}</span>
                 <span className="text-rose-400">نحو {state.rightLabel} →</span>
               </div>
@@ -199,7 +194,7 @@ export function FrequencyGame({
                 setGuessed(true);
                 onSubmitGuess(sliderVal);
               }}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
             >
               تثبيت المؤشر ({sliderVal}%)
             </button>
@@ -212,10 +207,10 @@ export function FrequencyGame({
   if (state.phase === 'reveal' && state.roundResult) {
     const r = state.roundResult;
     return (
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         {renderSpectrumHeader()}
 
-        <div className="rounded-2xl bg-slate-950 p-5">
+        <div className="rounded-xl bg-slate-950/60 p-5">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-bold text-slate-300">الهدف السري:</span>
             <span className="text-2xl font-extrabold text-amber-400 tabular-nums">
@@ -251,7 +246,7 @@ export function FrequencyGame({
           {r.guesses.map((g) => (
             <div
               key={g.playerId}
-              className="flex items-center justify-between rounded-xl bg-slate-950 px-4 py-2.5 text-sm"
+              className="flex items-center justify-between rounded-xl bg-slate-950/60 px-4 py-2.5 text-sm"
             >
               <span className="flex items-center gap-2 font-bold text-white">
                 <span>
@@ -269,7 +264,7 @@ export function FrequencyGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'

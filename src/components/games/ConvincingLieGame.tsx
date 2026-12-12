@@ -54,8 +54,8 @@ export function ConvincingLieGame({
   if (state.phase === 'bluff') {
     const alreadySubmitted = Boolean(state.myLie);
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-        <div className="rounded-2xl bg-slate-950 p-5">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+        <div className="rounded-xl bg-slate-950/60 p-5">
           <span className="text-xs font-bold text-emerald-400">{state.category}</span>
           <h2 className="mt-2 text-xl font-extrabold leading-relaxed text-white sm:text-2xl">
             {state.prompt}
@@ -63,12 +63,12 @@ export function ConvincingLieGame({
         </div>
 
         {alreadySubmitted ? (
-          <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center font-bold text-emerald-300">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center text-sm font-bold text-emerald-300 sm:text-base">
             تم إرسال كذبتك: &quot;{state.myLie}&quot; — بانتظار البقية...
           </div>
         ) : (
           <form onSubmit={handleBluff} className="space-y-4">
-            <label htmlFor="lie-input" className="block text-sm font-bold text-slate-200">
+            <label htmlFor="lie-input" className="block text-sm font-bold text-slate-200 sm:text-base">
               اكتب كذبة ذكية تكمل الفراغ وتقنع الجميع:
             </label>
             <input
@@ -82,7 +82,7 @@ export function ConvincingLieGame({
                 if (err) setErr(null);
               }}
               placeholder="اكتب إجابة مخادعة..."
-              className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
               required
             />
             {err && (
@@ -93,7 +93,7 @@ export function ConvincingLieGame({
             <button
               type="submit"
               disabled={submitting || !text.trim()}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="flex min-h-[52px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               <PenLine className="h-5 w-5" />
               <span>{submitting ? 'جاري الإرسال...' : 'إرسال الكذبة'}</span>
@@ -106,10 +106,10 @@ export function ConvincingLieGame({
 
   if (state.phase === 'vote') {
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-        <div className="rounded-2xl bg-slate-950 p-4">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+        <div className="rounded-xl bg-slate-950/60 p-4">
           <p className="text-xs font-bold text-emerald-400">ابحث عن الإجابة الصحيحة</p>
-          <h2 className="mt-1 text-lg font-extrabold text-white">{state.prompt}</h2>
+          <h2 className="mt-1 text-lg font-extrabold text-white sm:text-xl">{state.prompt}</h2>
         </div>
 
         <div className="space-y-2.5">
@@ -127,17 +127,17 @@ export function ConvincingLieGame({
                   triggerHaptic(35);
                   onVote(choice.id);
                 }}
-                className={`flex min-h-[54px] w-full items-center justify-between rounded-2xl border px-4 py-3 text-right font-bold transition-colors ${
+                className={`flex min-h-[52px] w-full items-center justify-between rounded-xl border px-4 py-3 text-right text-base font-bold transition-colors ${
                   choice.isMine
                     ? 'cursor-not-allowed border-slate-800 bg-slate-950/50 text-slate-500'
                     : selected
                       ? 'border-emerald-400 bg-emerald-500/20 text-white'
-                      : 'border-slate-800 bg-slate-950 text-slate-100 hover:border-emerald-400/50'
+                      : 'border-slate-800 bg-slate-950/70 text-slate-100 hover:border-emerald-400/50'
                 }`}
               >
                 <span>{choice.text}</span>
                 {choice.isMine && <span className="text-xs text-slate-500">(كذبتك)</span>}
-                {selected && <CheckCircle2 className="h-5 w-5 text-emerald-400" />}
+                {selected && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />}
               </button>
             );
           })}
@@ -148,12 +148,12 @@ export function ConvincingLieGame({
 
   if (state.phase === 'round_result' && state.roundResult) {
     return (
-      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
           <Sparkles className="mx-auto mb-2 h-7 w-7 text-emerald-400" />
           <h2 className="text-2xl font-extrabold text-white">كشف الأكاذيب والحقيقة</h2>
-          <p className="mt-1 text-xs font-bold text-amber-300">
-            صوّت لأكثر كذبة مضحكة أو ذكية لتمنح صاحبها +١٥ نقطة بونص 🤣
+          <p className="mt-1 text-sm font-bold text-amber-300">
+            صوّت لأكثر كذبة ذكية لتمنح صاحبها +١٥ نقطة بونص 🤣
           </p>
         </div>
 
@@ -165,34 +165,28 @@ export function ConvincingLieGame({
             return (
               <div
                 key={e.id}
-                className={`animate-pop-in rounded-2xl border p-4 ${
+                className={`animate-pop-in rounded-xl border p-4 ${
                   e.isTruth
                     ? 'border-emerald-400 bg-emerald-500/15'
                     : e.isFunniest
                       ? 'border-amber-400 bg-amber-500/10'
-                      : 'border-slate-800 bg-slate-950'
+                      : 'border-slate-800 bg-slate-950/60'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-base font-extrabold text-white">{e.text}</span>
-                  <div className="flex items-center gap-2">
-                    {e.isFunniest && (
-                      <span className="rounded-lg bg-amber-500/20 px-2 py-0.5 text-[11px] font-extrabold text-amber-300">
-                        أذكى كذبة 🤣 (+١٥)
-                      </span>
-                    )}
-                    <span
-                      className={`text-xs font-extrabold ${
-                        e.isTruth ? 'text-emerald-400' : 'text-amber-400'
-                      }`}
-                    >
-                      {e.isTruth ? 'الحقيقة ✓' : `كذبة ${e.authorName ?? ''}`}
-                    </span>
-                  </div>
+                  <span
+                    className={`text-xs font-extrabold ${
+                      e.isTruth ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {e.isFunniest ? 'أذكى كذبة 🤣 (+١٥) · ' : ''}
+                    {e.isTruth ? 'الحقيقة ✓' : `كذبة ${e.authorName ?? ''}`}
+                  </span>
                 </div>
 
                 {e.voterNames.length > 0 && (
-                  <p className="mt-2 text-xs text-slate-300">
+                  <p className="mt-2 text-xs text-slate-300 sm:text-sm">
                     صدّقها: {e.voterNames.join('، ')}
                   </p>
                 )}
@@ -209,7 +203,7 @@ export function ConvincingLieGame({
                         triggerHaptic(25);
                         onFunnyVote(e.id);
                       }}
-                      className={`flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                      className={`flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
                         votedFunny
                           ? 'border-amber-400 bg-amber-500 text-slate-950'
                           : 'border-slate-700 bg-slate-900 text-amber-300 hover:border-amber-400'
@@ -229,7 +223,7 @@ export function ConvincingLieGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="mt-2 flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            className="mt-2 flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'

@@ -71,14 +71,14 @@ export function ChessClockGame({
 
   if (state.phase === 'setup') {
     const renderTeamCard = (team: ChessClockTeam, title: string, accent: string, list: typeof goldPlayers) => (
-      <div className={`rounded-2xl border bg-slate-950 p-4 ${accent}`}>
+      <div className={`rounded-xl border bg-slate-950/60 p-4 ${accent}`}>
         <h3 className="mb-3 text-base font-extrabold text-white">{title}</h3>
         <div className="space-y-2">
           {list.map((p) => (
-            <div key={p.id} className="flex items-center justify-between rounded-xl bg-slate-900 px-3 py-2 text-sm">
-              <div className="flex items-center gap-2">
+            <div key={p.id} className="flex items-center justify-between rounded-xl bg-slate-900/90 px-3 py-2 text-sm">
+              <div className="flex items-center gap-2 min-w-0">
                 <span>{p.avatar}</span>
-                <span className="font-bold text-slate-100">{p.name}</span>
+                <span className="truncate font-bold text-slate-100">{p.name}</span>
               </div>
               {isHost && (
                 <button
@@ -88,7 +88,7 @@ export function ChessClockGame({
                     if (!res.ok) setSwapError(res.error || 'لا يمكن النقل الآن');
                     else setSwapError(null);
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-amber-400"
+                  className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:border-amber-400"
                 >
                   نقل ⇄
                 </button>
@@ -100,31 +100,31 @@ export function ChessClockGame({
     );
 
     return (
-      <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
           <h2 className="text-xl font-extrabold text-white">توزيع فريقَي ساعة الشطرنج</h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1.5 text-sm text-slate-400">
             لكل فريق ٩٠ ثانية مستقلة — من تصفر ساعته أولاً يخسر الجولة!
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {renderTeamCard('gold', 'الفريق الذهبي 🟡', 'border-amber-500/40', goldPlayers)}
-          {renderTeamCard('purple', 'الفريق البنفسجي 🟣', 'border-violet-500/40', purplePlayers)}
+          {renderTeamCard('gold', 'الفريق الذهبي 🟡', 'border-amber-500/35', goldPlayers)}
+          {renderTeamCard('purple', 'الفريق البنفسجي 🟣', 'border-violet-500/35', purplePlayers)}
         </div>
 
         {swapError && (
-          <p role="alert" className="text-center text-xs font-bold text-rose-300">
+          <p role="alert" className="text-center text-sm font-bold text-rose-300">
             {swapError}
           </p>
         )}
 
-        {isHost && (
+        {isHost ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
               onClick={onShuffleTeams}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-950 px-5 text-sm font-extrabold text-slate-200 hover:border-amber-400"
+              className="flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-5 py-3 text-sm font-extrabold text-slate-200 hover:border-amber-400"
             >
               <Shuffle className="h-4 w-4" />
               <span>خلط عشوائي 🎲</span>
@@ -132,12 +132,16 @@ export function ChessClockGame({
             <button
               type="button"
               onClick={onStartRound}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 hover:bg-amber-400"
+              className="flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-5 py-3.5 text-base font-extrabold text-slate-950 hover:bg-amber-400"
             >
               <Play className="h-4 w-4 fill-current" />
-              <span>تشغيل الساعات! ⚡</span>
+              <span>ابدأ اللعب الآن 🚀</span>
             </button>
           </div>
+        ) : (
+          <p className="text-center text-sm font-bold text-slate-400">
+            يرتب الهوست الفريقين الآن قبل تشغيل الساعات...
+          </p>
         )}
       </div>
     );
@@ -147,26 +151,26 @@ export function ChessClockGame({
     const r = state.roundResult;
     const winnerLabel = r.winnerTeam === 'gold' ? 'الفريق الذهبي 🟡' : 'الفريق البنفسجي 🟣';
     return (
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400">
-          <Trophy className="h-8 w-8" />
+      <div className="animate-pop-in mx-auto max-w-xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+          <Trophy className="h-7 w-7" />
         </div>
         <div>
           <p className="text-xs font-extrabold text-amber-400">انتهى وقت الخصم! ⏱️</p>
-          <h2 className="mt-1 text-3xl font-extrabold text-white">فاز {winnerLabel}!</h2>
+          <h2 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">فاز {winnerLabel}!</h2>
           <p className="mt-1.5 text-sm font-bold text-slate-300">
             +٨٠ نقطة لكل لاعب في {winnerLabel}
           </p>
         </div>
 
         <div className="grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-2xl border border-amber-500/30 bg-slate-950 p-4">
+          <div className="rounded-xl bg-slate-950/70 p-4">
             <p className="text-xs font-bold text-amber-300">الساعة الذهبية 🟡</p>
             <p className="mt-1 text-xl font-extrabold text-white tabular-nums">
               {formatClock(r.finalClocksMs.gold)}
             </p>
           </div>
-          <div className="rounded-2xl border border-violet-500/30 bg-slate-950 p-4">
+          <div className="rounded-xl bg-slate-950/70 p-4">
             <p className="text-xs font-bold text-violet-300">الساعة البنفسجية 🟣</p>
             <p className="mt-1 text-xl font-extrabold text-white tabular-nums">
               {formatClock(r.finalClocksMs.purple)}
@@ -178,7 +182,7 @@ export function ChessClockGame({
           <button
             type="button"
             onClick={onNextPhase}
-            className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 hover:bg-amber-400"
+            className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-amber-400"
           >
             {room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'
@@ -190,14 +194,14 @@ export function ChessClockGame({
   }
 
   return (
-    <div className="space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+    <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
       {/* Dual Live Clocks */}
       <div className="grid grid-cols-2 gap-3">
         <div
-          className={`rounded-2xl border p-4 text-center transition-colors ${
+          className={`rounded-xl border p-4 text-center transition-colors ${
             state.activeTeam === 'gold'
               ? 'border-amber-400 bg-amber-500/15'
-              : 'border-slate-800 bg-slate-950 opacity-75'
+              : 'border-slate-800 bg-slate-950/60 opacity-75'
           }`}
         >
           <p className="text-xs font-extrabold text-amber-300">الفريق الذهبي 🟡</p>
@@ -205,15 +209,15 @@ export function ChessClockGame({
             {formatClock(goldClockMs)}
           </p>
           {state.activeTeam === 'gold' && (
-            <span className="mt-1 inline-block text-[11px] font-bold text-amber-300">⏳ ساعته شغالة</span>
+            <p className="mt-1 text-xs font-bold text-amber-300">ساعته شغالة</p>
           )}
         </div>
 
         <div
-          className={`rounded-2xl border p-4 text-center transition-colors ${
+          className={`rounded-xl border p-4 text-center transition-colors ${
             state.activeTeam === 'purple'
               ? 'border-violet-400 bg-violet-500/15'
-              : 'border-slate-800 bg-slate-950 opacity-75'
+              : 'border-slate-800 bg-slate-950/60 opacity-75'
           }`}
         >
           <p className="text-xs font-extrabold text-violet-300">الفريق البنفسجي 🟣</p>
@@ -221,14 +225,14 @@ export function ChessClockGame({
             {formatClock(purpleClockMs)}
           </p>
           {state.activeTeam === 'purple' && (
-            <span className="mt-1 inline-block text-[11px] font-bold text-violet-300">⏳ ساعته شغالة</span>
+            <p className="mt-1 text-xs font-bold text-violet-300">ساعته شغالة</p>
           )}
         </div>
       </div>
 
       {/* Prompt Card */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 text-center">
-        <p className="text-xs font-extrabold text-slate-400">
+      <div className="rounded-xl bg-slate-950/60 p-5 text-center">
+        <p className="text-xs font-extrabold text-slate-400 sm:text-sm">
           دور: <strong className="text-amber-300">{state.activeSpeakerName}</strong> (
           {state.activeTeam === 'gold' ? 'الذهبي 🟡' : 'البنفسجي 🟣'})
         </p>
@@ -238,7 +242,7 @@ export function ChessClockGame({
       </div>
 
       {state.lastActionNotice && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-2.5 text-center text-xs font-extrabold text-amber-200">
+        <div className="rounded-xl bg-slate-950/60 px-4 py-2.5 text-center text-sm font-extrabold text-amber-200">
           {state.lastActionNotice}
         </div>
       )}
@@ -255,16 +259,16 @@ export function ChessClockGame({
             await onPassTurn();
             setSubmittingPass(false);
           }}
-          className="flex min-h-[60px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+          className="flex min-h-[56px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
         >
           <Timer className="h-6 w-6" />
           <span>حوّل الدور! ⏱️</span>
           <ArrowLeftRight className="h-5 w-5" />
         </button>
       ) : (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-center text-sm font-bold text-slate-300">
+        <p className="rounded-xl bg-slate-950/60 p-4 text-center text-sm font-bold text-slate-300">
           ساعة الخصم تنقص الآن! راقب إجابة <strong>{state.activeSpeakerName}</strong>
-        </div>
+        </p>
       )}
 
       {canReject && (
@@ -275,7 +279,7 @@ export function ChessClockGame({
             triggerHaptic(40);
             onRejectPass();
           }}
-          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/50 bg-rose-500/20 px-4 text-sm font-extrabold text-rose-200 hover:bg-rose-500/30"
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-rose-500/50 bg-rose-500/20 px-4 text-sm font-extrabold text-rose-200 hover:bg-rose-500/30"
         >
           <ShieldAlert className="h-4 w-4" />
           <span>مرفوض! رجّع الدور 🚨</span>

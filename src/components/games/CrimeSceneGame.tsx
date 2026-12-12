@@ -80,7 +80,7 @@ export function CrimeSceneGame({
   return (
     <div className="space-y-5">
       {/* Role & Secret Banner with Uniform Dark Stealth Toggle */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
         <SecretRoleReveal
           title="دورك السري في مسرح الجريمة"
           hideLabel="إخفاء الدور 👁️"
@@ -115,7 +115,7 @@ export function CrimeSceneGame({
         </SecretRoleReveal>
 
         {/* Selected Clues Strip */}
-        <div className="mt-4 rounded-2xl bg-slate-950 p-4">
+        <div className="mt-4 border-t border-slate-800 pt-3">
           <p className="mb-2 text-xs font-bold text-slate-400 tabular-nums">
             الأدلة الجنائية المختارة ({state.selectedClues.length}/3):
           </p>
@@ -126,7 +126,7 @@ export function CrimeSceneGame({
               {state.selectedClues.map((clue) => (
                 <span
                   key={clue}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-extrabold text-amber-300"
+                  className="rounded-lg bg-slate-950/70 px-3 py-1.5 text-sm font-extrabold text-amber-300"
                 >
                   {clue}
                 </span>
@@ -142,11 +142,11 @@ export function CrimeSceneGame({
         const isMurdererSelecting = state.myRole === 'murderer' && (state.murdererToolOptions?.length ?? 0) > 0;
 
         return (
-          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
-            <Eye className="mx-auto h-8 w-8 text-rose-400" />
+          <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center sm:p-6">
+            <Eye className="mx-auto h-7 w-7 text-rose-400" />
             <div>
               <h3 className="text-xl font-extrabold text-white">مرحلة الليل</h3>
-              <p className="mt-1 text-sm text-slate-300">
+              <p className="mt-1 text-sm text-slate-300 sm:text-base">
                 {isMurdererSelecting
                   ? 'اختر بحرية أداة الجريمة والأثر من بطاقاتك الثمانية ثم اعتمد قرارك سراً:'
                   : state.hasAccomplice
@@ -156,7 +156,7 @@ export function CrimeSceneGame({
             </div>
 
             {isMurdererSelecting && !ready && (
-              <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-right">
+              <div className="space-y-4 rounded-xl bg-slate-950/60 p-4 text-right">
                 <div>
                   <p className="mb-2 text-xs font-extrabold text-amber-400">
                     ١. اختر أداة الجريمة (٤ خيارات):
@@ -169,10 +169,10 @@ export function CrimeSceneGame({
                           key={tool}
                           type="button"
                           onClick={() => setPickedTool(tool)}
-                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors sm:text-sm ${
                             active
                               ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                              : 'border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-600'
+                              : 'border-slate-800 bg-slate-900/90 text-slate-200 hover:border-slate-600'
                           }`}
                         >
                           <span>{tool}</span>
@@ -195,10 +195,10 @@ export function CrimeSceneGame({
                           key={ev}
                           type="button"
                           onClick={() => setPickedEvidence(ev)}
-                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                          className={`flex min-h-[44px] items-center justify-between rounded-xl border px-3 text-xs font-extrabold transition-colors sm:text-sm ${
                             active
                               ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                              : 'border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-600'
+                              : 'border-slate-800 bg-slate-900/90 text-slate-200 hover:border-slate-600'
                           }`}
                         >
                           <span>{ev}</span>
@@ -210,7 +210,7 @@ export function CrimeSceneGame({
                 </div>
 
                 {murdererError && (
-                  <p role="alert" className="text-center text-xs font-bold text-rose-300">
+                  <p role="alert" className="text-center text-sm font-bold text-rose-300">
                     {murdererError}
                   </p>
                 )}
@@ -219,7 +219,7 @@ export function CrimeSceneGame({
                   type="button"
                   disabled={!pickedTool || !pickedEvidence || isSubmitting}
                   onClick={() => void handleConfirmMurdererChoice()}
-                  className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                  className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
                 >
                   تثبيت الأداة والأثر وبدء التحقيق 👍
                 </button>
@@ -227,7 +227,7 @@ export function CrimeSceneGame({
             )}
 
             {ready ? (
-              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-xs font-extrabold text-emerald-300">
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3.5 text-sm font-extrabold text-emerald-300">
                 تم تأكيد جاهزيتك ✓ بانتظار البقية (مؤشر التقدم مخفي لضمان السرية)...
               </div>
             ) : !isMurdererSelecting ? (
@@ -238,7 +238,7 @@ export function CrimeSceneGame({
                   triggerHaptic(30);
                   onReadyNight();
                 }}
-                className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+                className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
               >
                 جاهز للتحقيق 👍
               </button>
@@ -248,7 +248,7 @@ export function CrimeSceneGame({
               <button
                 type="button"
                 onClick={onNextPhase}
-                className="flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-slate-700 bg-slate-950 px-5 text-sm font-extrabold text-slate-200 hover:border-amber-400"
+                className="flex min-h-[46px] w-full items-center justify-center whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-5 text-sm font-extrabold text-slate-200 hover:border-amber-400"
               >
                 بدء طرح الأدلة ➡️
               </button>
@@ -258,16 +258,16 @@ export function CrimeSceneGame({
       })()}
 
       {state.phase === 'interrogate_1' && (
-        <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 text-center">
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <h3 className="text-lg font-extrabold text-white">مرحلة الاستجواب والنقاش 🗣️</h3>
-          <p className="text-sm font-bold text-slate-300">
+          <p className="text-sm font-bold text-slate-300 sm:text-base">
             قارنوا الأدلة الأولية بملفات المشتبه بهم واستجوبوا الحاضرين قبل كشف الدليل الأخير!
           </p>
           {isHost && (
             <button
               type="button"
               onClick={onNextPhase}
-              className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-emerald-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
+              className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-emerald-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-emerald-400"
             >
               إنهاء النقاش والمواصلة ⏭️
             </button>
@@ -276,7 +276,7 @@ export function CrimeSceneGame({
       )}
 
       {(state.phase === 'clue_1' || state.phase === 'clue_2') && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
           <h3 className="mb-3 text-base font-extrabold text-white">
             لوحة الأدلة الجنائية (٢٤ بطاقة)
           </h3>
@@ -301,8 +301,8 @@ export function CrimeSceneGame({
                     isChosen
                       ? 'border-amber-400 bg-amber-500/20 text-amber-300'
                       : clickable
-                        ? 'border-slate-700 bg-slate-950 text-white hover:border-amber-400'
-                        : 'border-slate-800/70 bg-slate-950/60 text-slate-400'
+                        ? 'border-slate-700 bg-slate-950/70 text-white hover:border-amber-400'
+                        : 'border-slate-800/70 bg-slate-950/50 text-slate-400'
                   }`}
                 >
                   {tile}
@@ -314,7 +314,7 @@ export function CrimeSceneGame({
       )}
 
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+        <div className="animate-pop-in space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-6">
           <div className="text-center">
             <ShieldAlert className="mx-auto mb-2 h-8 w-8 text-rose-400" />
             <h3 className="text-2xl font-extrabold text-white">
@@ -327,7 +327,7 @@ export function CrimeSceneGame({
             <p className="mt-1 text-base font-bold text-amber-400">
               أداة الجريمة: {state.roundResult.trueCrimeTool}
             </p>
-            <p className="mt-2 text-sm text-slate-300">
+            <p className="mt-2 text-sm text-slate-300 sm:text-base">
               {state.roundResult.detectivesCaughtMurdererAndTool
                 ? 'نجح المحققون والشاهد بالعدالة!'
                 : state.roundResult.escapedByTie
@@ -339,7 +339,7 @@ export function CrimeSceneGame({
             <button
               type="button"
               onClick={onNextPhase}
-              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
               {room.currentRound >= room.totalRounds
                 ? 'عرض النتائج النهائية 🏆'
@@ -350,8 +350,8 @@ export function CrimeSceneGame({
       )}
 
       {/* All Suspects Profiles Grid */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-        <div className="mb-3 flex items-center justify-between">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
             <Search className="h-5 w-5 text-amber-400" />
             <span>ملفات المشتبه بهم</span>
@@ -371,8 +371,8 @@ export function CrimeSceneGame({
             return (
               <div
                 key={prof.playerId}
-                className={`flex flex-col justify-between rounded-2xl border p-4 ${
-                  isVoted ? 'border-amber-400 bg-amber-500/15' : 'border-slate-800 bg-slate-950'
+                className={`flex flex-col justify-between rounded-xl border p-4 ${
+                  isVoted ? 'border-amber-400 bg-amber-500/15' : 'border-slate-800 bg-slate-950/60'
                 }`}
               >
                 <div>

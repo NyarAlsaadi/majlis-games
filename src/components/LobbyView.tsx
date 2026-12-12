@@ -87,9 +87,9 @@ const GAME_ICONS: Record<GameId, React.ReactNode> = {
 };
 
 const PHOTOGRAPHER_MODES: Array<{ id: PhotographerMode; label: string }> = [
-  { id: 'photos', label: '📸 وضع الصور' },
-  { id: 'stories', label: '✍️ وضع السواليف' },
-  { id: 'cocktail', label: '🎲 وضع الكوكتيل' }
+  { id: 'photos', label: '📸 الصور' },
+  { id: 'stories', label: '✍️ السواليف' },
+  { id: 'cocktail', label: '🎲 كوكتيل' }
 ];
 
 type FilterTab = 'all' | LobbyCategoryGroup;
@@ -180,7 +180,7 @@ export function LobbyView({
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Column 1: Room Info, QR Code & Players */}
         <aside className="space-y-6 lg:col-span-4">
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center">
             <p className="text-sm font-semibold text-slate-400">
               امسح الباركود أو أدخل كود الغرفة
             </p>
@@ -200,7 +200,7 @@ export function LobbyView({
                 type="button"
                 onClick={copyRoomCode}
                 aria-label="نسخ رابط الغرفة"
-                className="flex h-11 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 transition-colors hover:bg-slate-700"
+                className="flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 transition-colors hover:bg-slate-700"
               >
                 {copied ? (
                   <>
@@ -218,7 +218,7 @@ export function LobbyView({
           </div>
 
           {/* Rounds Config (Host) + Player Roster */}
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-amber-400" />
@@ -298,7 +298,7 @@ export function LobbyView({
           {preselectedMeta && preselectedEntry && (
             <div
               data-testid="preselected-game-spotlight"
-              className="animate-pop-in rounded-3xl border-2 border-amber-400/70 bg-amber-500/12 p-4 sm:p-5"
+              className="animate-pop-in rounded-2xl border-2 border-amber-400/70 bg-amber-500/12 p-4 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -362,7 +362,7 @@ export function LobbyView({
 
           {/* Pending or Live In-Lobby 1v1 Duel Spectator / Invite Banner */}
           {activeDuel && activeDuel.status === 'pending' && (
-            <div className="animate-pop-in rounded-3xl border-2 border-sky-400/60 bg-sky-500/15 p-4 sm:p-5">
+            <div className="animate-pop-in rounded-2xl border-2 border-sky-400/60 bg-sky-500/15 p-4 sm:p-5">
               {activeDuel.opponentId === room.myPlayerId ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -376,14 +376,14 @@ export function LobbyView({
                     <button
                       type="button"
                       onClick={onAcceptDuel}
-                      className="min-h-[44px] rounded-xl bg-sky-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
+                      className="min-h-[44px] whitespace-nowrap rounded-xl bg-sky-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-sky-400"
                     >
                       قبول التحدي ⚔️
                     </button>
                     <button
                       type="button"
                       onClick={onDeclineDuel}
-                      className="min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
+                      className="min-h-[44px] whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
                     >
                       رفض
                     </button>
@@ -398,7 +398,7 @@ export function LobbyView({
                     <button
                       type="button"
                       onClick={onDeclineDuel}
-                      className="min-h-[36px] rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
+                      className="min-h-[36px] whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-300"
                     >
                       إلغاء الدعوة
                     </button>
@@ -409,7 +409,7 @@ export function LobbyView({
           )}
 
           {activeDuel && (activeDuel.status === 'active' || activeDuel.status === 'finished') && (
-            <div className="rounded-3xl border border-sky-500/40 bg-slate-900 p-4">
+            <div className="rounded-2xl border border-sky-500/40 bg-slate-900 p-4">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-sky-300">
                   <Swords className="h-4 w-4" />
@@ -422,7 +422,7 @@ export function LobbyView({
                   <button
                     type="button"
                     onClick={onCloseDuel}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-bold text-slate-300"
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-bold text-slate-300"
                   >
                     <X className="h-3.5 w-3.5" />
                     <span>إغلاق</span>
@@ -458,7 +458,7 @@ export function LobbyView({
 
           {/* Compact Collapsible In-Lobby 1v1 Quick Challenge Launcher */}
           {(!activeDuel || activeDuel.status === 'finished') && (
-            <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-4">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Swords className="h-4 w-4 text-sky-400" />
@@ -474,7 +474,7 @@ export function LobbyView({
                     }
                     setDuelDrawerOpen((o) => !o);
                   }}
-                  className="min-h-[38px] rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 text-xs font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
+                  className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 text-xs font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
                 >
                   {duelDrawerOpen ? 'إخفاء' : 'تحدّ عضواً الآن ⚔️'}
                 </button>
@@ -633,7 +633,7 @@ export function LobbyView({
                   type="button"
                   onClick={onOpenCatalogBrowser}
                   data-testid="lobby-open-catalog-btn"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
                 >
                   <span>📖 دليل وتصفح الألعاب</span>
                 </button>
@@ -659,7 +659,7 @@ export function LobbyView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveFilter(tab.id)}
-                  className={`min-h-[42px] rounded-xl border px-3.5 text-xs font-extrabold transition-colors ${
+                  className={`min-h-[42px] shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-extrabold transition-colors ${
                     active
                       ? 'border-amber-400 bg-amber-500 text-slate-950'
                       : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:text-white'
@@ -705,7 +705,7 @@ export function LobbyView({
                       return (
                         <div
                           key={game.id}
-                          className={`flex flex-col justify-between rounded-3xl border p-5 text-right transition-all ${
+                          className={`flex flex-col justify-between rounded-2xl border p-5 text-right transition-all ${
                             isSpotlighted
                               ? 'border-amber-400 bg-slate-900 ring-2 ring-amber-400/60'
                               : disabled
@@ -728,7 +728,7 @@ export function LobbyView({
                                     onClick={() => onPreviewGame(catalogEntry)}
                                     data-testid={`lobby-guide-${game.id}`}
                                     aria-label={`شرح لعبة ${game.title}`}
-                                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-[11px] font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-800"
+                                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-800"
                                   >
                                     <span>؟ شرح</span>
                                   </button>
@@ -752,7 +752,7 @@ export function LobbyView({
                                 <p className="mb-2 text-[11px] font-bold text-slate-400">
                                   {isHost ? 'اختر وضع الجولة:' : 'الوضع المحدد للجولة:'}
                                 </p>
-                                <div className="grid grid-cols-3 gap-1.5">
+                                <div className="flex flex-wrap gap-1.5">
                                   {PHOTOGRAPHER_MODES.map((m) => {
                                     const active = room.photographerMode === m.id;
                                     return (
@@ -761,7 +761,7 @@ export function LobbyView({
                                         type="button"
                                         disabled={!isHost}
                                         onClick={() => onSetPhotographerMode(m.id)}
-                                        className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-extrabold leading-tight transition-colors ${
+                                        className={`min-h-[42px] flex-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-extrabold leading-tight transition-colors ${
                                           active
                                             ? 'bg-sky-500 text-slate-950'
                                             : 'bg-slate-900 text-slate-300 hover:bg-slate-800 disabled:opacity-60'
@@ -787,7 +787,7 @@ export function LobbyView({
                               <button
                                 type="button"
                                 onClick={() => onStartGame(game.id)}
-                                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl bg-amber-500/15 px-4 text-xs font-extrabold text-amber-400 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500/15 px-4 text-xs font-extrabold text-amber-400 transition-colors hover:bg-amber-500 hover:text-slate-950"
                               >
                                 <Play className="h-3.5 w-3.5 fill-current" />
                                 <span>ابدأ اللعبة الآن</span>

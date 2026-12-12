@@ -99,7 +99,7 @@ export function GameCatalogBrowser({
     <section
       id={id}
       aria-labelledby={`${id || 'catalog'}-heading`}
-      className="min-w-0 rounded-3xl border border-slate-800 bg-slate-900/80 p-4 sm:p-7"
+      className="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6"
     >
       {/* Header Row */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
@@ -119,7 +119,7 @@ export function GameCatalogBrowser({
             <button
               type="button"
               onClick={onOpenDuelJoin}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
             >
               <Hash className="h-3.5 w-3.5" />
               <span>انضمام لتحدي ١ ضد ١ بكود</span>
@@ -170,7 +170,7 @@ export function GameCatalogBrowser({
                 onClick={() => setPlayerFilter(chip.id)}
                 data-testid={`player-chip-${chip.id}`}
                 aria-pressed={active}
-                className={`min-h-[42px] rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                className={`min-h-[42px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
                   active
                     ? 'border-sky-400 bg-sky-500 text-slate-950'
                     : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700 hover:text-white'
@@ -249,7 +249,7 @@ export function GameCatalogBrowser({
               <article
                 key={game.id}
                 data-testid={`catalog-card-${game.id}`}
-                className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-slate-950/90 p-5 text-right transition-colors hover:border-amber-500/45"
+                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-right transition-colors hover:border-amber-500/45"
               >
                 <div
                   role="button"
@@ -300,7 +300,7 @@ export function GameCatalogBrowser({
                       <button
                         type="button"
                         onClick={() => onSelectGame(game)}
-                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 transition-colors hover:border-slate-700 hover:text-white"
+                        className="flex min-h-[42px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 transition-colors hover:border-slate-700 hover:text-white"
                       >
                         <Info className="h-3.5 w-3.5 text-amber-400" />
                         <span>التفاصيل</span>
@@ -308,7 +308,7 @@ export function GameCatalogBrowser({
                       <button
                         type="button"
                         onClick={() => onPlaySolo(game.id as SoloGameId)}
-                        className="flex min-h-[42px] items-center justify-center gap-1 rounded-xl bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                        className="flex min-h-[42px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-amber-500/15 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                         <span>سولو</span>
@@ -318,7 +318,7 @@ export function GameCatalogBrowser({
                         onClick={() => onChallengeDuel(game.id as SoloGameId)}
                         aria-label={`تحدي ١ ضد ١ في ${game.title}`}
                         title="تحدي ١ ضد ١"
-                        className="flex min-h-[42px] w-11 items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/15 text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+                        className="flex min-h-[42px] w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/15 text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
                       >
                         <Swords className="h-4 w-4" />
                       </button>
@@ -328,7 +328,7 @@ export function GameCatalogBrowser({
                       <button
                         type="button"
                         onClick={() => onSelectGame(game)}
-                        className="flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 transition-colors hover:border-slate-700 hover:text-white"
+                        className="flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 transition-colors hover:border-slate-700 hover:text-white"
                       >
                         <Info className="h-3.5 w-3.5 text-amber-400" />
                         <span>التفاصيل ℹ️</span>
@@ -336,7 +336,7 @@ export function GameCatalogBrowser({
                       <button
                         type="button"
                         onClick={() => onQuickStartInLobby!(game.id as GameId)}
-                        className="flex min-h-[42px] items-center justify-center gap-1 rounded-xl bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                        className="flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                         <span>اختر للمجلس</span>
@@ -346,7 +346,7 @@ export function GameCatalogBrowser({
                     <button
                       type="button"
                       onClick={() => onSelectGame(game)}
-                      className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
+                      className="flex min-h-[42px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500 hover:text-slate-950"
                     >
                       <Info className="h-3.5 w-3.5" />
                       <span>التفاصيل والطريقة</span>
