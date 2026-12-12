@@ -1,22 +1,38 @@
 import { HelpCircle, Lightbulb, Target, Trophy, X } from 'lucide-react';
 import { GAMES_META, type GameId } from '../shared/types';
+import type { SoloGameId } from '../shared/soloTypes';
+import { GAMES_CATALOG } from '../data/gamesCatalog';
 
 interface RulesModalProps {
-  gameId: GameId | null;
+  gameId: GameId | SoloGameId | null;
   open: boolean;
   onClose: () => void;
 }
 
 export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
   if (!open || !gameId) return null;
-  const meta = GAMES_META.find((g) => g.id === gameId);
-  if (!meta) return null;
+
+  const partyMeta = GAMES_META.find((g) => g.id === gameId);
+  const catalogMeta = GAMES_CATALOG.find((g) => g.id === gameId);
+
+  if (!partyMeta && !catalogMeta) return null;
+
+  const title = partyMeta ? partyMeta.title : catalogMeta!.title;
+  const badgeLine = partyMeta
+    ? `${partyMeta.competitionBadge} · ${partyMeta.interactionBadge}`
+    : `${catalogMeta!.icon} تحدي فردي أو ١ ضد ١`;
+  const sessionGuide = partyMeta ? partyMeta.sessionGuide : catalogMeta!.majlisVibe;
+  const goal = partyMeta ? partyMeta.goal : catalogMeta!.overview;
+  const howToPlay = partyMeta
+    ? partyMeta.howToPlay
+    : catalogMeta!.howToPlaySteps.join(' • ');
+  const scoring = partyMeta ? partyMeta.scoring : catalogMeta!.scoringNote;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`قوانين ${meta.title}`}
+      aria-label={`قوانين ${title}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
@@ -30,10 +46,8 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
               <HelpCircle className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-amber-400">
-                {meta.competitionBadge} · {meta.interactionBadge}
-              </p>
-              <h2 className="text-base font-extrabold text-white">{meta.title}</h2>
+              <p className="text-[11px] font-bold text-amber-400">{badgeLine}</p>
+              <h2 className="text-base font-extrabold text-white">{title}</h2>
             </div>
           </div>
           <button
@@ -52,7 +66,7 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
               <Lightbulb className="h-4 w-4" />
               <span>💡 كيف تمشي الجلسة؟</span>
             </p>
-            <p className="font-semibold text-amber-100">{meta.sessionGuide}</p>
+            <p className="font-semibold text-amber-100">{sessionGuide}</p>
           </div>
 
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
@@ -60,12 +74,12 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
               <Target className="h-4 w-4" />
               <span>🎯 الهدف</span>
             </p>
-            <p className="text-slate-200">{meta.goal}</p>
+            <p className="text-slate-200">{goal}</p>
           </div>
 
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
             <p className="mb-1 text-xs font-extrabold text-sky-400">🕹️ طريقة اللعب</p>
-            <p className="text-slate-200">{meta.howToPlay}</p>
+            <p className="text-slate-200">{howToPlay}</p>
           </div>
 
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
@@ -73,7 +87,7 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
               <Trophy className="h-4 w-4" />
               <span>🏆 النقاط</span>
             </p>
-            <p className="text-slate-200">{meta.scoring}</p>
+            <p className="text-slate-200">{scoring}</p>
           </div>
         </div>
 

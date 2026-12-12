@@ -95,7 +95,7 @@ export function TopBar({
             </span>
             {!room && (
               <span className="mt-0.5 hidden text-[11px] font-bold text-amber-400/90 sm:inline">
-                ٢٤ لعبة جماعية وفردية
+                ٢٣ لعبة جماعية وفردية
               </span>
             )}
           </div>
@@ -114,7 +114,15 @@ export function TopBar({
               </>
             )}
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{room.players.length} لاعبين</span>
+            <span className="tabular-nums">
+              {room.players.length === 1
+                ? 'لاعب واحد'
+                : room.players.length === 2
+                  ? 'لاعبان'
+                  : room.players.length <= 10
+                    ? `${room.players.length} لاعبين`
+                    : `${room.players.length} لاعباً`}
+            </span>
           </div>
         )}
 

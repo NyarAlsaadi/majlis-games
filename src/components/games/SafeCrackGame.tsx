@@ -4,6 +4,7 @@ import type { RoomClientSnapshot, SafeCrackClientState, SafeCrackTeam } from '..
 import { normalizeDigits } from '../../utils/digits';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import { NumericKeypad } from '../ui/NumericKeypad';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -39,10 +40,9 @@ export function SafeCrackGame({
   const bluePlayers = room.players.filter((p) => state.teams[p.id] === 'blue');
   const myAttempts = state.myTeam === 'red' ? state.redAttempts : state.blueAttempts;
 
-  const handleGuessSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCode = async (rawCode: string) => {
     if (submitting) return;
-    const normalized = normalizeDigits(guessInput).replace(/\D/g, '').slice(0, 4);
+    const normalized = normalizeDigits(rawCode).replace(/\D/g, '').slice(0, 4);
     if (normalized.length !== 4 || new Set(normalized.split('')).size !== 4) {
       setErrorMsg('أدخل ٤ أرقام مختلفة (بدون تكرار رقم)');
       soundFX.playAlert();
@@ -60,6 +60,36 @@ export function SafeCrackGame({
       soundFX.playTick();
       triggerHaptic(30);
     }
+  };
+
+  useEffect(() => {
+    if (state.phase !== 'race') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const norm = normalizeDigits(e.key);
+      if (/^[0-9]$/.test(norm)) {
+        e.preventDefault();
+        setGuessInput((prev) => {
+          if (prev.length >= 4 || prev.includes(norm)) return prev;
+          return `${prev}${norm}`.slice(0, 4);
+        });
+        setErrorMsg(null);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setGuessInput((prev) => prev.slice(0, -1));
+        setErrorMsg(null);
+      } else if (e.key === 'Enter' && guessInput.length === 4) {
+        e.preventDefault();
+        void submitCode(guessInput);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [guessInput, state.phase, submitting]);
+
+  const handleGuessSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCode(guessInput);
   };
 
   if (state.phase === 'setup') {
@@ -238,13 +268,9 @@ export function SafeCrackGame({
             id="safe-crack-code"
             type="text"
             dir="ltr"
-            inputMode="numeric"
+            readOnly
+            inputMode="none"
             value={guessInput}
-            onChange={(e) => {
-              const cleaned = normalizeDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 4);
-              setGuessInput(cleaned);
-              if (errorMsg) setErrorMsg(null);
-            }}
             placeholder="0000"
             className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3.5 text-center text-2xl font-extrabold tracking-[0.4em] text-white tabular-nums placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
           />
@@ -262,6 +288,27 @@ export function SafeCrackGame({
             {errorMsg}
           </p>
         )}
+
+        <div data-testid="safecrack-numpad" className="mx-auto max-w-xs pt-1">
+          <NumericKeypad
+            onDigit={(digit) => {
+              if (guessInput.length >= 4 || guessInput.includes(String(digit))) return;
+              setGuessInput((prev) => `${prev}${digit}`.slice(0, 4));
+              if (errorMsg) setErrorMsg(null);
+            }}
+            onBackspace={() => {
+              setGuessInput((prev) => prev.slice(0, -1));
+              if (errorMsg) setErrorMsg(null);
+            }}
+            onSubmit={() => {
+              void submitCode(guessInput);
+            }}
+            disabled={submitting}
+            submitDisabled={submitting || guessInput.length !== 4}
+            submitLabel="فحص ✅"
+            disabledDigits={guessInput.split('').map(Number)}
+          />
+        </div>
       </form>
 
       {/* Team Attempt History */}

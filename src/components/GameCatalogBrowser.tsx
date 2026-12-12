@@ -106,7 +106,7 @@ export function GameCatalogBrowser({
         <div>
           <h2 id={`${id || 'catalog'}-heading`} className="text-xl font-extrabold text-white sm:text-2xl">
             {context === 'landing'
-              ? 'موسوعة وتصفح الألعاب (٢٤ لعبة)'
+              ? 'موسوعة وتصفح الألعاب (٢٣ لعبة)'
               : '📖 دليل وتصفح كل ألعاب المجلس'}
           </h2>
           <p className="mt-1 text-xs text-slate-400 sm:text-sm">

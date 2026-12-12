@@ -8,9 +8,6 @@ const ArabicWordleGame = lazy(() =>
 const SudokuGame = lazy(() =>
   import('./games/SudokuGame').then((m) => ({ default: m.SudokuGame }))
 );
-const Dallah2048Game = lazy(() =>
-  import('./games/Dallah2048Game').then((m) => ({ default: m.Dallah2048Game }))
-);
 const ChimpTestGame = lazy(() =>
   import('./games/ChimpTestGame').then((m) => ({ default: m.ChimpTestGame }))
 );
@@ -45,7 +42,6 @@ export function LazySoloGameRenderer({ gameId, ...props }: LazySoloGameRendererP
     >
       {gameId === 'wordle' && <ArabicWordleGame {...props} />}
       {gameId === 'sudoku' && <SudokuGame {...props} />}
-      {gameId === 'dallah_2048' && <Dallah2048Game {...props} />}
       {gameId === 'chimp_test' && <ChimpTestGame {...props} />}
       {gameId === 'simon_says' && <SimonSaysGame {...props} />}
       {gameId === 'stroop' && <StroopEffectGame {...props} />}

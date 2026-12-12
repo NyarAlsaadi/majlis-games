@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HelpCircle, X } from 'lucide-react';
+import { HelpCircle, Settings, X } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from './shared/types';
+import { getPartyStageTheme } from './shared/gameThemes';
 import type { SoloGameId, SoloStatsMap } from './shared/soloTypes';
 import { MajlisPeerClient } from './network/peerClient';
 import { normalizeRoomCodeInput } from './utils/arabicNormalize';
@@ -741,29 +742,46 @@ export default function App() {
     return '';
   })();
 
+  const isLobbyDuelParticipant = Boolean(
+    room &&
+      room.status === 'lobby' &&
+      room.activeDuel &&
+      (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
+      (room.activeDuel.challengerId === room.myPlayerId ||
+        room.activeDuel.opponentId === room.myPlayerId)
+  );
+  const isPartyActiveStage = Boolean(
+    room && (room.status === 'how_to_play' || room.status === 'playing')
+  );
+  const isDedicatedStage = Boolean((!room && soloOverlay) || isLobbyDuelParticipant || isPartyActiveStage);
+  const partyTheme = getPartyStageTheme(room?.selectedGameId ?? null);
+  const myScore = room?.players.find((p) => p.id === room.myPlayerId)?.score ?? 0;
+
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#0f172a] text-slate-100">
-      <TopBar
-        room={room}
-        muted={muted}
-        savedProfile={savedProfile}
-        onSaveProfile={handleSaveProfile}
-        onToggleMute={handleToggleMute}
-        onOpenAdmin={() => setAdminOpen(true)}
-        onLeaveRoom={handleLeaveRoom}
-        onQuickBrowse={
-          !room
-            ? () => {
-                setSoloOverlay(null);
-                scrollToCatalog();
-              }
-            : room.status === 'lobby'
-              ? () => setLobbyCatalogOpen(true)
-              : undefined
-        }
-      />
+      {!isDedicatedStage && (
+        <TopBar
+          room={room}
+          muted={muted}
+          savedProfile={savedProfile}
+          onSaveProfile={handleSaveProfile}
+          onToggleMute={handleToggleMute}
+          onOpenAdmin={() => setAdminOpen(true)}
+          onLeaveRoom={handleLeaveRoom}
+          onQuickBrowse={
+            !room
+              ? () => {
+                  setSoloOverlay(null);
+                  scrollToCatalog();
+                }
+              : room.status === 'lobby'
+                ? () => setLobbyCatalogOpen(true)
+                : undefined
+          }
+        />
+      )}
 
-      {room?.systemNotice && (
+      {room?.systemNotice && !isPartyActiveStage && (
         <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
           <div
             role="status"
@@ -782,6 +800,8 @@ export default function App() {
           initialName={savedProfile.name}
           initialAvatar={savedProfile.avatar}
           stats={soloStats}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onStatsUpdated={setSoloStats}
           onExit={() => setSoloOverlay(null)}
         />
@@ -834,29 +854,30 @@ export default function App() {
                   : null;
 
           return (
-            <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
-              <DuelArenaShell
-                gameId={duel.gameId}
-                matchSeed={duel.matchSeed}
-                difficulty={duel.difficulty || 'medium'}
-                startedAt={duel.startedAt ?? null}
-                status={duel.status === 'finished' ? 'finished' : 'active'}
-                myName={iAmChallenger ? duel.challengerName : duel.opponentName}
-                myAvatar={iAmChallenger ? duel.challengerAvatar : duel.opponentAvatar}
-                myProgress={myProg}
-                opponentName={iAmChallenger ? duel.opponentName : duel.challengerName}
-                opponentAvatar={iAmChallenger ? duel.opponentAvatar : duel.challengerAvatar}
-                opponentConnected={oppPlayer?.connected ?? false}
-                opponentProgress={oppProg}
-                winner={winner}
-                winReason={duel.winReason ?? null}
-                onProgress={(progress) =>
-                  peerClientRef.current?.emit('duel:progress', { progress })
-                }
-                onRequestRematch={() => peerClientRef.current?.emit('duel:rematch')}
-                onExit={() => peerClientRef.current?.emit('duel:close')}
-              />
-            </main>
+            <DuelArenaShell
+              gameId={duel.gameId}
+              matchSeed={duel.matchSeed}
+              difficulty={duel.difficulty || 'medium'}
+              selectedCategories={duel.selectedCategories}
+              startedAt={duel.startedAt ?? null}
+              status={duel.status === 'finished' ? 'finished' : 'active'}
+              myName={iAmChallenger ? duel.challengerName : duel.opponentName}
+              myAvatar={iAmChallenger ? duel.challengerAvatar : duel.opponentAvatar}
+              myProgress={myProg}
+              opponentName={iAmChallenger ? duel.opponentName : duel.challengerName}
+              opponentAvatar={iAmChallenger ? duel.opponentAvatar : duel.challengerAvatar}
+              opponentConnected={oppPlayer?.connected ?? false}
+              opponentProgress={oppProg}
+              winner={winner}
+              winReason={duel.winReason ?? null}
+              muted={muted}
+              onToggleMute={handleToggleMute}
+              onProgress={(progress) =>
+                peerClientRef.current?.emit('duel:progress', { progress })
+              }
+              onRequestRematch={() => peerClientRef.current?.emit('duel:rematch')}
+              onExit={() => peerClientRef.current?.emit('duel:close')}
+            />
           );
         })()}
 
@@ -882,8 +903,13 @@ export default function App() {
               peerClientRef.current?.emit('room:set_photographer_mode', { mode })
             }
             onStartGame={handleStartGame}
-            onCreateDuel={(gameId, opponentId, difficulty) => {
-              void emitPromise('duel:create', { gameId, opponentId, difficulty }).then((res) => {
+            onCreateDuel={(gameId, opponentId, difficulty, selectedCategories) => {
+              void emitPromise('duel:create', {
+                gameId,
+                opponentId,
+                difficulty,
+                selectedCategories
+              }).then((res) => {
                 if (!res?.ok && res?.error) setError(res.error);
               });
             }}
@@ -893,42 +919,95 @@ export default function App() {
           />
         )}
 
-      {room && room.status === 'how_to_play' && (
-        <HowToPlayView
-          room={room}
-          onReady={() => peerClientRef.current?.emit('how_to_play:ready')}
-          onSkip={() => peerClientRef.current?.emit('how_to_play:skip')}
-        />
-      )}
-
-      {room && room.status === 'playing' && room.gameState && (
-        <main
-          className={`mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-5 sm:px-6 ${
-            courtShake ? 'animate-shake' : ''
-          }`}
+      {room && isPartyActiveStage && (
+        <div
+          data-testid="dedicated-game-stage"
+          className={`flex min-h-[100dvh] flex-col ${partyTheme.stageBgClass} pb-safe`}
         >
-          {/* Compact Game HUD + Quick Rules Trigger */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold text-white">{activeMeta?.title}</span>
-              <button
-                type="button"
-                onClick={() => setRulesOpen(true)}
-                data-testid="rules-btn"
-                aria-label="ملخص قوانين اللعبة"
-                title="ملخص القوانين"
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-700"
-              >
-                <HelpCircle className="h-3.5 w-3.5" />
-              </button>
+          {/* Slim Party Stage Header (<= 15% mobile viewport) */}
+          <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${partyTheme.headerClass}`}>
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`truncate text-sm font-extrabold sm:text-base ${partyTheme.accentTextClass}`}>
+                  {activeMeta?.title || 'مجلس الألعاب'}
+                </span>
+                {room.selectedGameId && (
+                  <button
+                    type="button"
+                    onClick={() => setRulesOpen(true)}
+                    data-testid="rules-btn"
+                    aria-label="ملخص قوانين اللعبة"
+                    title="ملخص القوانين"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 transition-colors hover:border-amber-400 hover:bg-slate-700"
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {room.status === 'playing' && (
+                  <span className="rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] font-bold text-slate-300 tabular-nums">
+                    ج {room.currentRound}/{room.totalRounds} ·{' '}
+                    <strong className="text-amber-400">{myScore}</strong>
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  data-testid="mute-toggle-btn"
+                  aria-label={muted ? 'تشغيل الصوت 🔇' : 'كتم الصوت 🔊'}
+                  title={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm transition-colors hover:bg-slate-700"
+                >
+                  <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+                </button>
+
+                {room.hostId === room.myPlayerId && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminOpen(true)}
+                    data-testid="host-drawer-btn"
+                    aria-label="تحكم الهوست"
+                    className="flex h-8 items-center gap-1 rounded-xl border border-amber-500/45 bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 transition-colors hover:bg-amber-500/25"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">تحكم الهوست</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <span className="tabular-nums">
-              الجولة {room.currentRound} من {room.totalRounds} · نقاطك:{' '}
-              <strong className="text-amber-400">
-                {room.players.find((p) => p.id === room.myPlayerId)?.score ?? 0}
-              </strong>
-            </span>
-          </div>
+          </header>
+
+          {room.systemNotice && (
+            <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+              <div
+                role="status"
+                className="animate-pop-in rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-center text-sm font-extrabold text-amber-200"
+              >
+                {room.systemNotice}
+              </div>
+            </div>
+          )}
+
+          {room.status === 'how_to_play' && (
+            <HowToPlayView
+              room={room}
+              onReady={() => peerClientRef.current?.emit('how_to_play:ready')}
+              onSkip={() => peerClientRef.current?.emit('how_to_play:skip')}
+              onSetGameCategories={(gameId, categories) =>
+                peerClientRef.current?.emit('room:set_game_categories', { gameId, categories })
+              }
+            />
+          )}
+
+          {room.status === 'playing' && room.gameState && (
+            <main
+              className={`mx-auto w-full max-w-5xl flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-5 ${
+                courtShake ? 'animate-shake' : ''
+              }`}
+            >
 
           {timerAdjustedBanner && (
             <div
@@ -1210,6 +1289,8 @@ export default function App() {
             )}
           </Suspense>
         </main>
+          )}
+        </div>
       )}
 
       {room && room.status === 'podium' && (

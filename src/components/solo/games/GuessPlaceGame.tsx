@@ -9,22 +9,44 @@ import {
   GUESS_PLACE_STRIKE_PENALTY,
   isGuessPlaceCorrect
 } from '../../../engine/soloGamesLogic';
+import { GUESS_PLACE_CATEGORIES } from '../../../shared/categoryPacks';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import { CategorySelectorChips } from '../../ui/CategorySelectorChips';
 import type { SoloGameComponentProps } from '../soloGameProps';
+
+function getPlaceholderForCategory(categoryId?: string): string {
+  switch (categoryId) {
+    case 'football':
+      return 'اكتب اسم اللاعب أو النادي...';
+    case 'saudi_gulf':
+      return 'اكتب اسم المدينة أو المعلم الخليجي...';
+    case 'history':
+      return 'اكتب اسم الشخصية التاريخية أو العالم...';
+    case 'cinema':
+      return 'اكتب اسم الفيلم أو المسلسل...';
+    case 'countries':
+      return 'اكتب اسم الدولة أو المدينة...';
+    default:
+      return 'اكتب الإجابة هنا...';
+  }
+}
 
 export function GuessPlaceGame({
   mode,
   matchSeed,
+  selectedCategories,
+  onCategoriesChange,
   duelStartedAt,
   onProgress,
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
+  const activeCategoryId = selectedCategories?.[0] || 'all';
   const deckSize = mode === 'duel' ? GUESS_PLACE_DUEL_ROUNDS : 10;
   const deck = useMemo(
-    () => buildGuessPlaceDeck(mulberry32(matchSeed), deckSize),
-    [deckSize, matchSeed]
+    () => buildGuessPlaceDeck(mulberry32(matchSeed), deckSize, selectedCategories),
+    [deckSize, matchSeed, selectedCategories]
   );
 
   const [roundIdx, setRoundIdx] = useState(0);
@@ -37,6 +59,7 @@ export function GuessPlaceGame({
     solved: boolean;
     earned: number;
     answer: string;
+    summary?: string;
   } | null>(null);
   const [finished, setFinished] = useState(false);
 
@@ -54,10 +77,13 @@ export function GuessPlaceGame({
     setFinished(false);
     startTimeRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
-  }, [duelStartedAt, matchSeed]);
+  }, [duelStartedAt, matchSeed, selectedCategories]);
 
   const currentPlace = deck[roundIdx];
-  const suggestions = useMemo(() => filterGuessPlaceSuggestions(query, 6), [query]);
+  const suggestions = useMemo(
+    () => filterGuessPlaceSuggestions(query, 6, selectedCategories),
+    [query, selectedCategories]
+  );
 
   const finishMatch = useCallback(
     (finalScore: number, finalSolved: number) => {
@@ -74,7 +100,7 @@ export function GuessPlaceGame({
           finished: true,
           tieValue: finalSolved,
           elapsedMs,
-          detailText: `أصاب ${finalSolved} من ${deck.length} أماكن`
+          detailText: `أصاب ${finalSolved} من ${deck.length}`
         });
       }
     },
@@ -106,7 +132,12 @@ export function GuessPlaceGame({
       const nextSolved = solvedCount + 1;
       setScore(nextScore);
       setSolvedCount(nextSolved);
-      setRoundOutcome({ solved: true, earned, answer: currentPlace.canonicalName });
+      setRoundOutcome({
+        solved: true,
+        earned,
+        answer: currentPlace.canonicalName,
+        summary: currentPlace.summary
+      });
       soundFX.playSuccess();
       if (mode === 'duel') {
         onProgress?.({
@@ -122,7 +153,12 @@ export function GuessPlaceGame({
       setQuery('');
       soundFX.playBuzzer();
       if (nextStrikes >= GUESS_PLACE_MAX_STRIKES) {
-        setRoundOutcome({ solved: false, earned: 0, answer: currentPlace.canonicalName });
+        setRoundOutcome({
+          solved: false,
+          earned: 0,
+          answer: currentPlace.canonicalName,
+          summary: currentPlace.summary
+        });
         if (mode === 'duel') {
           onProgress?.({
             stageLabel: `جولة ${roundIdx + 1}/${deck.length}`,
@@ -143,12 +179,42 @@ export function GuessPlaceGame({
 
   if (!currentPlace) return null;
   const currentCluePoints = GUESS_PLACE_CLUE_POINTS[clueIdx] ?? 20;
+  const canEditCategoryInSolo =
+    mode === 'solo' &&
+    Boolean(onCategoriesChange) &&
+    roundIdx === 0 &&
+    clueIdx === 0 &&
+    strikes === 0 &&
+    !roundOutcome &&
+    !finished;
+  const activeCatMeta = GUESS_PLACE_CATEGORIES.find((c) => c.id === activeCategoryId);
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5">
+      {canEditCategoryInSolo && onCategoriesChange && (
+        <CategorySelectorChips
+          title="اختر الفئة:"
+          packs={GUESS_PLACE_CATEGORIES}
+          selectedIds={[activeCategoryId]}
+          onChange={onCategoriesChange}
+          singleSelect
+          accent="teal"
+        />
+      )}
+
       <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-        <span>
-          المكان <strong className="text-teal-400 tabular-nums">{roundIdx + 1} / {deck.length}</strong>
+        <span className="flex items-center gap-2">
+          <span>
+            التحدي <strong className="text-teal-400 tabular-nums">{roundIdx + 1} / {deck.length}</strong>
+          </span>
+          <span className="rounded-lg border border-teal-500/35 bg-teal-500/15 px-2 py-0.5 text-[11px] font-extrabold text-teal-200">
+            {currentPlace.kind}
+          </span>
+          {!canEditCategoryInSolo && activeCatMeta && activeCatMeta.id !== 'all' && (
+            <span className="hidden text-[11px] text-slate-400 sm:inline">
+              ({activeCatMeta.icon} {activeCatMeta.label})
+            </span>
+          )}
         </span>
         <span className="tabular-nums">
           النقاط: <strong className="text-amber-400">{score}</strong>
@@ -196,7 +262,7 @@ export function GuessPlaceGame({
                   submitAnswer(query);
                 }
               }}
-              placeholder="اكتب اسم الدولة أو المدينة..."
+              placeholder={getPlaceholderForCategory(activeCategoryId)}
               className="flex-1 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 focus:border-teal-400 focus:outline-none"
             />
             <button
@@ -250,14 +316,17 @@ export function GuessPlaceGame({
           <p className="text-base font-extrabold text-white">
             {roundOutcome.solved
               ? `إجابة صحيحة! ${roundOutcome.answer} (+${roundOutcome.earned} نقطة)`
-              : `انتهت المحاولات — المكان الصحيح: ${roundOutcome.answer}`}
+              : `انتهت المحاولات — الإجابة الصحيحة: ${roundOutcome.answer}`}
           </p>
+          {roundOutcome.summary && (
+            <p className="mt-1 text-xs font-semibold text-slate-200">{roundOutcome.summary}</p>
+          )}
           <button
             type="button"
             onClick={advanceRound}
             className="mt-3 min-h-[44px] rounded-xl bg-amber-500 px-6 text-sm font-extrabold text-slate-950"
           >
-            {roundIdx + 1 >= deck.length ? 'عرض النتيجة النهائية' : 'المكان التالي'}
+            {roundIdx + 1 >= deck.length ? 'عرض النتيجة النهائية' : 'التحدي التالي'}
           </button>
         </div>
       )}

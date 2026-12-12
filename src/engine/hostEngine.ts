@@ -101,6 +101,14 @@ import {
 import { generateMatchSeed } from '../utils/seededRandom.ts';
 import { resolveDuelWinner } from './soloGamesLogic.ts';
 import { normalizeDigits, parseNormalizedNumber } from '../utils/digits.ts';
+import {
+  CHESS_CLOCK_PACKS,
+  CONVINCING_LIE_PACKS,
+  TABOO_PACKS,
+  TIME_BOMB_PACKS,
+  mapRawCategoryToPack,
+  type CategoryPackOption
+} from '../shared/categoryPacks.ts';
 
 export interface PlayerInternal {
   id: string;
@@ -403,6 +411,7 @@ export interface RoomInternal {
   readyPlayerIds: string[];
   roleHistory: Record<string, string[]>;
   playedHistory: PlayedHistory;
+  selectedGameCategories?: Partial<Record<GameId, string[]>>;
   gameState: ServerGameState | null;
   activeDuel?: LobbyDuelState | null;
   phaseEndsAt: number | null;
@@ -535,6 +544,7 @@ export class HostGameEngine {
         readyPlayerIds: [],
         roleHistory: {},
         playedHistory: sanitizePlayedHistory(params.playedHistory),
+        selectedGameCategories: {},
         gameState: null,
         phaseEndsAt: null,
         phaseTotalSeconds: 0,
@@ -948,6 +958,11 @@ export class HostGameEngine {
       }
       const rawDiff = payload?.difficulty as SudokuDifficulty | undefined;
       const difficulty: SudokuDifficulty = rawDiff === 'easy' || rawDiff === 'hard' ? rawDiff : 'medium';
+      const selectedCategories = Array.isArray(payload?.selectedCategories)
+        ? payload.selectedCategories
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .slice(0, 20)
+        : undefined;
 
       this.clearDuelDisconnectTimer();
       this.room.activeDuel = {
@@ -955,6 +970,7 @@ export class HostGameEngine {
         gameId,
         matchSeed: generateMatchSeed(),
         difficulty,
+        selectedCategories: selectedCategories && selectedCategories.length > 0 ? selectedCategories : undefined,
         challengerId: player.id,
         challengerName: player.name,
         challengerAvatar: player.avatar,
@@ -1086,6 +1102,35 @@ export class HostGameEngine {
       const m = payload?.mode;
       if (m !== 'photos' && m !== 'stories' && m !== 'cocktail') return;
       this.room.photographerMode = m;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'room:set_game_categories') {
+      if (!isHost) return;
+      if (this.room.status !== 'how_to_play' && this.room.status !== 'playing') return;
+      const targetGameId = (payload?.gameId as GameId | undefined) ?? this.room.selectedGameId;
+      if (
+        targetGameId !== 'taboo' &&
+        targetGameId !== 'time_bomb' &&
+        targetGameId !== 'chess_clock' &&
+        targetGameId !== 'convincing_lie'
+      ) {
+        return;
+      }
+      const rawCategories = Array.isArray(payload?.categories) ? payload.categories : [];
+      const cleanCategories = Array.from(
+        new Set(
+          rawCategories
+            .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            .map((x) => x.trim().slice(0, 40))
+        )
+      ).slice(0, 20);
+      this.room.selectedGameCategories = {
+        ...(this.room.selectedGameCategories ?? {}),
+        [targetGameId]: cleanCategories
+      };
       this.touch();
       this.broadcastRoom();
       return;
@@ -2300,8 +2345,12 @@ export class HostGameEngine {
       saveRoleAssignment(this.room.roleHistory, 'describer', nextSpeaker);
       gs.activeSpeakerId = nextSpeaker;
 
-      const { item, resetPool } = selectUnseenItem(CHESS_CLOCK_PROMPTS, this.room.playedHistory.chess_clock);
-      this.emitHistoryUpdate('chess_clock', item.id, resetPool);
+      const { item, resetPool } = this.selectUnseenCategorizedItem(
+        'chess_clock',
+        CHESS_CLOCK_PROMPTS,
+        CHESS_CLOCK_PACKS
+      );
+      void resetPool;
       gs.prompt = item.text;
 
       this.scheduleChessClockActiveTimer(gs);
@@ -3119,6 +3168,9 @@ export class HostGameEngine {
         isEligible: this.isPlayerEligible(p.id)
       })),
       readyPlayerIds: this.room.readyPlayerIds,
+      selectedGameCategories: this.room.selectedGameId
+        ? this.room.selectedGameCategories?.[this.room.selectedGameId]
+        : undefined,
       gameState: this.buildClientGameState(viewerId),
       activeDuel: this.room.activeDuel ?? null,
       submissionProgress,
@@ -3196,6 +3248,37 @@ export class HostGameEngine {
       this.room.playedHistory[gameId].push(itemId);
     }
     this.transport.onHistorySync(this.room.playedHistory);
+  }
+
+  private selectUnseenCategorizedItem<T extends { id: string; category: string }>(
+    gameId: GameId,
+    fullPool: T[],
+    packs: CategoryPackOption[]
+  ): { item: T; resetPool: boolean } {
+    const selected = this.room.selectedGameCategories?.[gameId];
+    let activePool = fullPool;
+    if (selected && selected.length > 0 && selected.length < packs.length) {
+      const selectedSet = new Set(selected);
+      const filtered = fullPool.filter(
+        (entry) =>
+          selectedSet.has(entry.category) ||
+          selectedSet.has(mapRawCategoryToPack(entry.category, packs))
+      );
+      if (filtered.length > 0) {
+        activePool = filtered;
+      }
+    }
+
+    const { item, resetPool } = selectUnseenItem(activePool, this.room.playedHistory[gameId]);
+    if (resetPool && activePool.length < fullPool.length) {
+      const activeIds = new Set(activePool.map((x) => x.id));
+      const preservedOtherSeen = this.room.playedHistory[gameId].filter((id) => !activeIds.has(id));
+      this.room.playedHistory[gameId] = [...preservedOtherSeen, item.id];
+      this.transport.onHistorySync(this.room.playedHistory);
+    } else {
+      this.emitHistoryUpdate(gameId, item.id, resetPool);
+    }
+    return { item, resetPool };
   }
 
   private returnToLobby(preserveNotice = false): void {
@@ -3312,8 +3395,11 @@ export class HostGameEngine {
     }
 
     if (gid === 'convincing_lie') {
-      const { item, resetPool } = selectUnseenItem(CONVINCING_LIES, this.room.playedHistory.convincing_lie);
-      this.emitHistoryUpdate('convincing_lie', item.id, resetPool);
+      const { item } = this.selectUnseenCategorizedItem(
+        'convincing_lie',
+        CONVINCING_LIES,
+        CONVINCING_LIE_PACKS
+      );
 
       this.room.gameState = {
         gameId: 'convincing_lie',
@@ -3478,8 +3564,11 @@ export class HostGameEngine {
     }
 
     if (gid === 'time_bomb') {
-      const { item, resetPool } = selectUnseenItem(TIME_BOMB_PROMPTS, this.room.playedHistory.time_bomb);
-      this.emitHistoryUpdate('time_bomb', item.id, resetPool);
+      const { item } = this.selectUnseenCategorizedItem(
+        'time_bomb',
+        TIME_BOMB_PROMPTS,
+        TIME_BOMB_PACKS
+      );
       const holder = activePlayers[Math.floor(Math.random() * activePlayers.length)];
       const fuseSec = 28 + Math.floor(Math.random() * 21); // 28..48 seconds visible synchronized countdown
 
@@ -4263,8 +4352,7 @@ export class HostGameEngine {
 
   // === TABOO HELPERS ===
   private drawNextTabooCard(gs: TabooServerState): void {
-    const { item, resetPool } = selectUnseenItem(TABOO_CARDS, this.room.playedHistory.taboo);
-    this.emitHistoryUpdate('taboo', item.id, resetPool);
+    const { item } = this.selectUnseenCategorizedItem('taboo', TABOO_CARDS, TABOO_PACKS);
     gs.currentCard = { id: item.id, word: item.word, forbidden: item.forbidden };
   }
 
@@ -4626,8 +4714,11 @@ export class HostGameEngine {
     );
     saveRoleAssignment(this.room.roleHistory, 'describer', speakerId);
 
-    const { item, resetPool } = selectUnseenItem(CHESS_CLOCK_PROMPTS, this.room.playedHistory.chess_clock);
-    this.emitHistoryUpdate('chess_clock', item.id, resetPool);
+    const { item } = this.selectUnseenCategorizedItem(
+      'chess_clock',
+      CHESS_CLOCK_PROMPTS,
+      CHESS_CLOCK_PACKS
+    );
 
     gs.phase = 'duel';
     gs.activeSpeakerId = speakerId;

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Delete, RotateCcw } from 'lucide-react';
-import { ARABIC_WORDLE_KEYBOARD } from '../../../shared/datasets/wordleWords';
+import { RotateCcw } from 'lucide-react';
 import {
   evaluateWordleGuess,
   isValidWordleGuess,
@@ -13,20 +12,17 @@ import {
 } from '../../../engine/soloGamesLogic';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import { ArabicKeyboard } from '../../ui/ArabicKeyboard';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
-const ALL_VALID_KEYS = new Set(ARABIC_WORDLE_KEYBOARD.flat().filter((k) => k.length === 1));
+const ALL_VALID_KEYS = new Set(
+  Array.from('ابتثجحخدذرزسشصضطظعغفقكلمنهوي')
+);
 
 const CELL_COLORS: Record<WordleLetterEvaluation, string> = {
   correct: 'border-emerald-500 bg-emerald-600 text-white',
   present: 'border-amber-500 bg-amber-500 text-slate-950',
   absent: 'border-slate-700 bg-slate-800 text-slate-400'
-};
-
-const KEY_COLORS: Record<WordleLetterEvaluation, string> = {
-  correct: 'border-emerald-500 bg-emerald-600 text-white',
-  present: 'border-amber-500 bg-amber-500 text-slate-950',
-  absent: 'border-slate-800 bg-slate-900 text-slate-500'
 };
 
 export function ArabicWordleGame({
@@ -42,6 +38,8 @@ export function ArabicWordleGame({
   const [currentGuess, setCurrentGuess] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
+  const [gaveUp, setGaveUp] = useState(false);
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
   const startTimeRef = useRef<number>(duelStartedAt || Date.now());
   const reportedEndRef = useRef(false);
 
@@ -50,9 +48,17 @@ export function ArabicWordleGame({
     setCurrentGuess('');
     setNotice(null);
     setStatus('playing');
+    setGaveUp(false);
+    setConfirmSurrender(false);
     startTimeRef.current = duelStartedAt || Date.now();
     reportedEndRef.current = false;
   }, [matchSeed, duelStartedAt]);
+
+  useEffect(() => {
+    if (!confirmSurrender) return;
+    const t = setTimeout(() => setConfirmSurrender(false), 5000);
+    return () => clearTimeout(t);
+  }, [confirmSurrender]);
 
   const showTempNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -65,6 +71,34 @@ export function ArabicWordleGame({
     () => mergeWordleKeyboardStates(guesses, targetWord),
     [guesses, targetWord]
   );
+
+  const handleSurrender = useCallback(() => {
+    if (status !== 'playing') return;
+    if (!confirmSurrender) {
+      setConfirmSurrender(true);
+      return;
+    }
+    setConfirmSurrender(false);
+    setGaveUp(true);
+    setStatus('lost');
+    soundFX.playBuzzer();
+    const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
+    if (mode === 'solo' && !reportedEndRef.current) {
+      reportedEndRef.current = true;
+      onSoloComplete?.(0, 0);
+    } else if (mode === 'duel' && !reportedEndRef.current) {
+      reportedEndRef.current = true;
+      onProgress?.({
+        stageLabel: 'استسلم 🏳️',
+        score: 0,
+        finished: true,
+        won: false,
+        tieValue: -100,
+        elapsedMs,
+        detailText: 'استسلم في الجولة'
+      });
+    }
+  }, [confirmSurrender, mode, onProgress, onSoloComplete, status]);
 
   const submitGuess = useCallback(() => {
     if (status !== 'playing') return;
@@ -84,6 +118,7 @@ export function ArabicWordleGame({
     const nextGuesses = [...guesses, normalized];
     setGuesses(nextGuesses);
     setCurrentGuess('');
+    setConfirmSurrender(false);
 
     const won = normalized === targetWord;
     const lost = !won && nextGuesses.length >= WORDLE_MAX_GUESSES;
@@ -135,6 +170,11 @@ export function ArabicWordleGame({
     }
   }, [currentGuess, guesses, mode, onProgress, onSoloComplete, showTempNotice, status, targetWord]);
 
+  const mapIosKeyToWordleChar = useCallback((rawKey: string): string => {
+    if (rawKey === 'ؤ') return 'و';
+    return normalizeWordleInput(rawKey);
+  }, []);
+
   const handleKeyPress = useCallback(
     (key: string) => {
       if (status !== 'playing') return;
@@ -150,7 +190,7 @@ export function ArabicWordleGame({
         });
         return;
       }
-      const normChar = normalizeWordleInput(key);
+      const normChar = mapIosKeyToWordleChar(key);
       if (normChar.length === 1 && ALL_VALID_KEYS.has(normChar)) {
         setCurrentGuess((prev) => {
           const arr = Array.from(prev);
@@ -159,7 +199,7 @@ export function ArabicWordleGame({
         });
       }
     },
-    [status, submitGuess]
+    [mapIosKeyToWordleChar, status, submitGuess]
   );
 
   useEffect(() => {
@@ -187,10 +227,26 @@ export function ArabicWordleGame({
   }, [handleKeyPress, status, submitGuess]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4">
-      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
-        <span>خمن الكلمة الخماسية خلال ٦ محاولات</span>
-        <span className="tabular-nums text-slate-200">{guesses.length} / ٦</span>
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3.5">
+      <div className="flex w-full items-center justify-between gap-2 text-xs font-bold text-slate-400">
+        <span className="truncate">خمن الكلمة الخماسية (٦ محاولات)</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {status === 'playing' && (
+            <button
+              type="button"
+              onClick={handleSurrender}
+              data-testid="wordle-surrender-btn"
+              className={`min-h-[30px] whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition-colors ${
+                confirmSurrender
+                  ? 'border-rose-400 bg-rose-500 text-white'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
+              }`}
+            >
+              {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
+            </button>
+          )}
+          <span className="whitespace-nowrap tabular-nums text-slate-200">{guesses.length} / ٦</span>
+        </div>
       </div>
 
       {notice && (
@@ -241,11 +297,16 @@ export function ArabicWordleGame({
 
       {/* End-of-Round Summary */}
       {status !== 'playing' && (
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
+        <div
+          data-testid="wordle-end-card"
+          className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center"
+        >
           <p className={`text-base font-extrabold ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
             {status === 'won'
               ? `أحسنت! كشفت الكلمة في ${guesses.length} محاولات`
-              : `انتهت المحاولات — الكلمة هي: ${targetWord}`}
+              : gaveUp
+                ? `استسلمت — الكلمة الصحيحة هي: ${targetWord}`
+                : `انتهت المحاولات — الكلمة هي: ${targetWord}`}
           </p>
           {mode === 'solo' && onRestartSolo && (
             <button
@@ -265,37 +326,25 @@ export function ArabicWordleGame({
         </div>
       )}
 
-      {/* Custom 28-letter Arabic RTL Keyboard */}
-      <div className="w-full space-y-1.5 select-none" dir="rtl">
-        {ARABIC_WORDLE_KEYBOARD.map((row, rowIdx) => (
-          <div key={rowIdx} className="flex justify-center gap-1">
-            {row.map((key) => {
-              const isAction = key === 'إدخال' || key === 'مسح';
-              const keyEval = !isAction ? keyboardStates[key] : undefined;
-              const styleClass = isAction
-                ? key === 'إدخال'
-                  ? 'min-w-[54px] bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
-                  : 'min-w-[46px] bg-slate-800 text-rose-300 border-slate-700 hover:bg-slate-700'
-                : keyEval
-                  ? KEY_COLORS[keyEval]
-                  : 'border-slate-700 bg-slate-800/90 text-slate-100 hover:bg-slate-700';
-
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={status !== 'playing'}
-                  onClick={() => handleKeyPress(key)}
-                  aria-label={key}
-                  className={`flex min-h-[46px] flex-1 items-center justify-center rounded-lg border text-sm font-extrabold transition-transform active:scale-95 disabled:opacity-50 ${styleClass}`}
-                >
-                  {key === 'مسح' ? <Delete className="h-4 w-4" /> : key}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+      {/* Authentic iOS Arabic 11-column Keyboard */}
+      <ArabicKeyboard
+        onChar={(ch) => handleKeyPress(ch)}
+        onBackspace={() => handleKeyPress('مسح')}
+        onSubmit={submitGuess}
+        onClear={() => setCurrentGuess('')}
+        disabled={status !== 'playing'}
+        submitDisabled={Array.from(currentGuess).length !== WORDLE_WORD_LENGTH}
+        submitLabel="تحقق"
+        clearLabel="مسح الكلمة"
+        letterStatuses={keyboardStates}
+        disabledKeys={['ء']}
+        resolveStatusKey={(key) => {
+          if (key === 'ة') return 'ه';
+          if (key === 'ى') return 'ي';
+          if (key === 'ؤ') return 'و';
+          return key;
+        }}
+      />
     </div>
   );
 }

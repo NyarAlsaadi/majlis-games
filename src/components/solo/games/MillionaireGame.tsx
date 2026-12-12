@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, LogOut, RefreshCw, RotateCcw, Scissors, Trophy } from 'lucide-react';
+import { ChevronDown, Lock, LogOut, RefreshCw, RotateCcw, Scissors, SlidersHorizontal, Trophy } from 'lucide-react';
 import {
   buildMillionaireRun,
   getMillionaireFiftyFiftyEliminated,
   getMillionaireSafeHaven,
   MILLIONAIRE_PRIZE_LADDER
 } from '../../../engine/soloGamesLogic';
+import { MILLIONAIRE_PACKS } from '../../../shared/categoryPacks';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import { CategorySelectorChips } from '../../ui/CategorySelectorChips';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
@@ -15,14 +17,20 @@ const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
 export function MillionaireGame({
   mode,
   matchSeed,
+  selectedCategories,
+  onCategoriesChange,
   duelStartedAt,
   onProgress,
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
-  const run = useMemo(() => buildMillionaireRun(mulberry32(matchSeed)), [matchSeed]);
+  const run = useMemo(
+    () => buildMillionaireRun(mulberry32(matchSeed), selectedCategories),
+    [matchSeed, selectedCategories]
+  );
 
   const [qIndex, setQIndex] = useState(0);
+  const [showPackPicker, setShowPackPicker] = useState(false);
   const [swappedThisIndex, setSwappedThisIndex] = useState<Record<number, boolean>>({});
   const [usedFifty, setUsedFifty] = useState(false);
   const [usedSwap, setUsedSwap] = useState(false);
@@ -60,7 +68,7 @@ export function MillionaireGame({
     startTimeRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
     return () => clearTimers();
-  }, [clearTimers, duelStartedAt, matchSeed]);
+  }, [clearTimers, duelStartedAt, matchSeed, selectedCategories]);
 
   const baseQuestion = run.questions[qIndex];
   const activeQuestion = swappedThisIndex[qIndex]
@@ -131,6 +139,7 @@ export function MillionaireGame({
 
   const handleOptionTap = (idx: number) => {
     if (revealState !== 'idle' || finishedInfo || eliminatedIndices.includes(idx)) return;
+    setShowPackPicker(false);
     setSelectedIdx(idx);
     setRevealState('locking');
     soundFX.playTick();
@@ -172,8 +181,43 @@ export function MillionaireGame({
     timersRef.current.push(t1);
   };
 
+  const activePackIds =
+    selectedCategories && selectedCategories.length > 0
+      ? selectedCategories
+      : MILLIONAIRE_PACKS.map((p) => p.id);
+  const canEditCategories =
+    mode === 'solo' && Boolean(onCategoriesChange) && qIndex === 0 && revealState === 'idle' && !finishedInfo;
+
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5">
+      {canEditCategories && onCategoriesChange && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowPackPicker((v) => !v)}
+            data-testid="millionaire-category-toggle"
+            className="flex min-h-[38px] w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400/60"
+          >
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>
+                فئات الأسئلة ({activePackIds.length === MILLIONAIRE_PACKS.length ? 'الكل' : `${activePackIds.length}/${MILLIONAIRE_PACKS.length}`})
+              </span>
+            </span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${showPackPicker ? 'rotate-180' : ''}`} />
+          </button>
+          {showPackPicker && (
+            <CategorySelectorChips
+              title="اختر فئات أسئلة المليون:"
+              packs={MILLIONAIRE_PACKS}
+              selectedIds={activePackIds}
+              onChange={onCategoriesChange}
+              accent="amber"
+            />
+          )}
+        </div>
+      )}
+
       {/* Top Prize Status */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-300">
         <span>

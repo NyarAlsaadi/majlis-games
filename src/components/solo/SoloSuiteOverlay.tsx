@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Copy, DoorOpen, PlusCircle, Swords, Trophy } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  DoorOpen,
+  HelpCircle,
+  PlusCircle,
+  Swords,
+  Trophy,
+  X
+} from 'lucide-react';
 import {
   SOLO_GAMES_META,
   type SoloGameId,
@@ -7,10 +17,18 @@ import {
   type SudokuDifficulty
 } from '../../shared/soloTypes';
 import { AVATARS } from '../../shared/types';
+import {
+  FACT_OR_RUMOR_PACKS,
+  GUESS_PLACE_CATEGORIES,
+  MILLIONAIRE_PACKS
+} from '../../shared/categoryPacks';
+import { getSoloStageTheme } from '../../shared/gameThemes';
 import { DuelPeerClient, type StandaloneDuelState } from '../../network/duelPeerClient';
 import { generateMatchSeed } from '../../utils/seededRandom';
 import { recordSoloOutcome } from '../../utils/soloStorage';
 import { soundFX } from '../../utils/sound';
+import { RulesModal } from '../RulesModal';
+import { CategorySelectorChips } from '../ui/CategorySelectorChips';
 import { DuelArenaShell } from './DuelArenaShell';
 import { LazySoloGameRenderer } from './LazySoloGameRenderer';
 
@@ -41,6 +59,13 @@ function normalizeDuelDigits(input: string): string {
     .slice(0, 4);
 }
 
+function getDefaultCategoriesForGame(id: SoloGameId): string[] {
+  if (id === 'guess_place') return ['all'];
+  if (id === 'millionaire') return MILLIONAIRE_PACKS.map((p) => p.id);
+  if (id === 'fact_or_rumor') return FACT_OR_RUMOR_PACKS.map((p) => p.id);
+  return [];
+}
+
 interface SoloSuiteOverlayProps {
   initialView: 'solo' | 'duel_create' | 'duel_join';
   initialGameId: SoloGameId;
@@ -48,6 +73,8 @@ interface SoloSuiteOverlayProps {
   initialName?: string;
   initialAvatar?: string;
   stats: SoloStatsMap;
+  muted?: boolean;
+  onToggleMute?: () => void;
   onStatsUpdated: (next: SoloStatsMap) => void;
   onExit: () => void;
 }
@@ -59,6 +86,8 @@ export function SoloSuiteOverlay({
   initialName = '',
   initialAvatar = '🦁',
   stats,
+  muted = false,
+  onToggleMute,
   onStatsUpdated,
   onExit
 }: SoloSuiteOverlayProps) {
@@ -67,7 +96,11 @@ export function SoloSuiteOverlay({
   );
   const [gameId, setGameId] = useState<SoloGameId>(initialGameId);
   const [difficulty, setDifficulty] = useState<SudokuDifficulty>('medium');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    getDefaultCategoriesForGame(initialGameId)
+  );
   const [soloSeed, setSoloSeed] = useState<number>(() => generateMatchSeed());
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   // Standalone Duel Setup State
   const [duelTab, setDuelTab] = useState<'create' | 'join'>(
@@ -81,6 +114,10 @@ export function SoloSuiteOverlay({
   const duelClientRef = useRef<DuelPeerClient | null>(null);
   const [duelState, setDuelState] = useState<StandaloneDuelState | null>(null);
   const recordedSeedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSelectedCategories(getDefaultCategoriesForGame(gameId));
+  }, [gameId]);
 
   useEffect(() => {
     return () => {
@@ -109,8 +146,10 @@ export function SoloSuiteOverlay({
     onStatsUpdated(next);
   }, [duelState, onStatsUpdated]);
 
-  const activeMeta = SOLO_GAMES_META.find((g) => g.id === (duelState?.gameId ?? gameId));
+  const activeGameId = duelState?.gameId ?? gameId;
+  const activeMeta = SOLO_GAMES_META.find((g) => g.id === activeGameId);
   const currentStats = stats[gameId];
+  const theme = getSoloStageTheme(activeGameId);
 
   const handleSoloComplete = (score: number, streak = 0) => {
     const next = recordSoloOutcome(gameId, { score, streak });
@@ -127,6 +166,7 @@ export function SoloSuiteOverlay({
     const client = new DuelPeerClient({
       gameId,
       difficulty,
+      selectedCategories,
       myName: cleanName,
       myAvatar: playerAvatar
     });
@@ -144,6 +184,7 @@ export function SoloSuiteOverlay({
     const client = new DuelPeerClient({
       gameId,
       difficulty,
+      selectedCategories,
       myName: cleanName,
       myAvatar: playerAvatar
     });
@@ -174,122 +215,188 @@ export function SoloSuiteOverlay({
     onExit();
   };
 
-  // Active or Finished Standalone 1v1 Duel
-  if (viewMode === 'duel' && duelState && (duelState.phase === 'active' || duelState.phase === 'finished')) {
+  // Active or Finished Standalone 1v1 Duel -> Full-Viewport Duel Stage
+  if (
+    viewMode === 'duel' &&
+    duelState &&
+    (duelState.phase === 'active' || duelState.phase === 'finished')
+  ) {
     return (
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
-        <DuelArenaShell
-          gameId={duelState.gameId}
-          matchSeed={duelState.matchSeed}
-          difficulty={duelState.difficulty}
-          startedAt={duelState.startedAt}
-          status={duelState.phase}
-          myName={duelState.myName}
-          myAvatar={duelState.myAvatar}
-          myProgress={duelState.myProgress}
-          opponentName={duelState.opponentName || 'المنافس'}
-          opponentAvatar={duelState.opponentAvatar || '🦅'}
-          opponentConnected={duelState.opponentConnected}
-          opponentProgress={duelState.opponentProgress}
-          winner={duelState.winner}
-          winReason={duelState.winReason}
-          rematchRequestedByMe={duelState.rematchRequestedByMe}
-          rematchRequestedByOpponent={duelState.rematchRequestedByOpponent}
-          onProgress={(prog) => duelClientRef.current?.reportProgress(prog)}
-          onRequestRematch={() => duelClientRef.current?.requestRematch()}
-          onExit={handleExitDuel}
-        />
-      </main>
+      <DuelArenaShell
+        gameId={duelState.gameId}
+        matchSeed={duelState.matchSeed}
+        difficulty={duelState.difficulty}
+        selectedCategories={duelState.selectedCategories}
+        startedAt={duelState.startedAt}
+        status={duelState.phase}
+        myName={duelState.myName}
+        myAvatar={duelState.myAvatar}
+        myProgress={duelState.myProgress}
+        opponentName={duelState.opponentName || 'المنافس'}
+        opponentAvatar={duelState.opponentAvatar || '🦅'}
+        opponentConnected={duelState.opponentConnected}
+        opponentProgress={duelState.opponentProgress}
+        winner={duelState.winner}
+        winReason={duelState.winReason}
+        rematchRequestedByMe={duelState.rematchRequestedByMe}
+        rematchRequestedByOpponent={duelState.rematchRequestedByOpponent}
+        muted={muted}
+        onToggleMute={onToggleMute}
+        onProgress={(progress) => duelClientRef.current?.reportProgress(progress)}
+        onRequestRematch={() => duelClientRef.current?.requestRematch()}
+        onExit={handleExitDuel}
+      />
     );
   }
 
-  return (
-    <main className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-6 sm:px-6">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3">
-        <button
-          type="button"
-          onClick={handleExitDuel}
-          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-xs font-extrabold text-slate-200 hover:bg-slate-700"
-        >
-          <ArrowRight className="h-4 w-4" />
-          <span>العودة للرئيسية</span>
-        </button>
-
-        <div className="flex items-center gap-2 rounded-xl bg-slate-950 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              duelClientRef.current?.destroy();
-              duelClientRef.current = null;
-              setDuelState(null);
-              setViewMode('solo');
-            }}
-            className={`min-h-[38px] rounded-lg px-3.5 text-xs font-extrabold transition-colors ${
-              viewMode === 'solo'
-                ? 'bg-amber-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            لعب سولو
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('duel')}
-            className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-3.5 text-xs font-extrabold transition-colors ${
-              viewMode === 'duel'
-                ? 'bg-sky-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <Swords className="h-3.5 w-3.5" />
-            <span>تحدي ١ ضد ١</span>
-          </button>
-        </div>
-      </div>
-
-      {/* SOLO GAMEPLAY VIEW */}
-      {viewMode === 'solo' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <div>
-              <span className="text-[11px] font-bold text-amber-400">{activeMeta?.categoryLabel}</span>
-              <h1 className="text-xl font-extrabold text-white">{activeMeta?.title}</h1>
-              <p className="text-xs text-slate-400">{activeMeta?.subtitle}</p>
+  // Dedicated Full-Viewport Solo Stage
+  if (viewMode === 'solo') {
+    return (
+      <div
+        data-testid="dedicated-game-stage"
+        className={`flex min-h-[100dvh] flex-col ${theme.stageBgClass} pb-safe`}
+      >
+        {/* Slim Game Stage Header (<= 15% mobile viewport) */}
+        <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${theme.headerClass}`}>
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className={`truncate text-sm font-extrabold sm:text-base ${theme.accentTextClass}`}>
+                {activeMeta?.title}
+              </h1>
+              <button
+                type="button"
+                onClick={() => setRulesOpen(true)}
+                data-testid="rules-btn"
+                aria-label="ملخص قوانين اللعبة"
+                title="ملخص القوانين"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800/90 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-300">
-              <div className="flex items-center gap-1.5">
-                <Trophy className="h-4 w-4 text-amber-400" />
-                <span>أفضل نتيجة: </span>
-                <strong className="text-white tabular-nums">
-                  {currentStats.bestScore.toLocaleString('en-US')}
-                </strong>
-              </div>
-              {currentStats.duelWins > 0 && (
-                <span className="text-emerald-400 tabular-nums">
-                  انتصارات ١ ضد ١: {currentStats.duelWins}
-                </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] font-extrabold text-slate-200 tabular-nums"
+                title="أفضل نتيجة محفوظة"
+              >
+                <Trophy className="h-3.5 w-3.5 text-amber-400" />
+                <span>{currentStats.bestScore.toLocaleString('en-US')}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('duel')}
+                data-testid="switch-to-duel-btn"
+                aria-label="تحدي ١ ضد ١"
+                className="hidden min-h-[34px] items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950 sm:inline-flex"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                <span>١ ضد ١</span>
+              </button>
+
+              {onToggleMute && (
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  data-testid="mute-toggle-btn"
+                  aria-label={muted ? 'تشغيل الصوت 🔇' : 'كتم الصوت 🔊'}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm hover:bg-slate-700"
+                >
+                  <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+                </button>
               )}
+
+              <button
+                type="button"
+                onClick={handleExitDuel}
+                data-testid="stage-exit-btn"
+                aria-label="خروج"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/90 px-2.5 text-xs font-extrabold text-slate-200 hover:border-rose-500/50 hover:text-rose-200"
+              >
+                <span>خروج</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
+        </header>
 
-          <div className="rounded-3xl border border-slate-800 bg-slate-900 p-4 sm:p-6">
+        <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-between gap-3 px-3 py-3 sm:px-6 sm:py-5">
+          <div className={`flex flex-1 flex-col justify-between rounded-3xl border p-3.5 sm:p-6 ${theme.frameClass}`}>
             <LazySoloGameRenderer
-              key={`${gameId}-${soloSeed}-${difficulty}`}
+              key={`${gameId}-${soloSeed}-${difficulty}-${selectedCategories.join(',')}`}
               gameId={gameId}
               mode="solo"
               matchSeed={soloSeed}
               difficulty={difficulty}
+              selectedCategories={selectedCategories}
+              onCategoriesChange={(next) => {
+                setSelectedCategories(next);
+                setSoloSeed(generateMatchSeed());
+              }}
               onSoloComplete={handleSoloComplete}
               onRestartSolo={handleRestartSolo}
             />
           </div>
-        </div>
-      )}
+        </main>
 
-      {/* STANDALONE 1v1 DUEL STAGING / WAITING VIEW */}
-      {viewMode === 'duel' && (
+        <RulesModal gameId={gameId} open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      </div>
+    );
+  }
+
+  // Standalone 1v1 Duel Lobby/Staging View
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-[#0f172a] pb-safe">
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+          <button
+            type="button"
+            onClick={handleExitDuel}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-extrabold text-slate-200 hover:bg-slate-700"
+          >
+            <ArrowRight className="h-4 w-4" />
+            <span>الرئيسية</span>
+          </button>
+
+          <div className="flex items-center gap-1.5 rounded-xl bg-slate-900 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                duelClientRef.current?.destroy();
+                duelClientRef.current = null;
+                setDuelState(null);
+                setViewMode('solo');
+              }}
+              className="min-h-[34px] rounded-lg px-3 text-xs font-extrabold text-slate-300 hover:text-white"
+            >
+              لعب سولو
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('duel')}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-sky-500 px-3 text-xs font-extrabold text-slate-950"
+            >
+              <Swords className="h-3.5 w-3.5" />
+              <span>تحدي ١ ضد ١</span>
+            </button>
+          </div>
+
+          {onToggleMute && (
+            <button
+              type="button"
+              onClick={onToggleMute}
+              data-testid="mute-toggle-btn"
+              aria-label={muted ? 'تشغيل الصوت 🔇' : 'كتم الصوت 🔊'}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/85 text-sm hover:bg-slate-700"
+            >
+              <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-4xl flex-1 space-y-5 px-4 py-5 sm:px-6">
         <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
           {!duelState || duelState.phase === 'idle' || duelState.phase === 'error' ? (
             <div className="space-y-5">
@@ -398,6 +505,37 @@ export function SoloSuiteOverlay({
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {gameId === 'guess_place' && (
+                    <CategorySelectorChips
+                      title="اختر فئة التحدي:"
+                      packs={GUESS_PLACE_CATEGORIES}
+                      selectedIds={selectedCategories}
+                      onChange={setSelectedCategories}
+                      singleSelect
+                      accent="teal"
+                    />
+                  )}
+
+                  {gameId === 'millionaire' && (
+                    <CategorySelectorChips
+                      title="اختر فئات الأسئلة:"
+                      packs={MILLIONAIRE_PACKS}
+                      selectedIds={selectedCategories}
+                      onChange={setSelectedCategories}
+                      accent="amber"
+                    />
+                  )}
+
+                  {gameId === 'fact_or_rumor' && (
+                    <CategorySelectorChips
+                      title="اختر مجالات الحقائق والإشاعات:"
+                      packs={FACT_OR_RUMOR_PACKS}
+                      selectedIds={selectedCategories}
+                      onChange={setSelectedCategories}
+                      accent="fuchsia"
+                    />
                   )}
 
                   {duelState?.phase === 'error' && duelState.errorMessage && (
@@ -511,7 +649,7 @@ export function SoloSuiteOverlay({
             </div>
           )}
         </div>
-      )}
-    </main>
+      </main>
+    </div>
   );
 }

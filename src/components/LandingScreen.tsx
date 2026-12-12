@@ -196,10 +196,11 @@ export function LandingScreen({
       {/* Concise Hero Header */}
       <section className="text-center sm:text-right">
         <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
-          مجلس الألعاب — <span className="text-amber-400">٢٤ لعبة</span> جاهزة للبدء فوراً
+          مجلس الألعاب — <span className="text-amber-400">٢٣ لعبة</span> جاهزة للبدء فوراً
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
-          اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي ١ ضد ١ بدون تحميل.
+          اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي{' '}
+          <span className="whitespace-nowrap">١ ضد ١</span> بدون تحميل.
         </p>
       </section>
 
@@ -377,10 +378,10 @@ export function LandingScreen({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-white">
-                  العب سولو أو تحدي ١ ضد ١ 🧠⚔️
+                  العب سولو أو تحدي <span className="whitespace-nowrap">١ ضد ١</span> 🧠
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  ٩ ألعاب ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
+                  ٨ ألعاب ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
                 </p>
               </div>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
@@ -389,7 +390,7 @@ export function LandingScreen({
             </div>
 
             <p className="rounded-2xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-slate-300">
-              ووردل العربي، سودوكو ٩×٩، الدلة ٢٠٤٨، المليونير، خمن المكان، وذاكرة الشمبانزي — بأرقام قياسية محفوظة.
+              ووردل العربي، سودوكو ٩×٩، تحدي المليون، خمن الدولة واللاعب، وحقيقة أم إشاعة — بأرقام قياسية محفوظة.
             </p>
           </div>
 
@@ -401,7 +402,7 @@ export function LandingScreen({
               className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-sky-500 px-3 text-xs font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
             >
               <Swords className="h-4 w-4" />
-              <span>تصفح الـ ٩ ألعاب</span>
+              <span>تصفح الـ ٨ ألعاب</span>
             </button>
             <button
               type="button"

@@ -40,6 +40,12 @@ import {
 } from '../shared/soloTypes';
 import { toArabicDigits } from '../engine/gameLogic';
 import { GAMES_CATALOG, type CatalogGameEntry } from '../data/gamesCatalog';
+import {
+  FACT_OR_RUMOR_PACKS,
+  GUESS_PLACE_CATEGORIES,
+  MILLIONAIRE_PACKS
+} from '../shared/categoryPacks';
+import { CategorySelectorChips } from './ui/CategorySelectorChips';
 
 interface LobbyViewProps {
   room: RoomClientSnapshot;
@@ -50,7 +56,12 @@ interface LobbyViewProps {
   onSetRounds: (rounds: number) => void;
   onSetPhotographerMode: (mode: PhotographerMode) => void;
   onStartGame: (gameId: GameId) => void;
-  onCreateDuel: (gameId: SoloGameId, opponentId: string, difficulty: SudokuDifficulty) => void;
+  onCreateDuel: (
+    gameId: SoloGameId,
+    opponentId: string,
+    difficulty: SudokuDifficulty,
+    selectedCategories?: string[]
+  ) => void;
   onAcceptDuel: () => void;
   onDeclineDuel: () => void;
   onCloseDuel: () => void;
@@ -133,6 +144,7 @@ export function LobbyView({
   const [duelGameId, setDuelGameId] = useState<SoloGameId>('wordle');
   const [duelOpponentId, setDuelOpponentId] = useState('');
   const [duelDifficulty, setDuelDifficulty] = useState<SudokuDifficulty>('medium');
+  const [duelCategories, setDuelCategories] = useState<string[]>([]);
   const isHost = room.hostId === room.myPlayerId;
   const connectedRivals = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
   const activeDuel = room.activeDuel ?? null;
@@ -451,7 +463,7 @@ export function LobbyView({
                 <div className="flex items-center gap-2">
                   <Swords className="h-4 w-4 text-sky-400" />
                   <span className="text-sm font-extrabold text-white">
-                    تحدي ١ ضد ١ داخل المجلس (٩ ألعاب)
+                    تحدي ١ ضد ١ داخل المجلس (٨ ألعاب)
                   </span>
                 </div>
                 <button
@@ -479,11 +491,22 @@ export function LobbyView({
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-slate-400">
-                            اختر اللعبة (٩ ألعاب)
+                            اختر اللعبة (٨ ألعاب)
                           </label>
                           <select
                             value={duelGameId}
-                            onChange={(e) => setDuelGameId(e.target.value as SoloGameId)}
+                            onChange={(e) => {
+                              const nextId = e.target.value as SoloGameId;
+                              setDuelGameId(nextId);
+                              if (nextId === 'guess_place') setDuelCategories(['all']);
+                              else if (nextId === 'millionaire') {
+                                setDuelCategories(MILLIONAIRE_PACKS.map((p) => p.id));
+                              } else if (nextId === 'fact_or_rumor') {
+                                setDuelCategories(FACT_OR_RUMOR_PACKS.map((p) => p.id));
+                              } else {
+                                setDuelCategories([]);
+                              }
+                            }}
                             className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-xs font-bold text-white"
                           >
                             {SOLO_GAMES_META.map((g) => (
@@ -531,12 +554,56 @@ export function LobbyView({
                         </div>
                       )}
 
+                      {duelGameId === 'guess_place' && (
+                        <CategorySelectorChips
+                          title="اختر فئة التحدي:"
+                          packs={GUESS_PLACE_CATEGORIES}
+                          selectedIds={duelCategories.length > 0 ? duelCategories : ['all']}
+                          onChange={setDuelCategories}
+                          singleSelect
+                          accent="teal"
+                        />
+                      )}
+
+                      {duelGameId === 'millionaire' && (
+                        <CategorySelectorChips
+                          title="اختر فئات الأسئلة:"
+                          packs={MILLIONAIRE_PACKS}
+                          selectedIds={
+                            duelCategories.length > 0
+                              ? duelCategories
+                              : MILLIONAIRE_PACKS.map((p) => p.id)
+                          }
+                          onChange={setDuelCategories}
+                          accent="amber"
+                        />
+                      )}
+
+                      {duelGameId === 'fact_or_rumor' && (
+                        <CategorySelectorChips
+                          title="اختر مجالات الحقائق والإشاعات:"
+                          packs={FACT_OR_RUMOR_PACKS}
+                          selectedIds={
+                            duelCategories.length > 0
+                              ? duelCategories
+                              : FACT_OR_RUMOR_PACKS.map((p) => p.id)
+                          }
+                          onChange={setDuelCategories}
+                          accent="fuchsia"
+                        />
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
                           const targetId = duelOpponentId || connectedRivals[0]?.id;
                           if (!targetId) return;
-                          onCreateDuel(duelGameId, targetId, duelDifficulty);
+                          onCreateDuel(
+                            duelGameId,
+                            targetId,
+                            duelDifficulty,
+                            duelCategories.length > 0 ? duelCategories : undefined
+                          );
                           setDuelDrawerOpen(false);
                         }}
                         className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-sky-400"

@@ -4,6 +4,8 @@ export interface SoloGameComponentProps {
   mode: 'solo' | 'duel';
   matchSeed: number;
   difficulty?: SudokuDifficulty;
+  selectedCategories?: string[];
+  onCategoriesChange?: (categories: string[]) => void;
   duelStartedAt?: number | null;
   onProgress?: (update: DuelProgressUpdate) => void;
   onSoloComplete?: (score: number, streak?: number) => void;

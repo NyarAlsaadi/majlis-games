@@ -10,6 +10,7 @@ import {
 } from '../../../engine/soloGamesLogic';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import { NumericKeypad } from '../../ui/NumericKeypad';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 const DIFFICULTY_LABELS: Record<SudokuDifficulty, string> = {
@@ -45,6 +46,9 @@ export function SudokuGame({
   const [pencilMode, setPencilMode] = useState(false);
   const [mistakes, setMistakes] = useState(0);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
+  const [gaveUp, setGaveUp] = useState(false);
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [playerSolvedBeforeSurrender, setPlayerSolvedBeforeSurrender] = useState<Set<number> | null>(null);
   const startTimeRef = useRef<number>(duelStartedAt || Date.now());
   const reportedRef = useRef(false);
 
@@ -55,23 +59,73 @@ export function SudokuGame({
     setSelectedCell(null);
     setMistakes(0);
     setStatus('playing');
+    setGaveUp(false);
+    setConfirmSurrender(false);
+    setPlayerSolvedBeforeSurrender(null);
     startTimeRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
   }, [generated, duelStartedAt]);
+
+  useEffect(() => {
+    if (!confirmSurrender) return;
+    const t = setTimeout(() => setConfirmSurrender(false), 5000);
+    return () => clearTimeout(t);
+  }, [confirmSurrender]);
 
   const totalMissing = useMemo(
     () => generated.puzzle.filter((v) => v === 0).length,
     [generated.puzzle]
   );
 
-  const solvedCount = useMemo(
-    () =>
-      board.reduce((acc, v, idx) => {
-        if (generated.puzzle[idx] === 0 && v === generated.solution[idx]) return acc + 1;
-        return acc;
-      }, 0),
-    [board, generated]
-  );
+  const solvedCount = useMemo(() => {
+    if (gaveUp && playerSolvedBeforeSurrender) {
+      return playerSolvedBeforeSurrender.size;
+    }
+    return board.reduce((acc, v, idx) => {
+      if (generated.puzzle[idx] === 0 && v === generated.solution[idx]) return acc + 1;
+      return acc;
+    }, 0);
+  }, [board, gaveUp, generated, playerSolvedBeforeSurrender]);
+
+  const handleSurrender = useCallback(() => {
+    if (status !== 'playing') return;
+    if (!confirmSurrender) {
+      setConfirmSurrender(true);
+      return;
+    }
+    const solvedIndices = new Set<number>();
+    board.forEach((v, idx) => {
+      if (generated.puzzle[idx] === 0 && v === generated.solution[idx]) {
+        solvedIndices.add(idx);
+      }
+    });
+    const currentSolved = solvedIndices.size;
+    setPlayerSolvedBeforeSurrender(solvedIndices);
+    setBoard([...generated.solution]);
+    setNotes(Array.from({ length: 81 }, () => []));
+    setSelectedCell(null);
+    setConfirmSurrender(false);
+    setGaveUp(true);
+    setStatus('lost');
+    soundFX.playBuzzer();
+
+    const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
+    if (mode === 'solo' && !reportedRef.current) {
+      reportedRef.current = true;
+      onSoloComplete?.(0, 0);
+    } else if (mode === 'duel' && !reportedRef.current) {
+      reportedRef.current = true;
+      onProgress?.({
+        stageLabel: 'استسلم 🏳️',
+        score: currentSolved,
+        finished: true,
+        won: false,
+        tieValue: -9999999,
+        elapsedMs,
+        detailText: 'استسلم وكشف الحل'
+      });
+    }
+  }, [board, confirmSurrender, generated.puzzle, generated.solution, mode, onProgress, onSoloComplete, status]);
 
   const relatedCells = useMemo(
     () => (selectedCell !== null ? getRelatedSudokuIndices(selectedCell) : new Set<number>()),
@@ -257,14 +311,28 @@ export function SudokuGame({
       )}
 
       {/* Status Bar */}
-      <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
-        <span className="tabular-nums">
+      <div className="flex w-full items-center justify-between gap-2 text-xs font-bold text-slate-400">
+        <span className="whitespace-nowrap tabular-nums">
           الأخطاء:{' '}
           <strong className={mistakes >= 2 ? 'text-rose-400' : 'text-slate-100'}>
             {mistakes} / {SUDOKU_MAX_MISTAKES}
           </strong>
         </span>
-        <span className="tabular-nums">
+        {status === 'playing' && (
+          <button
+            type="button"
+            onClick={handleSurrender}
+            data-testid="sudoku-surrender-btn"
+            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition-colors ${
+              confirmSurrender
+                ? 'border-rose-400 bg-rose-500 text-white'
+                : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
+            }`}
+          >
+            {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
+          </button>
+        )}
+        <span className="whitespace-nowrap tabular-nums">
           التقدم:{' '}
           <strong className="text-sky-400">
             {solvedCount} / {totalMissing}
@@ -281,6 +349,8 @@ export function SudokuGame({
           const r = Math.floor(idx / 9);
           const c = idx % 9;
           const isGiven = generated.puzzle[idx] !== 0;
+          const isSurrenderedReveal =
+            gaveUp && !isGiven && !playerSolvedBeforeSurrender?.has(idx);
           const isSelected = selectedCell === idx;
           const isRelated = relatedCells.has(idx);
           const isSameNum = selectedValue > 0 && val === selectedValue;
@@ -301,13 +371,17 @@ export function SudokuGame({
                 ? 'bg-slate-800/75'
                 : 'bg-slate-950';
 
-          const textClass = isGiven ? 'text-white font-extrabold' : 'text-sky-300 font-bold';
+          const textClass = isGiven
+            ? 'text-white font-extrabold'
+            : isSurrenderedReveal
+              ? 'text-amber-300 font-bold'
+              : 'text-sky-300 font-bold';
 
           return (
             <button
               key={idx}
               type="button"
-              onClick={() => setSelectedCell(idx)}
+              onClick={() => status === 'playing' && setSelectedCell(idx)}
               className={`relative flex aspect-square items-center justify-center text-lg transition-colors focus:outline-none ${borderClasses} ${bgClass} ${textClass}`}
             >
               {val !== 0 ? (
@@ -326,77 +400,80 @@ export function SudokuGame({
         })}
       </div>
 
-      {/* Tools Row */}
-      <div className="grid w-full grid-cols-3 gap-2">
-        <button
-          type="button"
-          onClick={() => setPencilMode((p) => !p)}
-          className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition-colors ${
-            pencilMode
-              ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-              : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
-          }`}
+      {/* End Card or Active Controls */}
+      {status !== 'playing' ? (
+        <div
+          data-testid="sudoku-end-card"
+          className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center"
         >
-          <Pencil className="h-4 w-4" />
-          <span>ملاحظات {pencilMode ? '✓' : ''}</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleUndo}
-          disabled={history.length === 0 || status !== 'playing'}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-        >
-          <Undo2 className="h-4 w-4" />
-          <span>تراجع</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleErase}
-          disabled={selectedCell === null || status !== 'playing'}
-          className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-        >
-          <Eraser className="h-4 w-4" />
-          <span>مسح</span>
-        </button>
-      </div>
-
-      {/* 1..9 Digit Pad */}
-      <div dir="ltr" className="grid w-full grid-cols-9 gap-1.5">
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => {
-          const allPlaced = (digitCounts[d] || 0) >= 9;
-          return (
-            <button
-              key={d}
-              type="button"
-              disabled={status !== 'playing' || (allPlaced && !pencilMode)}
-              onClick={() => handleDigitInput(d)}
-              className="flex min-h-[48px] flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-lg font-extrabold text-white transition-transform active:scale-95 hover:border-sky-400 disabled:opacity-30"
-            >
-              <span className="tabular-nums">{d}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Game End Overlay Card */}
-      {status !== 'playing' && (
-        <div className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-4 text-center">
           <p className={`text-base font-extrabold ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
             {status === 'won'
               ? 'عبقري! اكتملت شبكة السودوكو بالكامل!'
-              : 'تجاوزت الحد الأقصى (٣ أخطاء) في هذه الشبكة'}
+              : gaveUp
+                ? 'استسلمت — تم كشف الحل الكامل للشبكة أعلاه'
+                : 'تجاوزت الحد الأقصى (٣ أخطاء) في هذه الشبكة'}
           </p>
           {mode === 'solo' && onRestartSolo && (
             <button
               type="button"
               onClick={onRestartSolo}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950"
+              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>شبكة جديدة</span>
             </button>
           )}
         </div>
+      ) : (
+        <>
+          {/* Tools Row */}
+          <div className="grid w-full grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setPencilMode((p) => !p)}
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold transition-colors ${
+                pencilMode
+                  ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Pencil className="h-4 w-4" />
+              <span>ملاحظات {pencilMode ? '✓' : ''}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={history.length === 0}
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <Undo2 className="h-4 w-4" />
+              <span>تراجع</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleErase}
+              disabled={selectedCell === null}
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <Eraser className="h-4 w-4" />
+              <span>مسح</span>
+            </button>
+          </div>
+
+          {/* Compact 3x3 Numeric Keypad */}
+          <NumericKeypad
+            onDigit={handleDigitInput}
+            onBackspace={handleErase}
+            disabled={selectedCell === null}
+            hideZero
+            disabledDigits={
+              pencilMode
+                ? []
+                : [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => (digitCounts[d] || 0) >= 9)
+            }
+            activeDigit={selectedValue > 0 ? selectedValue : null}
+          />
+        </>
       )}
     </div>
   );

@@ -928,6 +928,7 @@ export interface RoomClientSnapshot {
   phaseTotalSeconds: number;
   players: PlayerPublic[];
   readyPlayerIds?: string[];
+  selectedGameCategories?: string[];
   gameState: ActiveGameClientState | null;
   activeDuel?: LobbyDuelState | null;
   submissionProgress?: { submitted: number; total: number } | null;

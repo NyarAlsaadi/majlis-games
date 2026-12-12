@@ -1,15 +1,31 @@
 import { CheckCircle2, HelpCircle, Lightbulb, Target, ThumbsUp, Trophy, Zap } from 'lucide-react';
-import { GAMES_META, type RoomClientSnapshot } from '../shared/types';
+import { GAMES_META, type GameId, type RoomClientSnapshot } from '../shared/types';
+import {
+  CHESS_CLOCK_PACKS,
+  CONVINCING_LIE_PACKS,
+  TABOO_PACKS,
+  TIME_BOMB_PACKS,
+  type CategoryPackOption
+} from '../shared/categoryPacks';
 import { soundFX } from '../utils/sound';
 import { triggerHaptic } from '../utils/haptics';
+import { CategorySelectorChips } from './ui/CategorySelectorChips';
+
+const PARTY_GAME_PACKS: Partial<Record<GameId, { title: string; packs: CategoryPackOption[]; accent: 'cyan' | 'rose' | 'amber' | 'emerald' }>> = {
+  taboo: { title: 'فئات الكلمات الممنوعة:', packs: TABOO_PACKS, accent: 'cyan' },
+  time_bomb: { title: 'فئات أسئلة القنبلة:', packs: TIME_BOMB_PACKS, accent: 'rose' },
+  chess_clock: { title: 'فئات تحديات الساعة:', packs: CHESS_CLOCK_PACKS, accent: 'amber' },
+  convincing_lie: { title: 'فئات الأكاذيب والمعلومات:', packs: CONVINCING_LIE_PACKS, accent: 'emerald' }
+};
 
 interface HowToPlayViewProps {
   room: RoomClientSnapshot;
   onReady: () => void;
   onSkip: () => void;
+  onSetGameCategories?: (gameId: GameId, categories: string[]) => void;
 }
 
-export function HowToPlayView({ room, onReady, onSkip }: HowToPlayViewProps) {
+export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: HowToPlayViewProps) {
   const meta = GAMES_META.find((g) => g.id === room.selectedGameId);
   const isHost = room.hostId === room.myPlayerId;
   if (!meta) return null;
@@ -19,10 +35,17 @@ export function HowToPlayView({ room, onReady, onSkip }: HowToPlayViewProps) {
   const readyCount = connectedPlayers.filter((p) => readySet.has(p.id)).length;
   const totalConnected = connectedPlayers.length;
   const amIReady = readySet.has(room.myPlayerId);
+  const categoryConfig = room.selectedGameId ? PARTY_GAME_PACKS[room.selectedGameId] : undefined;
+  const activeSelectedIds =
+    categoryConfig && room.selectedGameCategories && room.selectedGameCategories.length > 0
+      ? room.selectedGameCategories
+      : categoryConfig
+        ? categoryConfig.packs.map((p) => p.id)
+        : [];
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-6 sm:py-8">
-      <div className="animate-pop-in space-y-5 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-5 sm:py-7">
+      <div className="animate-pop-in space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
         {/* Title & Ready Counter Pill */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
@@ -76,6 +99,22 @@ export function HowToPlayView({ room, onReady, onSkip }: HowToPlayViewProps) {
             <p className="font-semibold text-slate-200">{meta.scoring}</p>
           </div>
         </div>
+
+        {/* Category Pack Filter (Host configurable, synced live to players) */}
+        {categoryConfig && room.selectedGameId && (
+          <CategorySelectorChips
+            title={
+              isHost
+                ? `${categoryConfig.title} (تحكم الهوست)`
+                : `${categoryConfig.title} (اختيار الهوست)`
+            }
+            packs={categoryConfig.packs}
+            selectedIds={activeSelectedIds}
+            onChange={(nextIds) => onSetGameCategories?.(room.selectedGameId!, nextIds)}
+            disabled={!isHost || !onSetGameCategories}
+            accent={categoryConfig.accent}
+          />
+        )}
 
         {/* Live Ready-Check Player Bar */}
         <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">

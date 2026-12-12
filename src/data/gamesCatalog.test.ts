@@ -10,11 +10,13 @@ import { GAMES_META } from '../shared/types.ts';
 import { SOLO_GAMES_META } from '../shared/soloTypes.ts';
 import { normalizeRoomCodeInput } from '../utils/arabicNormalize.ts';
 
-test('GAMES_CATALOG contains all 24 unique games (15 party + 9 solo/1v1) with rich metadata', () => {
-  assert.equal(GAMES_CATALOG.length, 24);
+test('GAMES_CATALOG contains all 23 unique games (15 party + 8 solo/1v1) with rich metadata and zero 2048', () => {
+  assert.equal(GAMES_CATALOG.length, 23);
 
   const ids = new Set(GAMES_CATALOG.map((g) => g.id));
-  assert.equal(ids.size, 24);
+  assert.equal(ids.size, 23);
+  assert.equal(ids.has('2048' as never), false);
+  assert.equal(SOLO_GAMES_META.some((s) => (s.id as string) === '2048'), false);
 
   for (const g of GAMES_META) {
     assert.ok(ids.has(g.id), `Missing party game ${g.id} in catalog`);
@@ -41,14 +43,14 @@ test('GAMES_CATALOG contains all 24 unique games (15 party + 9 solo/1v1) with ri
 
 test('filterCatalogGames supports Arabic normalized search, categories, and player counts', () => {
   // Categories
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'all' }).length, 24);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'all' }).length, 23);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_solo' }).length, 7);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_mystery' }).length, 3);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_teams' }).length, 5);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'solo_1v1' }).length, 9);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'solo_1v1' }).length, 8);
 
   // Player count chips
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '1-2' }).length, 9);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '1-2' }).length, 8);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '3' }).length, 8);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '4+' }).length, 15);
 

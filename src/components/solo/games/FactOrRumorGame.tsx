@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Flame, Heart, RotateCcw, Timer, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Flame, Heart, RotateCcw, SlidersHorizontal, Timer, XCircle } from 'lucide-react';
 import {
   buildFactOrRumorDeck,
   FACT_OR_RUMOR_DUEL_COUNT,
@@ -7,13 +7,17 @@ import {
   FACT_OR_RUMOR_SOLO_LIVES,
   scoreFactOrRumorAnswer
 } from '../../../engine/soloGamesLogic';
+import { FACT_OR_RUMOR_PACKS } from '../../../shared/categoryPacks';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import { CategorySelectorChips } from '../../ui/CategorySelectorChips';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 export function FactOrRumorGame({
   mode,
   matchSeed,
+  selectedCategories,
+  onCategoriesChange,
   duelStartedAt,
   onProgress,
   onSoloComplete,
@@ -21,11 +25,12 @@ export function FactOrRumorGame({
 }: SoloGameComponentProps) {
   const deckSize = mode === 'duel' ? FACT_OR_RUMOR_DUEL_COUNT : 60;
   const deck = useMemo(
-    () => buildFactOrRumorDeck(mulberry32(matchSeed), deckSize),
-    [deckSize, matchSeed]
+    () => buildFactOrRumorDeck(mulberry32(matchSeed), deckSize, selectedCategories),
+    [deckSize, matchSeed, selectedCategories]
   );
 
   const [idx, setIdx] = useState(0);
+  const [showPackPicker, setShowPackPicker] = useState(false);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
@@ -52,7 +57,7 @@ export function FactOrRumorGame({
     setFinished(false);
     startRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
-  }, [duelStartedAt, matchSeed]);
+  }, [duelStartedAt, matchSeed, selectedCategories]);
 
   const currentItem = deck[idx];
 
@@ -81,6 +86,7 @@ export function FactOrRumorGame({
   const resolveChoice = useCallback(
     (choice: boolean | 'timeout') => {
       if (!currentItem || answered || finished) return;
+      setShowPackPicker(false);
       const isCorrect = choice !== 'timeout' && choice === currentItem.isFact;
       const scored = scoreFactOrRumorAnswer(isCorrect, streak);
       const nextScore = score + scored.points;
@@ -104,23 +110,12 @@ export function FactOrRumorGame({
       }
 
       if (mode === 'duel') {
-        const isLast = idx + 1 >= deck.length;
-        if (isLast) {
-          // Wait briefly so player sees explanation before marking duel done, or emit right on advance
-          onProgress?.({
-            stageLabel: `عبارة ${idx + 1}/${deck.length}`,
-            score: nextScore,
-            finished: false,
-            tieValue: nextBestStreak
-          });
-        } else {
-          onProgress?.({
-            stageLabel: `عبارة ${idx + 1}/${deck.length}`,
-            score: nextScore,
-            finished: false,
-            tieValue: nextBestStreak
-          });
-        }
+        onProgress?.({
+          stageLabel: `عبارة ${idx + 1}/${deck.length}`,
+          score: nextScore,
+          finished: false,
+          tieValue: nextBestStreak
+        });
       }
     },
     [answered, bestStreak, currentItem, deck.length, finished, idx, lives, mode, onProgress, score, streak]
@@ -156,8 +151,43 @@ export function FactOrRumorGame({
 
   if (!currentItem) return null;
 
+  const activePackIds =
+    selectedCategories && selectedCategories.length > 0
+      ? selectedCategories
+      : FACT_OR_RUMOR_PACKS.map((p) => p.id);
+  const canEditCategories =
+    mode === 'solo' && Boolean(onCategoriesChange) && idx === 0 && !answered && !finished;
+
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5">
+      {canEditCategories && onCategoriesChange && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowPackPicker((v) => !v)}
+            data-testid="rumor-category-toggle"
+            className="flex min-h-[38px] w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs font-extrabold text-fuchsia-300 hover:border-fuchsia-400/60"
+          >
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>
+                مجالات العبارات ({activePackIds.length === FACT_OR_RUMOR_PACKS.length ? 'الكل' : `${activePackIds.length}/${FACT_OR_RUMOR_PACKS.length}`})
+              </span>
+            </span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${showPackPicker ? 'rotate-180' : ''}`} />
+          </button>
+          {showPackPicker && (
+            <CategorySelectorChips
+              title="اختر مجالات الحقائق والإشاعات:"
+              packs={FACT_OR_RUMOR_PACKS}
+              selectedIds={activePackIds}
+              onChange={onCategoriesChange}
+              accent="fuchsia"
+            />
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between text-xs font-bold text-slate-300">
         <span className="tabular-nums">
           {mode === 'duel'

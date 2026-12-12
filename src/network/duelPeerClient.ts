@@ -21,6 +21,7 @@ export interface StandaloneDuelState {
   isHost: boolean;
   gameId: SoloGameId;
   difficulty: SudokuDifficulty;
+  selectedCategories?: string[];
   matchSeed: number;
   startedAt: number | null;
   myName: string;
@@ -43,6 +44,7 @@ type DuelWireMessage =
       type: 'DUEL_START';
       gameId: SoloGameId;
       difficulty: SudokuDifficulty;
+      selectedCategories?: string[];
       matchSeed: number;
       hostName: string;
       hostAvatar: string;
@@ -80,6 +82,7 @@ export class DuelPeerClient {
   constructor(params: {
     gameId: SoloGameId;
     difficulty?: SudokuDifficulty;
+    selectedCategories?: string[];
     myName: string;
     myAvatar: string;
   }) {
@@ -89,6 +92,7 @@ export class DuelPeerClient {
       isHost: false,
       gameId: params.gameId,
       difficulty: params.difficulty || 'medium',
+      selectedCategories: params.selectedCategories,
       matchSeed: generateMatchSeed(),
       startedAt: null,
       myName: params.myName,
@@ -248,6 +252,7 @@ export class DuelPeerClient {
           type: 'DUEL_START',
           gameId: this.state.gameId,
           difficulty: this.state.difficulty,
+          selectedCategories: this.state.selectedCategories,
           matchSeed: this.state.matchSeed,
           hostName: this.state.myName,
           hostAvatar: this.state.myAvatar,
@@ -279,6 +284,7 @@ export class DuelPeerClient {
           phase: 'active',
           gameId: msg.gameId,
           difficulty: msg.difficulty,
+          selectedCategories: msg.selectedCategories,
           matchSeed: msg.matchSeed,
           startedAt: msg.startedAt,
           opponentName: msg.hostName,
@@ -410,6 +416,7 @@ export class DuelPeerClient {
       type: 'DUEL_START',
       gameId: this.state.gameId,
       difficulty: this.state.difficulty,
+      selectedCategories: this.state.selectedCategories,
       matchSeed: nextSeed,
       hostName: this.state.myName,
       hostAvatar: this.state.myAvatar,

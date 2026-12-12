@@ -15,6 +15,11 @@ import {
   FactOrRumorItem
 } from '../shared/datasets/factOrRumor';
 import {
+  mapFactOrRumorTopicToPack,
+  mapMillionaireCategoryToPack,
+  type GuessPlaceCategoryId
+} from '../shared/categoryPacks';
+import {
   DuelProgressUpdate,
   SoloGameId,
   SudokuDifficulty
@@ -325,119 +330,7 @@ export function isSudokuCompleteAndValid(
 }
 
 // ============================================================================
-// 3. DALLAH 2048
-// ============================================================================
-export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
-export const DALLAH_DUEL_DURATION_SEC = 90;
-
-export interface DallahTierInfo {
-  label: string;
-  emoji: string;
-  bgClass: string;
-  textClass: string;
-}
-
-export const DALLAH_TIERS: Record<number, DallahTierInfo> = {
-  2: { label: 'فنجان', emoji: '☕', bgClass: 'bg-slate-800 border-slate-700', textClass: 'text-slate-100' },
-  4: { label: 'تمرة', emoji: '🌴', bgClass: 'bg-amber-950/90 border-amber-700/60', textClass: 'text-amber-100' },
-  8: { label: 'هيل', emoji: '🌿', bgClass: 'bg-emerald-950/90 border-emerald-700/60', textClass: 'text-emerald-100' },
-  16: { label: 'قهوة', emoji: '🫖', bgClass: 'bg-orange-950/90 border-orange-600/60', textClass: 'text-orange-100' },
-  32: { label: 'عود', emoji: '🪵', bgClass: 'bg-rose-950/90 border-rose-600/60', textClass: 'text-rose-100' },
-  64: { label: 'مبخرة', emoji: '🔥', bgClass: 'bg-red-900/90 border-red-500/70', textClass: 'text-white' },
-  128: { label: 'سدو', emoji: '🧶', bgClass: 'bg-indigo-900/90 border-indigo-500/70', textClass: 'text-indigo-100' },
-  256: { label: 'خيمة', emoji: '⛺', bgClass: 'bg-cyan-900/90 border-cyan-400/70', textClass: 'text-cyan-50' },
-  512: { label: 'مجلس', emoji: '🛋️', bgClass: 'bg-violet-900/90 border-violet-400/70', textClass: 'text-violet-50' },
-  1024: { label: 'بيت الشعر', emoji: '⛺✨', bgClass: 'bg-amber-700 border-amber-400', textClass: 'text-white' },
-  2048: { label: 'الدلة الذهبية', emoji: '👑', bgClass: 'bg-gradient-to-br from-amber-400 to-yellow-600 border-yellow-200', textClass: 'text-slate-950' },
-  4096: { label: 'كرم الضيافة', emoji: '💎', bgClass: 'bg-gradient-to-br from-emerald-400 to-teal-600 border-emerald-200', textClass: 'text-slate-950' }
-};
-
-export function spawn2048Tile(board: number[], rng: () => number): number[] {
-  const emptyIndices: number[] = [];
-  for (let i = 0; i < board.length; i++) {
-    if (board[i] === 0) emptyIndices.push(i);
-  }
-  if (emptyIndices.length === 0) return board;
-  const pick = emptyIndices[seededInt(rng, 0, emptyIndices.length - 1)];
-  const val = rng() < 0.9 ? 2 : 4;
-  const next = [...board];
-  next[pick] = val;
-  return next;
-}
-
-export function create2048Board(rng: () => number): number[] {
-  let board = Array(16).fill(0);
-  board = spawn2048Tile(board, rng);
-  board = spawn2048Tile(board, rng);
-  return board;
-}
-
-function slideLineLeft(line: number[]): { result: number[]; gained: number } {
-  const nonZero = line.filter((n) => n !== 0);
-  const merged: number[] = [];
-  let gained = 0;
-
-  for (let i = 0; i < nonZero.length; i++) {
-    if (i + 1 < nonZero.length && nonZero[i] === nonZero[i + 1]) {
-      const doubled = nonZero[i] * 2;
-      merged.push(doubled);
-      gained += doubled;
-      i++; // Skip next because each tile merges at most once per move
-    } else {
-      merged.push(nonZero[i]);
-    }
-  }
-  while (merged.length < 4) merged.push(0);
-  return { result: merged, gained };
-}
-
-export function slide2048Board(
-  board: number[],
-  dir: SwipeDirection
-): { board: number[]; moved: boolean; scoreGained: number; maxTile: number } {
-  const next = Array(16).fill(0);
-  let scoreGained = 0;
-
-  for (let lineIdx = 0; lineIdx < 4; lineIdx++) {
-    const indices: number[] = [];
-    for (let k = 0; k < 4; k++) {
-      if (dir === 'left') indices.push(lineIdx * 4 + k);
-      else if (dir === 'right') indices.push(lineIdx * 4 + (3 - k));
-      else if (dir === 'up') indices.push(k * 4 + lineIdx);
-      else indices.push((3 - k) * 4 + lineIdx);
-    }
-    const line = indices.map((idx) => board[idx]);
-    const { result, gained } = slideLineLeft(line);
-    scoreGained += gained;
-    indices.forEach((idx, pos) => {
-      next[idx] = result[pos];
-    });
-  }
-
-  let moved = false;
-  let maxTile = 0;
-  for (let i = 0; i < 16; i++) {
-    if (next[i] !== board[i]) moved = true;
-    if (next[i] > maxTile) maxTile = next[i];
-  }
-
-  return { board: next, moved, scoreGained, maxTile };
-}
-
-export function has2048Moves(board: number[]): boolean {
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const v = board[r * 4 + c];
-      if (v === 0) return true;
-      if (c < 3 && board[r * 4 + c + 1] === v) return true;
-      if (r < 3 && board[(r + 1) * 4 + c] === v) return true;
-    }
-  }
-  return false;
-}
-
-// ============================================================================
-// 4. CHIMP TEST (5x8 GRID)
+// 3. CHIMP TEST (5x8 GRID)
 // ============================================================================
 export const CHIMP_ROWS = 5;
 export const CHIMP_COLS = 8;
@@ -594,10 +487,32 @@ export interface MillionaireRun {
   backups: Record<1 | 2 | 3, ShuffledMillionaireQuestion>;
 }
 
-export function buildMillionaireRun(rng: () => number): MillionaireRun {
-  const tier1 = seededShuffle(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 1), rng);
-  const tier2 = seededShuffle(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 2), rng);
-  const tier3 = seededShuffle(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 3), rng);
+export function buildMillionaireRun(
+  rng: () => number,
+  selectedPacks?: string[]
+): MillionaireRun {
+  const activePacks = selectedPacks && selectedPacks.length > 0 ? new Set(selectedPacks) : null;
+  const filtered = activePacks
+    ? MILLIONAIRE_QUESTIONS.filter((q) => activePacks.has(mapMillionaireCategoryToPack(q.category)))
+    : MILLIONAIRE_QUESTIONS;
+
+  const fillTier = (tier: 1 | 2 | 3): MillionaireQuestion[] => {
+    const primary = seededShuffle(
+      filtered.filter((q) => q.tier === tier),
+      rng
+    );
+    if (primary.length >= 6) return primary;
+    const usedIds = new Set(primary.map((q) => q.id));
+    const fallbackSameTier = seededShuffle(
+      MILLIONAIRE_QUESTIONS.filter((q) => q.tier === tier && !usedIds.has(q.id)),
+      rng
+    );
+    return [...primary, ...fallbackSameTier];
+  };
+
+  const tier1 = fillTier(1);
+  const tier2 = fillTier(2);
+  const tier3 = fillTier(3);
 
   const selected = [
     ...tier1.slice(0, 5),
@@ -630,7 +545,7 @@ export function getMillionaireSafeHaven(answeredCount: number): number {
 }
 
 // ============================================================================
-// 8. GUESS PLACE (120+ COUNTRIES & CITIES)
+// 8. GUESS PLACE / PLAYER (420+ ITEMS ACROSS 6 CATEGORIES)
 // ============================================================================
 export const GUESS_PLACE_CLUE_POINTS = [100, 80, 60, 40, 20] as const;
 export const GUESS_PLACE_MAX_STRIKES = 3;
@@ -638,11 +553,22 @@ export const GUESS_PLACE_STRIKE_PENALTY = 5;
 export const GUESS_PLACE_HINT_COST = 20;
 export const GUESS_PLACE_DUEL_ROUNDS = 5;
 
+function getGuessPlacePool(selectedCategories?: string[]): GuessPlaceItem[] {
+  if (!selectedCategories || selectedCategories.length === 0 || selectedCategories.includes('all')) {
+    return GUESS_PLACES;
+  }
+  const set = new Set<GuessPlaceCategoryId>(selectedCategories as GuessPlaceCategoryId[]);
+  const filtered = GUESS_PLACES.filter((item) => set.has(item.category));
+  return filtered.length > 0 ? filtered : GUESS_PLACES;
+}
+
 export function buildGuessPlaceDeck(
   rng: () => number,
-  count: number
+  count: number,
+  selectedCategories?: string[]
 ): GuessPlaceItem[] {
-  return seededShuffle(GUESS_PLACES, rng).slice(0, Math.min(count, GUESS_PLACES.length));
+  const pool = getGuessPlacePool(selectedCategories);
+  return seededShuffle(pool, rng).slice(0, Math.min(count, pool.length));
 }
 
 export function isGuessPlaceCorrect(
@@ -665,12 +591,14 @@ export function isGuessPlaceCorrect(
 
 export function filterGuessPlaceSuggestions(
   query: string,
-  limit = 6
+  limit = 6,
+  selectedCategories?: string[]
 ): GuessPlaceItem[] {
   const norm = normalizeArabicWord(query, { stripAl: false });
   if (!norm) return [];
   const stemmed = normalizeArabicWord(query, { stripAl: true });
-  const matches = GUESS_PLACES.filter((place) => {
+  const pool = getGuessPlacePool(selectedCategories);
+  const matches = pool.filter((place) => {
     const canon = normalizeArabicWord(place.canonicalName, { stripAl: false });
     const canonStem = normalizeArabicWord(place.canonicalName, { stripAl: true });
     if (canon.includes(norm) || (stemmed && canonStem.includes(stemmed))) return true;
@@ -692,9 +620,23 @@ export const FACT_OR_RUMOR_STREAK_BONUS = 5;
 
 export function buildFactOrRumorDeck(
   rng: () => number,
-  count: number
+  count: number,
+  selectedPacks?: string[]
 ): FactOrRumorItem[] {
-  return seededShuffle(FACT_OR_RUMOR_ITEMS, rng).slice(0, Math.min(count, FACT_OR_RUMOR_ITEMS.length));
+  const activePacks = selectedPacks && selectedPacks.length > 0 ? new Set(selectedPacks) : null;
+  const filtered = activePacks
+    ? FACT_OR_RUMOR_ITEMS.filter((item) => activePacks.has(mapFactOrRumorTopicToPack(item.topic)))
+    : FACT_OR_RUMOR_ITEMS;
+  const primary = seededShuffle(filtered, rng);
+  if (primary.length >= count) {
+    return primary.slice(0, count);
+  }
+  const usedIds = new Set(primary.map((i) => i.id));
+  const extra = seededShuffle(
+    FACT_OR_RUMOR_ITEMS.filter((item) => !usedIds.has(item.id)),
+    rng
+  );
+  return [...primary, ...extra].slice(0, Math.min(count, FACT_OR_RUMOR_ITEMS.length));
 }
 
 export function scoreFactOrRumorAnswer(
@@ -754,7 +696,7 @@ export function resolveDuelWinner(
     return { winnerId: 'draw', reason: 'draw' };
   }
 
-  // Score-based games (2048, Chimp, Simon, Stroop, Millionaire, GuessPlace, FactOrRumor)
+  // Score-based games (Chimp, Simon, Stroop, Millionaire, GuessPlace, FactOrRumor)
   if (challenger.score > opponent.score) return { winnerId: challengerId, reason: 'normal' };
   if (opponent.score > challenger.score) return { winnerId: opponentId, reason: 'normal' };
 

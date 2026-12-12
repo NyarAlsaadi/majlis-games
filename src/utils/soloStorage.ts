@@ -14,7 +14,6 @@ export function createEmptySoloStats(): SoloStatsMap {
   return {
     wordle: EMPTY_ENTRY(),
     sudoku: EMPTY_ENTRY(),
-    dallah_2048: EMPTY_ENTRY(),
     chimp_test: EMPTY_ENTRY(),
     simon_says: EMPTY_ENTRY(),
     stroop: EMPTY_ENTRY(),

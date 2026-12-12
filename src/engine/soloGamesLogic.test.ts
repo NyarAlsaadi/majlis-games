@@ -7,6 +7,12 @@ import {
 import { MILLIONAIRE_QUESTIONS } from '../shared/datasets/millionaireQuestions';
 import { GUESS_PLACES } from '../shared/datasets/guessPlaces';
 import { FACT_OR_RUMOR_ITEMS } from '../shared/datasets/factOrRumor';
+import {
+  FACT_OR_RUMOR_PACKS,
+  MILLIONAIRE_PACKS,
+  mapFactOrRumorTopicToPack,
+  mapMillionaireCategoryToPack
+} from '../shared/categoryPacks';
 import { mulberry32 } from '../utils/seededRandom';
 import {
   autoClearPencilNotes,
@@ -14,7 +20,6 @@ import {
   buildGuessPlaceDeck,
   buildMillionaireRun,
   countSudokuSolutions,
-  create2048Board,
   evaluateWordleGuess,
   filterGuessPlaceSuggestions,
   generateChimpTiles,
@@ -24,7 +29,6 @@ import {
   getMillionaireFiftyFiftyEliminated,
   getMillionaireSafeHaven,
   getSimonTempoMs,
-  has2048Moves,
   isGuessPlaceCorrect,
   isSudokuCompleteAndValid,
   isValidWordleGuess,
@@ -32,15 +36,14 @@ import {
   pickWordleTarget,
   resolveDuelWinner,
   scoreFactOrRumorAnswer,
-  slide2048Board,
   SUDOKU_EMPTY_COUNTS
 } from './soloGamesLogic';
 
 const ARABIC_28_RE = /^[ابتثجحخدذرزسشصضطظعغفقكلمنهوي]{5}$/;
 
-test('datasets meet minimum sizes and structural invariants', () => {
-  assert.ok(WORDLE_TARGETS.length >= 400, `Expected >=400 targets, got ${WORDLE_TARGETS.length}`);
-  assert.ok(WORDLE_DICTIONARY.length >= 1500, `Expected >=1500 dict words, got ${WORDLE_DICTIONARY.length}`);
+test('datasets meet expanded minimum sizes, category coverage, and structural invariants', () => {
+  assert.ok(WORDLE_TARGETS.length >= 700, `Expected >=700 targets, got ${WORDLE_TARGETS.length}`);
+  assert.ok(WORDLE_DICTIONARY.length >= 2000, `Expected >=2000 dict words, got ${WORDLE_DICTIONARY.length}`);
   for (const w of WORDLE_TARGETS) {
     assert.ok(ARABIC_28_RE.test(w), `Invalid Wordle target: ${w}`);
     assert.ok(isValidWordleGuess(w), `Target missing from dictionary: ${w}`);
@@ -49,26 +52,40 @@ test('datasets meet minimum sizes and structural invariants', () => {
     assert.ok(ARABIC_28_RE.test(w), `Invalid Wordle dict entry: ${w}`);
   }
 
-  assert.ok(MILLIONAIRE_QUESTIONS.length >= 200, `Expected >=200 millionaire Qs`);
-  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 1).length >= 60);
-  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 2).length >= 60);
-  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 3).length >= 60);
+  assert.ok(MILLIONAIRE_QUESTIONS.length >= 260, `Expected >=260 millionaire Qs, got ${MILLIONAIRE_QUESTIONS.length}`);
+  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 1).length >= 80);
+  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 2).length >= 80);
+  assert.ok(MILLIONAIRE_QUESTIONS.filter((q) => q.tier === 3).length >= 80);
   for (const q of MILLIONAIRE_QUESTIONS) {
     assert.equal(q.options.length, 4);
     assert.ok(q.correctIndex >= 0 && q.correctIndex <= 3);
   }
+  for (const pack of MILLIONAIRE_PACKS) {
+    const count = MILLIONAIRE_QUESTIONS.filter((q) => mapMillionaireCategoryToPack(q.category) === pack.id).length;
+    assert.ok(count >= 10, `Millionaire pack ${pack.id} should have >= 10 Qs, got ${count}`);
+  }
 
-  assert.ok(GUESS_PLACES.length >= 120, `Expected >=120 guess places, got ${GUESS_PLACES.length}`);
+  assert.ok(GUESS_PLACES.length >= 410, `Expected >=410 guess places, got ${GUESS_PLACES.length}`);
+  for (const cat of ['countries', 'football', 'saudi_gulf', 'history', 'cinema'] as const) {
+    assert.ok(
+      GUESS_PLACES.filter((p) => p.category === cat).length >= 60,
+      `Expected >=60 places in category ${cat}`
+    );
+  }
   for (const p of GUESS_PLACES) {
     assert.equal(p.clues.length, 5);
     assert.ok(p.canonicalName.trim().length > 0);
   }
 
-  assert.ok(FACT_OR_RUMOR_ITEMS.length >= 200, `Expected >=200 fact/rumor items`);
-  assert.ok(FACT_OR_RUMOR_ITEMS.filter((x) => x.isFact).length >= 100);
-  assert.ok(FACT_OR_RUMOR_ITEMS.filter((x) => !x.isFact).length >= 100);
+  assert.ok(FACT_OR_RUMOR_ITEMS.length >= 260, `Expected >=260 fact/rumor items, got ${FACT_OR_RUMOR_ITEMS.length}`);
+  assert.ok(FACT_OR_RUMOR_ITEMS.filter((x) => x.isFact).length >= 120);
+  assert.ok(FACT_OR_RUMOR_ITEMS.filter((x) => !x.isFact).length >= 120);
   for (const item of FACT_OR_RUMOR_ITEMS) {
     assert.ok(item.explanation.trim().length > 8);
+  }
+  for (const pack of FACT_OR_RUMOR_PACKS) {
+    const count = FACT_OR_RUMOR_ITEMS.filter((item) => mapFactOrRumorTopicToPack(item.topic) === pack.id).length;
+    assert.ok(count >= 15, `Fact/Rumor pack ${pack.id} should have >= 15 items, got ${count}`);
   }
 });
 
@@ -143,32 +160,6 @@ test('Sudoku generator produces unique-solution boards rapidly for all difficult
   assert.deepEqual(updated[40], [5, 7]); // unrelated cell untouched
 });
 
-test('Dallah 2048 merges once per move, tracks score, and detects game over cleanly', () => {
-  const initial = create2048Board(mulberry32(77));
-  assert.equal(initial.filter((v) => v > 0).length, 2);
-
-  // [2, 2, 2, 2] sliding left must produce [4, 4, 0, 0] (+8 pts), NEVER [8, 0, 0, 0]
-  const board = [
-    2, 2, 2, 2,
-    4, 0, 4, 8,
-    0, 0, 0, 0,
-    2, 4, 8, 16
-  ];
-  const res = slide2048Board(board, 'left');
-  assert.equal(res.moved, true);
-  assert.equal(res.scoreGained, 8 + 8);
-  assert.deepEqual(res.board.slice(0, 4), [4, 4, 0, 0]);
-  assert.deepEqual(res.board.slice(4, 8), [8, 8, 0, 0]);
-
-  const stuckBoard = [
-    2, 4, 2, 4,
-    4, 2, 4, 2,
-    2, 4, 2, 4,
-    4, 2, 4, 2
-  ];
-  assert.equal(has2048Moves(stuckBoard), false);
-  assert.equal(has2048Moves(board), true);
-});
 
 test('Chimp, Simon tempo, and Stroop 100% mismatch invariants hold', () => {
   const chimp = generateChimpTiles(12, mulberry32(101));
@@ -220,7 +211,36 @@ test('Millionaire run, 50:50 lifeline, GuessPlace matching, and FactOrRumor scor
   assert.deepEqual(s3, { points: 0, nextStreak: 0 });
 });
 
-test('resolveDuelWinner enforces fair win, tiebreakers, draw, and disconnect forfeit', () => {
+test('Category selectors filter GuessPlace, Millionaire, and FactOrRumor runs cleanly', () => {
+  const footballDeck = buildGuessPlaceDeck(mulberry32(202), 10, ['football']);
+  assert.equal(footballDeck.length, 10);
+  assert.ok(footballDeck.every((item) => item.category === 'football'));
+
+  const cinemaDeck = buildGuessPlaceDeck(mulberry32(202), 8, ['cinema']);
+  assert.equal(cinemaDeck.length, 8);
+  assert.ok(cinemaDeck.every((item) => item.category === 'cinema'));
+
+  const mixedDeck = buildGuessPlaceDeck(mulberry32(202), 30, ['all']);
+  assert.ok(new Set(mixedDeck.map((p) => p.category)).size >= 3);
+
+  const footballSuggestions = filterGuessPlaceSuggestions('ال', 20, ['football']);
+  assert.ok(footballSuggestions.length > 0);
+  assert.ok(footballSuggestions.every((p) => p.category === 'football'));
+  assert.equal(
+    filterGuessPlaceSuggestions('مكة', 6, ['football']).some((p) => p.id === 'makkah'),
+    false
+  );
+
+  const geoRun = buildMillionaireRun(mulberry32(505), ['geography']);
+  assert.equal(geoRun.questions.length, 15);
+  assert.ok(geoRun.questions.filter((q) => mapMillionaireCategoryToPack(q.category) === 'geography').length >= 10);
+
+  const spaceFacts = buildFactOrRumorDeck(mulberry32(606), 10, ['space']);
+  assert.equal(spaceFacts.length, 10);
+  assert.ok(spaceFacts.every((item) => mapFactOrRumorTopicToPack(item.topic) === 'space'));
+});
+
+test('resolveDuelWinner enforces fair win, surrender defeat, tiebreakers, draw, and disconnect forfeit', () => {
   // Wordle fewer attempts wins
   const wRes = resolveDuelWinner(
     'wordle',
@@ -231,7 +251,27 @@ test('resolveDuelWinner enforces fair win, tiebreakers, draw, and disconnect for
   );
   assert.deepEqual(wRes, { winnerId: 'p1', reason: 'normal' });
 
-  // Sudoku faster solve wins
+  // Wordle surrender (won: false, score: 0) loses to opponent who solved (won: true)
+  const wSurrender = resolveDuelWinner(
+    'wordle',
+    'p1',
+    { stageLabel: 'استسلم 🏳️', score: 0, finished: true, won: false, tieValue: -100, elapsedMs: 15000 },
+    'p2',
+    { stageLabel: '٥/٦', score: 65, finished: true, won: true, tieValue: -5, elapsedMs: 40000 }
+  );
+  assert.deepEqual(wSurrender, { winnerId: 'p2', reason: 'normal' });
+
+  // Wordle mutual surrender / fail ends in draw
+  const wBothSurrender = resolveDuelWinner(
+    'wordle',
+    'p1',
+    { stageLabel: 'استسلم 🏳️', score: 0, finished: true, won: false, tieValue: -100, elapsedMs: 15000 },
+    'p2',
+    { stageLabel: 'استسلم 🏳️', score: 0, finished: true, won: false, tieValue: -100, elapsedMs: 20000 }
+  );
+  assert.deepEqual(wBothSurrender, { winnerId: 'draw', reason: 'draw' });
+
+  // Sudoku faster solve wins; higher partial score breaks dual-surrender tie
   const sRes = resolveDuelWinner(
     'sudoku',
     'p1',
@@ -240,6 +280,15 @@ test('resolveDuelWinner enforces fair win, tiebreakers, draw, and disconnect for
     { stageLabel: 'مكتملة', score: 100, finished: true, won: true, tieValue: -65000, elapsedMs: 65000 }
   );
   assert.deepEqual(sRes, { winnerId: 'p2', reason: 'normal' });
+
+  const sSurrender = resolveDuelWinner(
+    'sudoku',
+    'p1',
+    { stageLabel: 'استسلم 🏳️', score: 12, finished: true, won: false, tieValue: -9999999, elapsedMs: 30000 },
+    'p2',
+    { stageLabel: 'استسلم 🏳️', score: 24, finished: true, won: false, tieValue: -9999999, elapsedMs: 35000 }
+  );
+  assert.deepEqual(sSurrender, { winnerId: 'p2', reason: 'normal' });
 
   // Disconnect forfeit overrides progress
   const forfeitRes = resolveDuelWinner(
@@ -276,21 +325,28 @@ test('HostGameEngine handles in-lobby 1v1 duel create, accept, progress sync, wi
   assert.equal(joinRes.ok, true);
   const p2Id = joinRes.snapshot!.myPlayerId;
 
-  // Create pending duel
+  // Create pending duel with selectedCategories
   let createOk = false;
-  engine.handleAction('h1', 'duel:create', { gameId: 'stroop', opponentId: p2Id }, (r) => {
-    createOk = r.ok;
-  });
+  engine.handleAction(
+    'h1',
+    'duel:create',
+    { gameId: 'guess_place', opponentId: p2Id, selectedCategories: ['football'] },
+    (r) => {
+      createOk = r.ok;
+    }
+  );
   assert.equal(createOk, true);
   let snap = engine.buildSnapshot('h1');
   assert.equal(snap.activeDuel?.status, 'pending');
-  assert.equal(snap.activeDuel?.gameId, 'stroop');
+  assert.equal(snap.activeDuel?.gameId, 'guess_place');
+  assert.deepEqual(snap.activeDuel?.selectedCategories, ['football']);
 
-  // Opponent accepts -> active with matchSeed
+  // Opponent accepts -> active with matchSeed and preserves selectedCategories
   engine.handleAction(p2Id, 'duel:accept', {});
   snap = engine.buildSnapshot('h1');
   assert.equal(snap.activeDuel?.status, 'active');
   assert.ok(typeof snap.activeDuel?.matchSeed === 'number');
+  assert.deepEqual(snap.activeDuel?.selectedCategories, ['football']);
 
   // Progress updates resolve winner when both finish
   engine.handleAction('h1', 'duel:progress', {

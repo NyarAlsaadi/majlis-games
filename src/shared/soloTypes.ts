@@ -1,7 +1,6 @@
 export type SoloGameId =
   | 'wordle'
   | 'sudoku'
-  | 'dallah_2048'
   | 'chimp_test'
   | 'simon_says'
   | 'stroop'
@@ -37,15 +36,6 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
     modeNote: 'سهل · متوسط · صعب',
     duelSummary: 'نفس الشبكة — من ينهيها أولاً بأقل من ٣ أخطاء يفوز',
     accent: 'sky'
-  },
-  {
-    id: 'dallah_2048',
-    title: 'دمج الدلال',
-    subtitle: 'ادمج عناصر الضيافة حتى تصل إلى الدلة الذهبية ٢٠٤٨',
-    categoryLabel: 'أحاجي سريعة',
-    modeNote: 'فردي أو سباق ٩٠ث',
-    duelSummary: 'سباق ٩٠ ثانية بنفس التوزيع — أعلى مجموع نقاط يفوز',
-    accent: 'amber'
   },
   {
     id: 'chimp_test',
@@ -85,11 +75,11 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
   },
   {
     id: 'guess_place',
-    title: 'خمّن الدولة أو المدينة',
-    subtitle: 'اكتشف الدولة أو المدينة من ٥ تلميحات متدرجة',
-    categoryLabel: 'جغرافيا ومعلومات',
-    modeNote: '٥ جولات متدرجة',
-    duelSummary: '٥ دول/مدن متطابقة — أعلى مجموع نقاط يفوز',
+    title: 'خمن الدولة واللاعب',
+    subtitle: 'خمن دولاً ولاعبي كرة قدم ومعالم وتاريخاً وسينما من ٥ تلميحات',
+    categoryLabel: 'موسوعة وتخمين',
+    modeNote: '٦ فئات · ٥ جولات',
+    duelSummary: '٥ جولات متطابقة حسب الفئة المختارة — أعلى مجموع نقاط يفوز',
     accent: 'teal'
   },
   {
@@ -121,6 +111,7 @@ export interface LobbyDuelState {
   gameId: SoloGameId;
   matchSeed: number;
   difficulty?: SudokuDifficulty;
+  selectedCategories?: string[];
   challengerId: string;
   challengerName: string;
   challengerAvatar: string;

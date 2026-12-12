@@ -1,14 +1,50 @@
+import type { GuessPlaceCategoryId } from '../categoryPacks';
+import { GUESS_PLACES_FOOTBALL } from './guessPlacesFootball';
+import { GUESS_PLACES_GULF } from './guessPlacesGulf';
+import { GUESS_PLACES_HISTORY } from './guessPlacesHistory';
+import { GUESS_PLACES_CINEMA } from './guessPlacesCinema';
+
 export interface GuessPlaceItem {
   id: string;
   canonicalName: string;
-  kind: 'دولة' | 'مدينة';
+  category: Exclude<GuessPlaceCategoryId, 'all'>;
+  kind: 'دولة' | 'مدينة' | 'معلم' | 'نادي' | 'لاعب' | 'شخصية' | 'فيلم' | 'مسلسل';
   region: string;
   acceptedAliases: string[];
+  summary?: string;
   /** Ordered strictly from hardest/broadest (100 pts) -> easiest/obvious (20 pts) */
   clues: [string, string, string, string, string];
 }
 
-export const GUESS_PLACES: GuessPlaceItem[] = [
+const GULF_PLACE_IDS = new Set([
+  'saudi_arabia',
+  'uae',
+  'kuwait',
+  'qatar',
+  'oman',
+  'bahrain',
+  'riyadh',
+  'jeddah',
+  'makkah',
+  'madinah',
+  'abha',
+  'dubai',
+  'abudhabi',
+  'doha',
+  'muscat',
+  'dubai_sharjah',
+  'kuwait_city',
+  'manama',
+  'salalah',
+  'taif',
+  'khobar',
+  'alula',
+  'dammam',
+  'diriyah',
+  'tabuk'
+]);
+
+const BASE_GUESS_PLACES: Array<Omit<GuessPlaceItem, 'category'>> = [
   // دول عربية وإسلامية وآسيوية
   {
     id: 'saudi_arabia',
@@ -2534,4 +2570,17 @@ export const GUESS_PLACES: GuessPlaceItem[] = [
       'تتبع اليوم جمهورية تنزانيا.'
     ]
   }
+];
+
+export const GUESS_PLACES: GuessPlaceItem[] = [
+  ...BASE_GUESS_PLACES.map((item) => ({
+    ...item,
+    category: (GULF_PLACE_IDS.has(item.id)
+      ? 'saudi_gulf'
+      : 'countries') as Exclude<GuessPlaceCategoryId, 'all'>
+  })),
+  ...GUESS_PLACES_FOOTBALL,
+  ...GUESS_PLACES_GULF,
+  ...GUESS_PLACES_HISTORY,
+  ...GUESS_PLACES_CINEMA
 ];

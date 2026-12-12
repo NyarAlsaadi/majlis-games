@@ -66,6 +66,13 @@ import { CATEGORIES_LETTERS, CATEGORIES_STOP_LIST } from '../shared/datasets/cat
 import { CHESS_CLOCK_PROMPTS } from '../shared/datasets/chessClock.ts';
 import { POISON_HONEY_ITEMS } from '../shared/datasets/poisonHoney.ts';
 import { normalizeNumericInput, parseNormalizedNumber, sanitizeNumericField } from '../utils/digits.ts';
+import {
+  CHESS_CLOCK_PACKS,
+  CONVINCING_LIE_PACKS,
+  TABOO_PACKS,
+  TIME_BOMB_PACKS,
+  mapRawCategoryToPack
+} from '../shared/categoryPacks.ts';
 import { GAMES_META, type RoomClientSnapshot } from '../shared/types.ts';
 
 test('all 15 games metadata, 3 lobby categories, and all datasets meet uniqueness and size requirements', () => {
@@ -78,18 +85,43 @@ test('all 15 games metadata, 3 lobby categories, and all datasets meet uniquenes
   assert.equal(GAMES_META.some((g) => (g.id as string) === 'whisper_chain'), false);
 
   assert.ok(NOSEY_QUESTIONS.length >= 125);
-  assert.ok(CONVINCING_LIES.length >= 100);
-  assert.ok(FREQUENCY_SPECTRUMS.length >= 125);
-  assert.ok(TABOO_CARDS.length >= 125);
-  assert.ok(TIME_BOMB_PROMPTS.length >= 125);
+  assert.ok(CONVINCING_LIES.length >= 165, `Expected >=165 convincing lies, got ${CONVINCING_LIES.length}`);
+  assert.ok(FREQUENCY_SPECTRUMS.length >= 170, `Expected >=170 frequency spectrums, got ${FREQUENCY_SPECTRUMS.length}`);
+  assert.ok(TABOO_CARDS.length >= 170, `Expected >=170 taboo cards, got ${TABOO_CARDS.length}`);
+  assert.ok(TIME_BOMB_PROMPTS.length >= 170, `Expected >=170 time bomb prompts, got ${TIME_BOMB_PROMPTS.length}`);
   assert.ok(CODENAMES_WORDS.length >= 300);
-  assert.ok(HERD_MENTALITY_PROMPTS.length >= 125);
+  assert.ok(HERD_MENTALITY_PROMPTS.length >= 170, `Expected >=170 herd prompts, got ${HERD_MENTALITY_PROMPTS.length}`);
   assert.ok(MIND_READER_PROMPTS.length >= 125);
   assert.equal(CATEGORIES_STOP_LIST.length, 14);
   assert.ok(CATEGORIES_LETTERS.length >= 20);
-  assert.ok(CHESS_CLOCK_PROMPTS.length >= 125);
+  assert.ok(CHESS_CLOCK_PROMPTS.length >= 170, `Expected >=170 chess clock prompts, got ${CHESS_CLOCK_PROMPTS.length}`);
   assert.ok(POISON_HONEY_ITEMS.length >= 125);
   assert.equal(COURT_CASES_POOL.length, 105);
+
+  for (const pack of TABOO_PACKS) {
+    assert.ok(
+      TABOO_CARDS.filter((c) => mapRawCategoryToPack(c.category, TABOO_PACKS) === pack.id).length >= 10,
+      `Taboo pack ${pack.id} has fewer than 10 cards`
+    );
+  }
+  for (const pack of TIME_BOMB_PACKS) {
+    assert.ok(
+      TIME_BOMB_PROMPTS.filter((c) => mapRawCategoryToPack(c.category, TIME_BOMB_PACKS) === pack.id).length >= 10,
+      `TimeBomb pack ${pack.id} has fewer than 10 prompts`
+    );
+  }
+  for (const pack of CHESS_CLOCK_PACKS) {
+    assert.ok(
+      CHESS_CLOCK_PROMPTS.filter((c) => mapRawCategoryToPack(c.category, CHESS_CLOCK_PACKS) === pack.id).length >= 10,
+      `ChessClock pack ${pack.id} has fewer than 10 prompts`
+    );
+  }
+  for (const pack of CONVINCING_LIE_PACKS) {
+    assert.ok(
+      CONVINCING_LIES.filter((c) => mapRawCategoryToPack(c.category, CONVINCING_LIE_PACKS) === pack.id).length >= 10,
+      `ConvincingLie pack ${pack.id} has fewer than 10 items`
+    );
+  }
 
   assert.equal(new Set(NOSEY_QUESTIONS.map((q) => q.id)).size, NOSEY_QUESTIONS.length);
   assert.equal(new Set(CONVINCING_LIES.map((q) => q.id)).size, CONVINCING_LIES.length);
@@ -767,5 +799,85 @@ test('digit utilities and photo no-streak queue work reliably', () => {
   assert.equal(queue.length, 6);
   for (let i = 1; i < queue.length; i++) {
     assert.notEqual(queue[i].ownerId, queue[i - 1].ownerId);
+  }
+});
+
+test('HostGameEngine room:set_game_categories filters drawn Taboo, TimeBomb, ChessClock, and ConvincingLie items accurately', (t) => {
+  const engine = new HostGameEngine(
+    { roomCode: 'CATS', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
+    { sendToPlayer: () => {}, onHistorySync: () => {} }
+  );
+  t.after(() => engine.destroy());
+
+  const hostId = engine.getRoom().hostId;
+  for (let i = 1; i <= 4; i++) {
+    engine.handleJoin(`p${i}`, `لاعب ${i}`, '🦊');
+  }
+
+  // 1. Taboo category selection syncs to snapshot and draws only from selected pack
+  engine.handleAction(hostId, 'game:start', { gameId: 'taboo' });
+  engine.handleAction(hostId, 'room:set_game_categories', {
+    gameId: 'taboo',
+    categories: ['طعام ومطبخ']
+  });
+  let snap = engine.buildSnapshot(hostId);
+  assert.deepEqual(snap.selectedGameCategories, ['طعام ومطبخ']);
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  engine.handleAction(hostId, 'taboo:start_round', {});
+  const tabooState = engine.getRoom().gameState;
+  assert.equal(tabooState?.gameId, 'taboo');
+  if (tabooState?.gameId === 'taboo') {
+    const drawnCard = TABOO_CARDS.find((c) => c.id === tabooState.currentCard?.id);
+    assert.ok(drawnCard);
+    assert.equal(mapRawCategoryToPack(drawnCard.category, TABOO_PACKS), 'طعام ومطبخ');
+  }
+
+  // 2. Time Bomb category selection
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'time_bomb' });
+  engine.handleAction(hostId, 'room:set_game_categories', {
+    gameId: 'time_bomb',
+    categories: ['رياضة']
+  });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const tbState = engine.getRoom().gameState;
+  assert.equal(tbState?.gameId, 'time_bomb');
+  if (tbState?.gameId === 'time_bomb') {
+    const promptItem = TIME_BOMB_PROMPTS.find((p) => p.id === tbState.promptId);
+    assert.ok(promptItem);
+    assert.equal(mapRawCategoryToPack(promptItem.category, TIME_BOMB_PACKS), 'رياضة');
+  }
+
+  // 3. Chess Clock category selection
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'chess_clock' });
+  engine.handleAction(hostId, 'room:set_game_categories', {
+    gameId: 'chess_clock',
+    categories: ['علوم']
+  });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  engine.handleAction(hostId, 'chess:start_round', {});
+  const ccState = engine.getRoom().gameState;
+  assert.equal(ccState?.gameId, 'chess_clock');
+  if (ccState?.gameId === 'chess_clock') {
+    const promptItem = CHESS_CLOCK_PROMPTS.find((p) => p.text === ccState.prompt);
+    assert.ok(promptItem);
+    assert.equal(mapRawCategoryToPack(promptItem.category, CHESS_CLOCK_PACKS), 'علوم');
+  }
+
+  // 4. Convincing Lie category selection
+  engine.handleAction(hostId, 'host:end_game', {});
+  engine.handleAction(hostId, 'game:start', { gameId: 'convincing_lie' });
+  engine.handleAction(hostId, 'room:set_game_categories', {
+    gameId: 'convincing_lie',
+    categories: ['مثل شعبي']
+  });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  const clState = engine.getRoom().gameState;
+  assert.equal(clState?.gameId, 'convincing_lie');
+  if (clState?.gameId === 'convincing_lie') {
+    const lieItem = CONVINCING_LIES.find((c) => c.prompt === clState.prompt);
+    assert.ok(lieItem);
+    assert.equal(mapRawCategoryToPack(lieItem.category, CONVINCING_LIE_PACKS), 'مثل شعبي');
   }
 });
