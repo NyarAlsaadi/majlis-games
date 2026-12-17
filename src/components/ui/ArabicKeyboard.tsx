@@ -96,7 +96,7 @@ export function ArabicKeyboard({
     <div
       dir="rtl"
       data-testid="ios-arabic-keyboard"
-      className="mx-auto w-full max-w-xl select-none space-y-1.5 rounded-t-2xl border-t border-white/10 bg-[#1c1c1e]/95 px-1.5 pt-2 pb-safe sm:rounded-2xl sm:border sm:border-white/10 sm:p-2 backdrop-blur-md"
+      className="mx-auto w-full max-w-xl select-none space-y-1.5 rounded-t-2xl border-t border-white/10 bg-[#1c1c1e] px-1.5 pt-2 pb-safe sm:rounded-2xl sm:border sm:border-white/10 sm:p-2"
     >
       {/* Row 1: 11 equal keys */}
       <div className="grid grid-cols-11 gap-1 sm:gap-1.5">

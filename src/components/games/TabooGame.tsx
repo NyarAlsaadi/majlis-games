@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeftRight, Bell, Check, Play, Shuffle, SkipForward, Users } from 'lucide-react';
+import { ArrowLeftRight, Bell, Check, Lock, Play, Shuffle, SkipForward, Unlock, Users } from 'lucide-react';
 import type { RoomClientSnapshot, TabooClientState } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import { feedbackBuzzer, feedbackSuccess } from '../../utils/soundHaptics';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -30,9 +31,11 @@ export function TabooGame({
   const isHost = room.hostId === room.myPlayerId;
   const [swapError, setSwapError] = useState<string | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
+  const [cardHidden, setCardHidden] = useState(false);
 
   useEffect(() => {
     setSwapError(null);
+    setCardHidden(false);
   }, [state.phase, room.currentRound]);
 
   useEffect(() => {
@@ -215,28 +218,47 @@ export function TabooGame({
           {(state.isDescriber || state.isOpponent) && state.card ? (
             <div className="space-y-4">
               <div className="rounded-xl bg-slate-950/60 p-5 text-center">
-                <p className="text-xs font-bold text-slate-400">
-                  {state.isDescriber ? 'الكلمة المطلوب شرحها' : 'راقب نطق الشارح بدقة!'}
-                </p>
-                <h2 className="mt-2 text-3xl font-extrabold text-white sm:text-4xl">
-                  {state.card.word}
-                </h2>
-
-                <div className="mt-5 border-t border-slate-800 pt-4">
-                  <p className="mb-2.5 text-xs font-extrabold text-rose-400">
-                    الكلمات الممنوعة 🚫
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-400">
+                    {state.isDescriber ? 'الكلمة المطلوب شرحها' : 'راقب نطق الشارح بدقة!'}
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {state.card.forbidden.map((word, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl bg-slate-900/90 px-3 py-2.5 text-sm font-extrabold text-rose-200"
-                      >
-                        {word}
-                      </div>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCardHidden((prev) => !prev)}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-slate-200 hover:border-amber-400"
+                  >
+                    {cardHidden ? <Unlock className="h-3.5 w-3.5 text-amber-400" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
+                    <span>{cardHidden ? 'إظهار البطاقة' : '🔒 إخفاء'}</span>
+                  </button>
                 </div>
+
+                {cardHidden ? (
+                  <div className="mt-4 rounded-xl border border-dashed border-slate-800 bg-slate-900/60 py-8 text-xs font-bold text-slate-400">
+                    🔒 تم إخفاء البطاقة عن الموجودين حولك
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="mt-2 text-3xl font-extrabold text-white sm:text-4xl">
+                      {state.card.word}
+                    </h2>
+
+                    <div className="mt-5 border-t border-slate-800 pt-4">
+                      <p className="mb-2.5 text-xs font-extrabold text-rose-400">
+                        الكلمات الممنوعة 🚫
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {state.card.forbidden.map((word, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl bg-slate-900/90 px-3 py-2.5 text-sm font-extrabold text-rose-200"
+                          >
+                            {word}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {state.isDescriber ? (
@@ -244,13 +266,12 @@ export function TabooGame({
                   <button
                     type="button"
                     onClick={() => {
-                      soundFX.playSuccess();
-                      triggerHaptic(35);
+                      feedbackSuccess();
                       onCorrect();
                     }}
-                    className="flex min-h-[52px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-3.5 text-base font-extrabold text-slate-950 hover:bg-emerald-400 sm:col-span-2"
+                    className="flex min-h-[92px] items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-emerald-500 px-5 py-4 text-xl font-black text-slate-950 transition-transform active:scale-[0.98] hover:bg-emerald-400 sm:col-span-2"
                   >
-                    <Check className="h-5 w-5" />
+                    <Check className="h-6 w-6" />
                     <span>كلمة صح ✅</span>
                   </button>
                   <button
@@ -262,7 +283,7 @@ export function TabooGame({
                       triggerHaptic(20);
                       onSkip();
                     }}
-                    className="flex min-h-[52px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950/70 px-4 text-sm font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45 tabular-nums"
+                    className="flex min-h-[60px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-slate-700 bg-slate-950/70 px-4 text-sm font-extrabold text-slate-200 hover:border-amber-400 disabled:opacity-45 tabular-nums sm:min-h-[92px]"
                   >
                     <SkipForward className="h-4 w-4" />
                     <span>تخطي ({state.skipsUsed}/{state.maxSkips})</span>
@@ -274,13 +295,12 @@ export function TabooGame({
                   disabled={buzzerCooldown}
                   onClick={async () => {
                     if (buzzerCooldown) return;
-                    soundFX.playBuzzer();
-                    triggerHaptic(45);
+                    feedbackBuzzer();
                     await onBuzz();
                   }}
-                  className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-rose-500 px-6 py-3.5 text-base font-extrabold text-white transition-colors hover:bg-rose-400 disabled:opacity-50"
+                  className="flex min-h-[88px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-2xl bg-rose-500 px-6 py-4 text-xl font-black text-white transition-transform active:scale-[0.98] hover:bg-rose-400 disabled:opacity-50"
                 >
-                  <Bell className="h-5 w-5" />
+                  <Bell className="h-6 w-6" />
                   <span>{buzzerCooldown ? 'تم تسجيل المخالفة...' : 'زمارة المخالفة! 🚨'}</span>
                 </button>
               )}

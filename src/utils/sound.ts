@@ -95,7 +95,14 @@ class WebAudioFX {
     return this.ctx;
   }
 
-  private tone(freq: number, duration: number, type: OscillatorType = 'sine', gainVal = 0.08, delay = 0): void {
+  private tone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    gainVal = 0.08,
+    delay = 0,
+    endFreq?: number
+  ): void {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
@@ -103,6 +110,9 @@ class WebAudioFX {
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
+    if (endFreq && endFreq > 0) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    }
     gain.gain.setValueAtTime(gainVal, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
@@ -112,12 +122,30 @@ class WebAudioFX {
   }
 
   public playTick(): void {
-    this.tone(880, 0.06, 'triangle', 0.05);
+    this.tone(880, 0.055, 'triangle', 0.05);
+  }
+
+  public playClockSwitch(): void {
+    // Crisp mechanical chess-clock toggle click
+    this.tone(1280, 0.03, 'square', 0.06, 0, 520);
+    this.tone(640, 0.045, 'triangle', 0.07, 0.02, 320);
+  }
+
+  public playLockClick(): void {
+    // Metallic vault tumbler latch click
+    this.tone(1520, 0.035, 'triangle', 0.07, 0, 920);
+    this.tone(2100, 0.025, 'sine', 0.045, 0.022);
+  }
+
+  public playFreezeChime(): void {
+    // Gentle descending chime when round freezes / time's up
+    this.tone(880, 0.14, 'sine', 0.08, 0);
+    this.tone(659.25, 0.22, 'sine', 0.07, 0.09);
   }
 
   public playBuzzer(): void {
-    this.tone(185, 0.24, 'sawtooth', 0.12, 0);
-    this.tone(145, 0.28, 'sawtooth', 0.12, 0.12);
+    this.tone(190, 0.18, 'sawtooth', 0.1, 0, 155);
+    this.tone(145, 0.24, 'sawtooth', 0.1, 0.11, 115);
   }
 
   public playExplosion(): void {
@@ -132,8 +160,9 @@ class WebAudioFX {
   }
 
   public playGavel(): void {
-    this.tone(130, 0.14, 'square', 0.14, 0);
-    this.tone(95, 0.18, 'triangle', 0.16, 0.08);
+    // Warm wooden courtroom gavel double-knock
+    this.tone(148, 0.09, 'triangle', 0.16, 0, 76);
+    this.tone(132, 0.13, 'triangle', 0.15, 0.11, 68);
   }
 
   public playReveal(): void {

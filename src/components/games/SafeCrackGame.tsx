@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Check, KeyRound, Lock, Play, Shuffle, Trophy } from 'lucide-react';
+import { Check, ClipboardList, KeyRound, Lock, Play, Shuffle, Trophy, Unlock } from 'lucide-react';
 import type { RoomClientSnapshot, SafeCrackClientState, SafeCrackTeam } from '../../shared/types';
 import { normalizeDigits } from '../../utils/digits';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import { feedbackLockClick } from '../../utils/soundHaptics';
+import {
+  loadSafeCrackNotes,
+  saveSafeCrackNotes,
+  type SafeCrackLocalNotes,
+  type SafeDigitMark
+} from '../../utils/storage';
 import { NumericKeypad } from '../ui/NumericKeypad';
 
 interface Props {
@@ -29,12 +36,31 @@ export function SafeCrackGame({
   const [guessInput, setGuessInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cluesHidden, setCluesHidden] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpad, setScratchpad] = useState<SafeCrackLocalNotes>(() =>
+    loadSafeCrackNotes(room.roomCode, room.currentRound)
+  );
 
   useEffect(() => {
     setGuessInput('');
     setErrorMsg(null);
     setSubmitting(false);
-  }, [state.phase, room.currentRound]);
+    setCluesHidden(false);
+    setScratchpad(loadSafeCrackNotes(room.roomCode, room.currentRound));
+  }, [state.phase, room.currentRound, room.roomCode]);
+
+  const cycleDigitMark = (digit: string) => {
+    const order: SafeDigitMark[] = ['neutral', 'eliminated', 'confirmed'];
+    const curr: SafeDigitMark = scratchpad.marks[digit] ?? 'neutral';
+    const nextMark = order[(order.indexOf(curr) + 1) % order.length];
+    const next: SafeCrackLocalNotes = {
+      ...scratchpad,
+      marks: { ...scratchpad.marks, [digit]: nextMark }
+    };
+    setScratchpad(next);
+    saveSafeCrackNotes(room.roomCode, room.currentRound, next);
+  };
 
   const redPlayers = room.players.filter((p) => state.teams[p.id] === 'red');
   const bluePlayers = room.players.filter((p) => state.teams[p.id] === 'blue');
@@ -57,8 +83,7 @@ export function SafeCrackGame({
       soundFX.playAlert();
     } else {
       setGuessInput('');
-      soundFX.playTick();
-      triggerHaptic(30);
+      feedbackLockClick();
     }
   };
 
@@ -233,11 +258,38 @@ export function SafeCrackGame({
 
       {/* Private Team Clues Assigned to This Player */}
       <div className="rounded-xl bg-slate-950/60 p-4">
-        <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-indigo-300">
-          <KeyRound className="h-4 w-4 shrink-0" />
-          <span>أدلتك الخاصة على جوالك (شاركها مع زملائك فقط)</span>
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-indigo-300">
+            <KeyRound className="h-4 w-4 shrink-0" />
+            <span>أدلتك الخاصة على جوالك (شاركها مع زملائك فقط)</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setScratchpadOpen((prev) => !prev)}
+              data-testid="safecrack-scratchpad-btn"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+            >
+              <ClipboardList className="h-3.5 w-3.5 text-amber-400" />
+              <span>مسودة أرقام</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCluesHidden((prev) => !prev)}
+              data-testid="safecrack-shield-btn"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+            >
+              {cluesHidden ? <Unlock className="h-3.5 w-3.5 text-amber-400" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
+              <span>{cluesHidden ? 'إظهار' : '🔒 إخفاء'}</span>
+            </button>
+          </div>
         </div>
-        {state.myClues.length === 0 ? (
+
+        {cluesHidden ? (
+          <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/60 py-4 text-center text-xs font-bold text-slate-400">
+            🔒 أدلتك السرية مخفية عن الجالسين بجانبك
+          </div>
+        ) : state.myClues.length === 0 ? (
           <p className="text-sm text-slate-400">كل الأدلة موزعة على بقية أعضاء فريقك — تواصل معهم!</p>
         ) : (
           <ul className="space-y-1.5">
@@ -258,6 +310,53 @@ export function SafeCrackGame({
               </li>
             ))}
           </ul>
+        )}
+
+        {scratchpadOpen && (
+          <div className="mt-3 space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/85 p-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-extrabold text-amber-300">مسودة استبعاد الأرقام (٠–٩)</span>
+              <span className="text-slate-400">اضغط للتبديل: عادي ← مستبعد ✕ ← مؤكد ✓</span>
+            </div>
+            <div dir="ltr" className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
+              {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => {
+                const mark = scratchpad.marks[digit] ?? 'neutral';
+                return (
+                  <button
+                    key={digit}
+                    type="button"
+                    onClick={() => cycleDigitMark(digit)}
+                    className={`flex min-h-[40px] flex-col items-center justify-center rounded-lg border text-sm font-extrabold tabular-nums transition-colors ${
+                      mark === 'confirmed'
+                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                        : mark === 'eliminated'
+                          ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 line-through'
+                          : 'border-slate-700 bg-slate-950 text-slate-200 hover:border-slate-500'
+                    }`}
+                  >
+                    <span>{digit}</span>
+                    {mark !== 'neutral' && (
+                      <span className="text-[10px] leading-none">
+                        {mark === 'confirmed' ? '✓' : '✕'}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              maxLength={120}
+              value={scratchpad.memo}
+              onChange={(e) => {
+                const next: SafeCrackLocalNotes = { ...scratchpad, memo: e.target.value };
+                setScratchpad(next);
+                saveSafeCrackNotes(room.roomCode, room.currentRound, next);
+              }}
+              placeholder="ملاحظة سريعة (مثلاً: الخانة الأولى زوجية)..."
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+            />
+          </div>
         )}
       </div>
 
@@ -287,6 +386,7 @@ export function SafeCrackGame({
           <NumericKeypad
             onDigit={(digit) => {
               if (guessInput.length >= 4 || guessInput.includes(String(digit))) return;
+              feedbackLockClick();
               setGuessInput((prev) => `${prev}${digit}`.slice(0, 4));
               if (errorMsg) setErrorMsg(null);
             }}

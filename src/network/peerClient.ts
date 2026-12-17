@@ -1,13 +1,21 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { CourtObjectionBanner, PlayedHistory, RoomClientSnapshot } from '../shared/types';
 import { HostGameEngine, type RoomInternal } from '../engine/hostEngine';
-import { clearHostRoomState, clearSession, saveHostRoomState, type StoredSession } from '../utils/storage';
+import {
+  clearHostRoomState,
+  clearSession,
+  getOrCreatePlayerId,
+  saveHostRoomState,
+  saveSession,
+  type StoredSession
+} from '../utils/storage';
 import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
 export { normalizeRoomCodeInput };
 
 const ROOM_PREFIX = 'majlis-';
 const CHUNK_SIZE = 16 * 1024; // 16KB safe WebRTC DataChannel frame size for iOS Safari
-const HEARTBEAT_INTERVAL_MS = 4000;
+const HEARTBEAT_INTERVAL_MS = 3500;
+const HEARTBEAT_WEAK_MS = 5000;
 const HEARTBEAT_TIMEOUT_MS = 10500;
 
 const PEER_OPTIONS: PeerOptions = {
@@ -32,7 +40,7 @@ type ChunkEnvelope = {
 type HeartbeatMsg = { type: 'PING'; ts: number } | { type: 'PONG'; ts: number };
 
 type ClientToHostMsg =
-  | { kind: 'join'; reqId: string; name: string; avatar: string }
+  | { kind: 'join'; reqId: string; name: string; avatar: string; playerId?: string }
   | { type: 'REJOIN'; reqId: string; playerId: string; playerName: string; avatar: string }
   | { kind: 'action'; reqId?: string; event: string; payload?: Record<string, unknown> }
   | HeartbeatMsg
@@ -42,6 +50,8 @@ type HostToClientMsg =
   | { kind: 'ack'; reqId: string; res: { ok: boolean; snapshot?: RoomClientSnapshot; error?: string } }
   | { kind: 'event'; event: string; payload: unknown }
   | { type: 'KICKED'; message?: string }
+  | { type: 'HOST_TRANSFER'; room: RoomInternal }
+  | { type: 'HOST_MIGRATING'; newHostName: string }
   | HeartbeatMsg
   | ChunkEnvelope;
 
@@ -62,6 +72,8 @@ export interface PeerCallbacks {
   onCourtSpotlight?: (payload?: { judgeName: string; question: string }) => void;
   onCourtGavel?: (payload?: { judgeName: string }) => void;
   onTimerAdjusted?: (payload?: { deltaSeconds: number; newPhaseEndsAt: number | null }) => void;
+  onConnectionStatusChange?: (status: 'connected' | 'reconnecting') => void;
+  onSeatReclaimed?: (newPlayerId: string, snapshot: RoomClientSnapshot) => void;
   onKicked: (message: string) => void;
   onError?: (message: string) => void;
 }
@@ -98,6 +110,7 @@ export class MajlisPeerClient {
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private reconnectAttempts = 0;
   private unloadHandler?: () => void;
+  private wakeHandler?: () => void;
 
   constructor(callbacks: PeerCallbacks) {
     this.callbacks = callbacks;
@@ -127,9 +140,11 @@ export class MajlisPeerClient {
         this.activeRoomCode = code;
         const hostPeerId = `${ROOM_PREFIX}${code}`;
 
+        const persistentHostId = getOrCreatePlayerId();
         this.engine = new HostGameEngine(
           {
             roomCode: code,
+            hostId: persistentHostId,
             hostPeerId,
             hostName: name,
             hostAvatar: avatar,
@@ -242,16 +257,19 @@ export class MajlisPeerClient {
     this.clientConn = connectRes.conn;
     this.wireClientConnection(this.clientConn);
 
+    const persistentId = getOrCreatePlayerId();
     const res = await this.sendClientRequest({
       kind: 'join',
       reqId: genReqId(),
       name: name.trim(),
-      avatar
+      avatar,
+      playerId: persistentId
     });
 
     if (res.ok && res.snapshot) {
       this.myPlayerId = res.snapshot.myPlayerId;
       this.reconnectAttempts = 0;
+      this.callbacks.onConnectionStatusChange?.('connected');
       this.callbacks.onState(res.snapshot);
       return res;
     }
@@ -291,12 +309,82 @@ export class MajlisPeerClient {
 
     if (res.ok && res.snapshot) {
       this.reconnectAttempts = 0;
+      this.callbacks.onConnectionStatusChange?.('connected');
       this.callbacks.onState(res.snapshot);
       return res;
     }
 
     this.cleanup(true);
     return res;
+  }
+
+  public async transferHost(
+    targetPlayerId: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isHostMode || !this.engine) {
+      return { ok: false, error: 'فقط الهوست الحالي يمكنه تسليم القيادة' };
+    }
+    const prep = this.engine.prepareHostTransfer(targetPlayerId);
+    if (!prep.ok || !prep.room || !prep.targetPeerId) {
+      return { ok: false, error: prep.error || 'تعذر تسليم الهوست' };
+    }
+
+    const newHost = prep.room.players.find((p) => p.id === targetPlayerId);
+    const targetConn = this.hostConnections.get(prep.targetPeerId);
+    if (!targetConn || !targetConn.open) {
+      return { ok: false, error: 'اتصال اللاعب المختار غير متاح حالياً' };
+    }
+
+    // Notify target player with full authoritative room state
+    this.sendWirePayload(targetConn, { type: 'HOST_TRANSFER', room: prep.room });
+
+    // Notify all other connected peers to re-connect to the new host cleanly
+    for (const [pid, conn] of this.hostConnections.entries()) {
+      if (pid === prep.targetPeerId) continue;
+      if (conn.open) {
+        this.sendWirePayload(conn, {
+          type: 'HOST_MIGRATING',
+          newHostName: newHost?.name || 'المضيف الجديد'
+        });
+      }
+    }
+
+    const savedCode = this.activeRoomCode;
+    const savedId = this.myPlayerId;
+    const savedName = this.myPlayerName;
+    const savedAvatar = this.myAvatar;
+
+    // Give outgoing DataChannel packets a brief window to flush before stepping down
+    await new Promise((r) => setTimeout(r, 320));
+    clearHostRoomState();
+    saveSession({
+      roomCode: savedCode,
+      playerId: savedId,
+      playerName: savedName,
+      avatar: savedAvatar,
+      isHost: false
+    });
+    this.cleanup(false);
+    this.isHostMode = false;
+    this.activeRoomCode = savedCode;
+    this.myPlayerId = savedId;
+    this.myPlayerName = savedName;
+    this.myAvatar = savedAvatar;
+    this.callbacks.onConnectionStatusChange?.('reconnecting');
+
+    setTimeout(() => {
+      if (this.intentionalLeave) return;
+      void this.reconnectClient({
+        roomCode: savedCode,
+        playerId: savedId,
+        playerName: savedName,
+        avatar: savedAvatar,
+        isHost: false,
+        timestamp: Date.now()
+      });
+    }, 1100);
+
+    return { ok: true };
   }
 
   public emit(event: string, payload: Record<string, unknown> = {}): void {
@@ -455,13 +543,14 @@ export class MajlisPeerClient {
   }
 
   private wireHostPeer(peer: Peer): void {
-    // 4-second Heartbeat Loop on Host
+    // 3.5-second Heartbeat Loop on Host: >5s = WEAK, >10.5s = AWAY (preserving seat)
     if (this.hostHeartbeatTimer) clearInterval(this.hostHeartbeatTimer);
     this.hostHeartbeatTimer = setInterval(() => {
       const now = Date.now();
       for (const [peerId, conn] of this.hostConnections.entries()) {
         const lastSeen = this.lastPongByPeer.get(peerId) ?? now;
-        if (now - lastSeen > HEARTBEAT_TIMEOUT_MS) {
+        const delta = now - lastSeen;
+        if (delta > HEARTBEAT_TIMEOUT_MS) {
           this.hostConnections.delete(peerId);
           this.lastPongByPeer.delete(peerId);
           try {
@@ -471,6 +560,9 @@ export class MajlisPeerClient {
           }
           this.engine?.handleDisconnect(peerId);
           continue;
+        }
+        if (delta > HEARTBEAT_WEAK_MS) {
+          this.engine?.setPlayerConnectionState(peerId, 'WEAK');
         }
         if (conn.open) {
           this.sendWirePayload(conn, { type: 'PING', ts: now });
@@ -486,6 +578,7 @@ export class MajlisPeerClient {
         const msg = this.handleIncomingChunk(raw) as ClientToHostMsg | null;
         if (!this.engine || !msg || typeof msg !== 'object') return;
         this.lastPongByPeer.set(conn.peer, Date.now());
+        this.engine.setPlayerConnectionState(conn.peer, 'ONLINE');
 
         if ('type' in msg) {
           if (msg.type === 'PONG') return;
@@ -501,7 +594,7 @@ export class MajlisPeerClient {
         }
 
         if ('kind' in msg && msg.kind === 'join') {
-          const res = this.engine.handleJoin(conn.peer, msg.name, msg.avatar);
+          const res = this.engine.handleJoin(conn.peer, msg.name, msg.avatar, msg.playerId);
           this.sendAck(conn, msg.reqId, res);
           return;
         }
@@ -672,6 +765,8 @@ export class MajlisPeerClient {
 
   private wireClientConnection(conn: DataConnection): void {
     this.lastHostActivityAt = Date.now();
+    this.callbacks.onConnectionStatusChange?.('connected');
+
     if (this.clientHeartbeatWatchdog) clearInterval(this.clientHeartbeatWatchdog);
     this.clientHeartbeatWatchdog = setInterval(() => {
       if (this.intentionalLeave || !this.activeRoomCode || !this.myPlayerId) return;
@@ -685,10 +780,36 @@ export class MajlisPeerClient {
       }
     }, HEARTBEAT_INTERVAL_MS);
 
+    if (typeof window !== 'undefined') {
+      if (this.wakeHandler) {
+        window.removeEventListener('online', this.wakeHandler);
+        window.removeEventListener('pageshow', this.wakeHandler);
+        document.removeEventListener('visibilitychange', this.wakeHandler);
+      }
+      this.wakeHandler = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (this.intentionalLeave || this.isHostMode || !this.activeRoomCode || !this.myPlayerId) return;
+        if (this.clientConn && this.clientConn.open) {
+          this.sendWirePayload(this.clientConn, { type: 'PING', ts: Date.now() });
+        } else {
+          this.reconnectAttempts = 0;
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = undefined;
+          }
+          this.scheduleClientReconnect(50);
+        }
+      };
+      window.addEventListener('online', this.wakeHandler);
+      window.addEventListener('pageshow', this.wakeHandler);
+      document.addEventListener('visibilitychange', this.wakeHandler);
+    }
+
     conn.on('data', (raw) => {
       const msg = this.handleIncomingChunk(raw) as HostToClientMsg | null;
       if (!msg || typeof msg !== 'object') return;
       this.lastHostActivityAt = Date.now();
+      this.callbacks.onConnectionStatusChange?.('connected');
 
       if ('type' in msg) {
         if (msg.type === 'PING') {
@@ -702,6 +823,35 @@ export class MajlisPeerClient {
           clearHostRoomState();
           this.callbacks.onKicked(msg.message || 'تم إخراجك من الغرفة من قبل الهوست');
           this.cleanup(true);
+          return;
+        }
+        if (msg.type === 'HOST_TRANSFER' && msg.room) {
+          const promotedSession: StoredSession = {
+            roomCode: this.activeRoomCode,
+            playerId: this.myPlayerId,
+            playerName: this.myPlayerName,
+            avatar: this.myAvatar,
+            isHost: true,
+            timestamp: Date.now()
+          };
+          saveSession(promotedSession);
+          saveHostRoomState(msg.room);
+          void this.restoreHostRoom(promotedSession, msg.room);
+          return;
+        }
+        if (msg.type === 'HOST_MIGRATING') {
+          this.callbacks.onConnectionStatusChange?.('reconnecting');
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+          this.reconnectAttempts = 0;
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = undefined;
+          }
+          this.scheduleClientReconnect(950);
           return;
         }
       }
@@ -719,6 +869,20 @@ export class MajlisPeerClient {
       if ('kind' in msg && msg.kind === 'event') {
         if (msg.event === 'room:state') {
           this.callbacks.onState(msg.payload as RoomClientSnapshot);
+        } else if (msg.event === 'host:seat_reclaimed') {
+          const data = msg.payload as { newPlayerId: string; snapshot: RoomClientSnapshot } | undefined;
+          if (data?.newPlayerId && data.snapshot) {
+            this.myPlayerId = data.newPlayerId;
+            saveSession({
+              roomCode: data.snapshot.roomCode,
+              playerId: data.newPlayerId,
+              playerName: this.myPlayerName,
+              avatar: this.myAvatar,
+              isHost: false
+            });
+            this.callbacks.onSeatReclaimed?.(data.newPlayerId, data.snapshot);
+            this.callbacks.onState(data.snapshot);
+          }
         } else if (msg.event === 'court:evidence_bomb') {
           this.callbacks.onEvidenceBomb(msg.payload as CourtExhibitBombPayload | undefined);
         } else if (msg.event === 'court:objection') {
@@ -746,22 +910,25 @@ export class MajlisPeerClient {
 
     conn.on('close', () => {
       if (this.intentionalLeave || !this.activeRoomCode || !this.myPlayerId) return;
+      this.callbacks.onConnectionStatusChange?.('reconnecting');
       this.scheduleClientReconnect();
     });
 
     conn.on('error', () => {
       if (this.intentionalLeave || !this.activeRoomCode || !this.myPlayerId) return;
+      this.callbacks.onConnectionStatusChange?.('reconnecting');
       this.scheduleClientReconnect();
     });
   }
 
-  private scheduleClientReconnect(): void {
+  private scheduleClientReconnect(overrideDelayMs?: number): void {
     if (this.reconnectTimer || this.intentionalLeave) return;
-    if (this.reconnectAttempts >= 6) {
-      this.callbacks.onError?.('انقطع الاتصال بالمضيف. أعد تحديث الصفحة للمحاولة مجدداً.');
-      return;
-    }
-    const delayMs = Math.min(15000, 1000 * Math.pow(2, this.reconnectAttempts));
+    this.callbacks.onConnectionStatusChange?.('reconnecting');
+    // Unlimited exponential backoff from 500ms capped at 30000ms
+    const delayMs =
+      typeof overrideDelayMs === 'number'
+        ? overrideDelayMs
+        : Math.min(30000, 500 * Math.pow(2, Math.min(6, this.reconnectAttempts)));
     this.reconnectAttempts += 1;
     const savedCode = this.activeRoomCode;
     const savedPlayerId = this.myPlayerId;
@@ -831,6 +998,12 @@ export class MajlisPeerClient {
     if (this.unloadHandler && typeof window !== 'undefined') {
       window.removeEventListener('beforeunload', this.unloadHandler);
       this.unloadHandler = undefined;
+    }
+    if (this.wakeHandler && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.wakeHandler);
+      window.removeEventListener('pageshow', this.wakeHandler);
+      document.removeEventListener('visibilitychange', this.wakeHandler);
+      this.wakeHandler = undefined;
     }
     this.chunkBuffers.clear();
     this.lastPongByPeer.clear();

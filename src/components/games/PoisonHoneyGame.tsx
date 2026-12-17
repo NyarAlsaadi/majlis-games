@@ -1,4 +1,4 @@
-import { Check, Coins, Flame, Play, Shuffle, Skull, Sparkles, Trophy } from 'lucide-react';
+import { Check, Coins, Flame, Lock, Play, Shuffle, Skull, Sparkles, Trophy, Unlock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { PoisonHoneyClientState, PoisonHoneyTeam, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
@@ -32,10 +32,12 @@ export function PoisonHoneyGame({
   const isHost = room.hostId === room.myPlayerId;
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shieldTraps, setShieldTraps] = useState(false);
 
   useEffect(() => {
     setErrorMsg(null);
     setBusy(false);
+    setShieldTraps(false);
   }, [state.phase, state.eatenSafeCount, room.currentRound]);
 
   const honeyPlayers = room.players.filter((p) => state.teams[p.id] === 'honey');
@@ -239,10 +241,24 @@ export function PoisonHoneyGame({
         </div>
       )}
 
+      {state.phase === 'plant' && state.isPlacingTeam && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShieldTraps((prev) => !prev)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+          >
+            {shieldTraps ? <Unlock className="h-3.5 w-3.5 text-amber-400" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
+            <span>{shieldTraps ? 'إظهار اختيار السمّ' : '🔒 إخفاء اختيار السمّ'}</span>
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {state.cards.map((card) => {
           const canPlantClick = state.phase === 'plant' && state.isPlacingTeam;
           const canTasteClick = state.phase === 'taste' && state.isTastingTeam && !card.revealed;
+          const showSelectedPoison = card.selectedPoison && !card.revealed && !shieldTraps;
 
           return (
             <button
@@ -260,7 +276,7 @@ export function PoisonHoneyGame({
                   ? card.isPoison
                     ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
                     : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                  : card.selectedPoison
+                  : showSelectedPoison
                     ? 'border-rose-400 bg-rose-500/20 text-rose-200'
                     : canPlantClick || canTasteClick
                       ? 'border-slate-700 bg-slate-950/70 text-white hover:border-amber-400'
@@ -268,7 +284,7 @@ export function PoisonHoneyGame({
               }`}
             >
               <span>{card.text}</span>
-              {card.selectedPoison && !card.revealed && (
+              {showSelectedPoison && (
                 <span className="mt-1 text-xs text-rose-300">☠️ مسموم</span>
               )}
               {card.revealed && (

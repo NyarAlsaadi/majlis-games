@@ -7,6 +7,7 @@ import {
   type SudokuDifficulty
 } from '../../shared/soloTypes';
 import { getSoloStageTheme } from '../../shared/gameThemes';
+import { useWakeLock } from '../../utils/useWakeLock';
 import { RulesModal } from '../RulesModal';
 import { LazySoloGameRenderer } from './LazySoloGameRenderer';
 
@@ -66,6 +67,7 @@ export function DuelArenaShell({
   onExit
 }: DuelArenaShellProps) {
   const [rulesOpen, setRulesOpen] = useState(false);
+  useWakeLock(status === 'active');
   const meta = SOLO_GAMES_META.find((g) => g.id === gameId);
   const theme = getSoloStageTheme(gameId);
 
@@ -84,7 +86,7 @@ export function DuelArenaShell({
       className={`flex h-[100dvh] flex-col overflow-hidden ${theme.stageBgClass} pb-safe`}
     >
       {/* Ultra-Slim Game Stage Header (h-12) */}
-      <header className={`sticky top-0 z-30 h-12 shrink-0 border-b backdrop-blur-md ${theme.headerClass}`}>
+      <header className={`sticky top-0 z-30 h-12 shrink-0 border-b ${theme.headerClass}`}>
         <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <Swords className={`h-4 w-4 shrink-0 ${theme.accentTextClass}`} />
@@ -172,7 +174,7 @@ export function DuelArenaShell({
             className="flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-extrabold text-amber-200"
           >
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>انقطع اتصال خصمك — سيتم احتساب فوز بالانسحاب تلقائياً إذا لم يعد خلال ١٠ ثوانٍ</span>
+            <span>انقطع اتصال خصمك — سيتم احتساب فوز بالانسحاب تلقائياً إذا لم يعد خلال ٤٥ ثانية</span>
           </div>
         )}
 

@@ -43,6 +43,10 @@ interface LandingScreenProps {
   onOpenDuelCreate: (gameId: SoloGameId) => void;
   onOpenDuelJoin: () => void;
   onExploreSolo: () => void;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
+  swUpdateReady?: boolean;
+  onApplySwUpdate?: () => void;
 }
 
 export function LandingScreen({
@@ -65,7 +69,11 @@ export function LandingScreen({
   onOpenSolo,
   onOpenDuelCreate,
   onOpenDuelJoin,
-  onExploreSolo
+  onExploreSolo,
+  canInstallApp = false,
+  onInstallApp,
+  swUpdateReady = false,
+  onApplySwUpdate
 }: LandingScreenProps) {
   const [name, setName] = useState(savedProfile.name);
   const [avatar, setAvatar] = useState(savedProfile.avatar || '🦁');
@@ -125,6 +133,35 @@ export function LandingScreen({
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8">
+      {/* Controlled PWA Install / Update Bar (Home Only) */}
+      {(swUpdateReady || canInstallApp) && (
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
+          {swUpdateReady && onApplySwUpdate ? (
+            <button
+              type="button"
+              onClick={onApplySwUpdate}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 font-extrabold text-slate-950 hover:bg-amber-400"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>تحديث جديد متوفر — حدّث التطبيق الآن</span>
+            </button>
+          ) : (
+            <span className="font-bold text-slate-300">
+              📲 ثبّت مجلس الألعاب كتطبيق على جهازك للعب السريع بدون متصفح
+            </span>
+          )}
+          {canInstallApp && onInstallApp && (
+            <button
+              type="button"
+              onClick={onInstallApp}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 px-3.5 font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
+            >
+              <span>تثبيت التطبيق 📲</span>
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Smart Active-Session Reconnect Banner */}
       {recentSession && (
         <section

@@ -33,7 +33,7 @@ export function RulesModal({ gameId, open, onClose }: RulesModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={`قوانين ${title}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-4"
       onClick={onClose}
     >
       <div

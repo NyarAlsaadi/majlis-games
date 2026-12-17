@@ -55,7 +55,7 @@ export function NumericKeypad({
     <div
       dir="ltr"
       data-testid="numeric-keypad"
-      className="mx-auto w-full max-w-sm select-none rounded-2xl border border-white/10 bg-[#1c1c1e]/95 p-2 backdrop-blur-md"
+      className="mx-auto w-full max-w-sm select-none rounded-2xl border border-white/10 bg-[#1c1c1e] p-2"
     >
       {/* Authentic iOS 3x4 Numeric Keypad */}
       <div className="grid grid-cols-3 gap-1.5">

@@ -4,6 +4,7 @@ export interface SoloGameComponentProps {
   mode: 'solo' | 'duel';
   matchSeed: number;
   difficulty?: SudokuDifficulty;
+  wordleDailyMode?: boolean;
   selectedCategories?: string[];
   onCategoriesChange?: (categories: string[]) => void;
   duelStartedAt?: number | null;

@@ -19,6 +19,7 @@ import {
   buildFactOrRumorDeck,
   buildGuessPlaceDeck,
   buildMillionaireRun,
+  computeDailyWordleSeed,
   countSudokuSolutions,
   evaluateWordleGuess,
   filterGuessPlaceSuggestions,
@@ -26,6 +27,7 @@ import {
   generateSimonSequence,
   generateStroopDeck,
   generateSudokuPuzzle,
+  getLocalDateKey,
   getMillionaireFiftyFiftyEliminated,
   getMillionaireSafeHaven,
   getSimonTempoMs,
@@ -33,11 +35,18 @@ import {
   isSudokuCompleteAndValid,
   isValidWordleGuess,
   mergeWordleKeyboardStates,
+  pickDailyWordleTarget,
   pickWordleTarget,
   resolveDuelWinner,
   scoreFactOrRumorAnswer,
   SUDOKU_EMPTY_COUNTS
 } from './soloGamesLogic';
+import { preloadAllDatasetsForTests } from '../shared/datasets/lazyLoaders';
+import { formatWordleShareText } from '../utils/whatsappShare';
+
+test.before(async () => {
+  await preloadAllDatasetsForTests();
+});
 
 const ARABIC_28_RE = /^[ابتثجحخدذرزسشصضطظعغفقكلمنهوي]{5}$/;
 
@@ -370,4 +379,29 @@ test('HostGameEngine handles in-lobby 1v1 duel create, accept, progress sync, wi
   assert.equal(snap.activeDuel?.status, 'finished');
   assert.equal(snap.activeDuel?.winnerId, 'h1');
   assert.equal(snap.activeDuel?.winReason, 'forfeit');
+});
+
+test('Daily Wordle produces identical deterministic targets per dateKey and spoiler-free WhatsApp share', () => {
+  const key = getLocalDateKey(new Date(2026, 4, 15));
+  assert.equal(key, '2026-05-15');
+  assert.equal(computeDailyWordleSeed('2026-05-15'), computeDailyWordleSeed('2026-05-15'));
+
+  const w1 = pickDailyWordleTarget('2026-05-15');
+  const w2 = pickDailyWordleTarget('2026-05-15');
+  const wNext = pickDailyWordleTarget('2026-05-16');
+  assert.equal(w1, w2);
+  assert.ok(ARABIC_28_RE.test(w1));
+  assert.ok(ARABIC_28_RE.test(wNext));
+
+  const share = formatWordleShareText({
+    dateKey: '2026-05-15',
+    guessesEvaluations: [
+      ['absent', 'present', 'absent', 'correct', 'absent'],
+      ['correct', 'correct', 'correct', 'correct', 'correct']
+    ],
+    won: true
+  });
+  assert.ok(share.includes('2026-05-15'));
+  assert.ok(share.includes('🟩🟩🟩🟩🟩'));
+  assert.ok(!share.includes(w1));
 });

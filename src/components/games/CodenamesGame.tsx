@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bomb, Check, Crown, Play, Send, Shuffle, SkipForward, Users } from 'lucide-react';
+import { Bomb, Check, Crown, History, Lock, Play, Send, Shuffle, SkipForward, Unlock, Users } from 'lucide-react';
 import type { CodenamesCardColor, CodenamesClientState, RoomClientSnapshot } from '../../shared/types';
 import { parseNormalizedNumber } from '../../utils/digits';
 import { soundFX } from '../../utils/sound';
@@ -21,7 +21,7 @@ interface Props {
 function getCardStyle(
   color: CodenamesCardColor | undefined,
   revealed: boolean,
-  isSpymaster: boolean,
+  showSpymasterColors: boolean,
   isSelectedByMe: boolean
 ): string {
   if (revealed) {
@@ -30,7 +30,7 @@ function getCardStyle(
     if (color === 'bomb') return 'border-rose-500 bg-slate-950 text-rose-400';
     return 'border-slate-600 bg-slate-700 text-slate-200';
   }
-  if (isSpymaster && color) {
+  if (showSpymasterColors && color) {
     // Keep outer framing dark/stealthy with crisp inner badge accents for spymaster map
     if (color === 'red') return 'border-rose-500/50 bg-slate-950 text-white';
     if (color === 'blue') return 'border-sky-500/50 bg-slate-950 text-white';
@@ -61,6 +61,8 @@ export function CodenamesGame({
   const [clueError, setClueError] = useState<string | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [mapShielded, setMapShielded] = useState(false);
+  const [clueHistoryOpen, setClueHistoryOpen] = useState(false);
 
   useEffect(() => {
     setClueError(null);
@@ -242,10 +244,57 @@ export function CodenamesGame({
           </div>
         </div>
 
-        <p className="mt-3 text-center text-xs font-bold text-slate-400 sm:text-sm">
-          فريقك: {state.myTeam === 'red' ? 'الأحمر 🔴' : 'الأزرق 🔵'} ·{' '}
-          {state.isSpymaster ? 'أنت القائد (خريطة سريّة 👑)' : 'أنت عميل الميدان 🕵️'}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold text-slate-400 sm:text-sm">
+            فريقك: {state.myTeam === 'red' ? 'الأحمر 🔴' : 'الأزرق 🔵'} ·{' '}
+            {state.isSpymaster ? 'أنت القائد (خريطة سريّة 👑)' : 'أنت عميل الميدان 🕵️'}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {state.clueHistory && state.clueHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setClueHistoryOpen((prev) => !prev)}
+                data-testid="codenames-clue-log-btn"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+              >
+                <History className="h-3.5 w-3.5 text-amber-400" />
+                <span>سجل التلميحات ({state.clueHistory.length})</span>
+              </button>
+            )}
+            {state.isSpymaster && state.phase !== 'round_result' && (
+              <button
+                type="button"
+                onClick={() => setMapShielded((prev) => !prev)}
+                data-testid="codenames-shield-btn"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+              >
+                {mapShielded ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                <span>{mapShielded ? 'إظهار الخريطة السرية' : '🔒 إخفاء الخريطة'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {clueHistoryOpen && state.clueHistory && state.clueHistory.length > 0 && (
+          <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
+            <p className="text-xs font-extrabold text-amber-300">سجل التلميحات السابقة:</p>
+            <div className="flex flex-wrap gap-2">
+              {state.clueHistory.map((item, idx) => (
+                <span
+                  key={`${item.word}_${idx}`}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold tabular-nums ${
+                    item.team === 'red'
+                      ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                      : 'border-sky-500/40 bg-sky-500/10 text-sky-200'
+                  }`}
+                >
+                  {item.team === 'red' ? '🔴' : '🔵'} {item.word} · {item.number} ({item.authorName})
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {state.turnNotice && (
@@ -398,10 +447,11 @@ export function CodenamesGame({
       <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
         {state.board.map((tile) => {
           const selectedByMe = tile.selectedByIds.includes(room.myPlayerId);
+          const showSpymasterColors = state.isSpymaster && !mapShielded;
           const colorStyle = getCardStyle(
             tile.color,
             tile.revealed,
-            state.isSpymaster,
+            showSpymasterColors,
             selectedByMe || focusedIndex === tile.index
           );
           const clickable = canOperateNow && !tile.revealed;
@@ -423,7 +473,7 @@ export function CodenamesGame({
               {tile.revealed && tile.color === 'bomb' && (
                 <Bomb className="mb-0.5 h-4 w-4 text-rose-400" />
               )}
-              {!tile.revealed && state.isSpymaster && tile.color && (
+              {!tile.revealed && showSpymasterColors && tile.color && (
                 <span
                   className={`mb-0.5 h-1.5 w-6 rounded-full ${
                     tile.color === 'red'

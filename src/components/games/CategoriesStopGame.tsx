@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Ban, Check, Hand, ListChecks, Play, Trophy } from 'lucide-react';
 import type { CategoriesStopClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
-import { triggerHaptic } from '../../utils/haptics';
+import { feedbackFreezeChime } from '../../utils/soundHaptics';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -61,8 +61,7 @@ export function CategoriesStopGame({
       setErrorMsg(res.error || 'أكمل جميع الفئات أولاً');
       soundFX.playAlert();
     } else {
-      soundFX.playReveal();
-      triggerHaptic(45);
+      feedbackFreezeChime();
     }
   };
 
@@ -235,6 +234,16 @@ export function CategoriesStopGame({
                           <Ban className="h-3.5 w-3.5 shrink-0 opacity-60" />
                         )}
                       </div>
+                      {cell?.rejectionReason && (
+                        <p className="mt-1 truncate text-[10px] font-bold text-rose-300">
+                          {cell.rejectionReason}
+                        </p>
+                      )}
+                      {!cell?.rejectionReason && cell?.shared && isValid && (
+                        <p className="mt-1 truncate text-[10px] font-bold text-amber-300">
+                          مكررة مع لاعب آخر
+                        </p>
+                      )}
                     </button>
                   );
                 })}
@@ -301,9 +310,9 @@ export function CategoriesStopGame({
         type="button"
         disabled={!allFourFilled || stopping}
         onClick={() => void handleStop()}
-        className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-orange-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-orange-400 disabled:opacity-45 sm:text-lg"
+        className="flex min-h-[88px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-2xl bg-orange-500 px-6 py-4 text-lg font-black text-slate-950 transition-transform active:scale-[0.98] hover:bg-orange-400 disabled:opacity-45 sm:text-xl"
       >
-        <Hand className="h-5 w-5" />
+        <Hand className="h-6 w-6" />
         <span>
           {allFourFilled ? 'بس! وقفوا اللعب ✋' : 'املأ الفئات الأربع لتفعيل زر بس!'}
         </span>

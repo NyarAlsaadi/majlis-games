@@ -65,6 +65,8 @@ interface LobbyViewProps {
   onAcceptDuel: () => void;
   onDeclineDuel: () => void;
   onCloseDuel: () => void;
+  onToggleSessionCup?: (enabled: boolean) => void;
+  onResetSessionCup?: () => void;
   error: string | null;
 }
 
@@ -136,6 +138,8 @@ export function LobbyView({
   onAcceptDuel,
   onDeclineDuel,
   onCloseDuel,
+  onToggleSessionCup,
+  onResetSessionCup,
   error
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
@@ -145,6 +149,7 @@ export function LobbyView({
   const [duelOpponentId, setDuelOpponentId] = useState('');
   const [duelDifficulty, setDuelDifficulty] = useState<SudokuDifficulty>('medium');
   const [duelCategories, setDuelCategories] = useState<string[]>([]);
+  const [confirmResetCup, setConfirmResetCup] = useState(false);
   const isHost = room.hostId === room.myPlayerId;
   const connectedRivals = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
   const activeDuel = room.activeDuel ?? null;
@@ -261,34 +266,133 @@ export function LobbyView({
             )}
 
             <ul className="space-y-2">
-              {room.players.map((p) => (
-                <li
-                  key={p.id}
-                  className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-3.5 py-2.5"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xl">{p.avatar}</span>
-                    <span className="font-bold text-slate-100">
-                      {p.name}
-                      {p.id === room.myPlayerId && (
-                        <span className="mr-1.5 text-xs font-normal text-amber-400">(أنت)</span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    {p.isHost && (
-                      <span className="flex items-center gap-1 font-bold text-amber-400">
-                        <Crown className="h-3.5 w-3.5" />
-                        المضيف
+              {room.players.map((p) => {
+                const connState = p.connectionState ?? (p.connected ? 'ONLINE' : 'AWAY');
+                return (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        title={
+                          connState === 'ONLINE'
+                            ? 'متصل'
+                            : connState === 'WEAK'
+                              ? 'اتصال ضعيف'
+                              : 'منقطع مؤقتاً'
+                        }
+                        className="text-xs"
+                      >
+                        {connState === 'ONLINE' ? '🟢' : connState === 'WEAK' ? '🟡' : '⚪'}
                       </span>
-                    )}
-                    {!p.connected && (
-                      <span className="font-semibold text-rose-400">⚠️ منقطع</span>
-                    )}
-                  </div>
-                </li>
-              ))}
+                      <span className="text-xl">{p.avatar}</span>
+                      <span className="font-bold text-slate-100">
+                        {p.name}
+                        {p.id === room.myPlayerId && (
+                          <span className="mr-1.5 text-xs font-normal text-amber-400">(أنت)</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                      {p.isHost && (
+                        <span className="flex items-center gap-1 font-bold text-amber-400">
+                          <Crown className="h-3.5 w-3.5" />
+                          المضيف
+                        </span>
+                      )}
+                      {connState === 'WEAK' && (
+                        <span className="font-semibold text-amber-300">اتصال ضعيف</span>
+                      )}
+                      {connState === 'AWAY' && (
+                        <span className="font-semibold text-slate-400">منقطع</span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
+          </div>
+
+          {/* Session Cup Standings & Host Toggle */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="h-5 w-5 text-amber-400" />
+                <div>
+                  <h2 className="text-sm font-extrabold text-white">كأس السهرة 🏆</h2>
+                  <p className="text-[11px] text-slate-400">
+                    {(room.sessionCupGamesPlayed ?? 0) > 0
+                      ? `مجموع نقاط ${toArabicDigits(room.sessionCupGamesPlayed ?? 0)} ألعاب في الجلسة`
+                      : 'جمع نقاط كل ألعاب السهرة في لقب واحد'}
+                  </p>
+                </div>
+              </div>
+
+              {isHost && onToggleSessionCup && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSessionCup(!(room.sessionCupEnabled ?? true))}
+                  className={`min-h-[34px] rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                    room.sessionCupEnabled ?? true
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-slate-700 bg-slate-950 text-slate-400'
+                  }`}
+                >
+                  {room.sessionCupEnabled ?? true ? 'مفعّل ✓' : 'متوقف'}
+                </button>
+              )}
+            </div>
+
+            {(room.sessionCupEnabled ?? true) && (room.sessionCupGamesPlayed ?? 0) > 0 && (() => {
+              const totals = room.sessionCupTotals ?? {};
+              const cupRanked = [...room.players]
+                .sort((a, b) => (totals[b.id] ?? 0) - (totals[a.id] ?? 0))
+                .slice(0, 5);
+              return (
+                <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
+                  <ul className="space-y-1.5">
+                    {cupRanked.map((p, idx) => (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-1.5 text-xs"
+                      >
+                        <span className="flex items-center gap-2 font-bold text-slate-200">
+                          <span className="text-amber-400 tabular-nums">
+                            {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`}
+                          </span>
+                          <span>{p.avatar}</span>
+                          <span className="truncate">{p.name}</span>
+                        </span>
+                        <span className="font-extrabold text-amber-300 tabular-nums">
+                          {toArabicDigits(totals[p.id] ?? 0)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {isHost && onResetSessionCup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!confirmResetCup) {
+                          setConfirmResetCup(true);
+                          return;
+                        }
+                        setConfirmResetCup(false);
+                        onResetSessionCup();
+                      }}
+                      className={`w-full rounded-xl border py-1.5 text-[11px] font-extrabold transition-colors ${
+                        confirmResetCup
+                          ? 'border-rose-400 bg-rose-500 text-white'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-rose-300'
+                      }`}
+                    >
+                      {confirmResetCup ? 'تأكيد تصفير كأس السهرة؟' : 'تصفير الكأس لبدء سهرة جديدة'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </aside>
 

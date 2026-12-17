@@ -78,6 +78,7 @@ export class DuelPeerClient {
   private disconnectForfeitTimer?: ReturnType<typeof setTimeout>;
   private lastPongAt = 0;
   private destroyed = false;
+  private wakeHandler?: () => void;
 
   constructor(params: {
     gameId: SoloGameId;
@@ -351,7 +352,7 @@ export class DuelPeerClient {
         if (!this.destroyed && this.state.phase === 'active' && !this.state.opponentConnected) {
           this.awardForfeitWin();
         }
-      }, 10500);
+      }, 45000);
     }
   }
 
@@ -427,12 +428,32 @@ export class DuelPeerClient {
 
   private startHeartbeat(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (typeof window !== 'undefined') {
+      if (this.wakeHandler) {
+        window.removeEventListener('online', this.wakeHandler);
+        window.removeEventListener('pageshow', this.wakeHandler);
+        document.removeEventListener('visibilitychange', this.wakeHandler);
+      }
+      this.wakeHandler = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (!this.destroyed && this.conn?.open) {
+          this.send({ type: 'DUEL_PING', ts: Date.now() });
+        }
+      };
+      window.addEventListener('online', this.wakeHandler);
+      window.addEventListener('pageshow', this.wakeHandler);
+      document.addEventListener('visibilitychange', this.wakeHandler);
+    }
     this.heartbeatTimer = setInterval(() => {
       if (this.destroyed || !this.conn?.open) return;
       this.send({ type: 'DUEL_PING', ts: Date.now() });
-      if (Date.now() - this.lastPongAt > 10500 && this.state.phase === 'active') {
+      const silentMs = Date.now() - this.lastPongAt;
+      if (silentMs > 45000 && this.state.phase === 'active') {
         this.state.opponentConnected = false;
         this.awardForfeitWin();
+      } else if (silentMs > 10500 && this.state.phase === 'active' && this.state.opponentConnected) {
+        this.state.opponentConnected = false;
+        this.emit();
       }
     }, 4000);
   }
@@ -457,6 +478,12 @@ export class DuelPeerClient {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = undefined;
+    }
+    if (this.wakeHandler && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.wakeHandler);
+      window.removeEventListener('pageshow', this.wakeHandler);
+      document.removeEventListener('visibilitychange', this.wakeHandler);
+      this.wakeHandler = undefined;
     }
     this.clearForfeitTimer();
   }

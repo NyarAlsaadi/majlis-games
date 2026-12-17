@@ -1,6 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Clock, FastForward, Home, Play, Settings, UserX, Vote, X } from 'lucide-react';
-import type { RoomClientSnapshot } from '../shared/types';
+import {
+  Clock,
+  Crown,
+  FastForward,
+  Home,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Share2,
+  Trophy,
+  UserX,
+  Vote,
+  X
+} from 'lucide-react';
+import type { ConnectionState, RoomClientSnapshot } from '../shared/types';
 
 interface HostAdminModalProps {
   room: RoomClientSnapshot;
@@ -10,6 +24,12 @@ interface HostAdminModalProps {
   onAdjustTimer: (deltaSeconds: number) => void;
   onStartPhotosNow?: () => void;
   onKickPlayer: (targetId: string) => void;
+  onTransferHost?: (targetId: string) => void;
+  onConfirmSeatReclaim?: (tempPlayerId: string, accept: boolean) => void;
+  onShareSafeClues?: (targetPlayerId: string) => void;
+  onReassignActiveRole?: (targetPlayerId?: string) => void;
+  onToggleSessionCup?: (enabled: boolean) => void;
+  onResetSessionCup?: () => void;
   onEndGame: () => void;
   onSetRounds: (rounds: number) => void;
 }
@@ -21,6 +41,21 @@ const TIMER_DELTAS: Array<{ delta: number; label: string }> = [
   { delta: 30, label: '+30 ث' }
 ];
 
+function getStatusBadge(state: ConnectionState | undefined, connected: boolean): {
+  dot: string;
+  label: string;
+  cls: string;
+} {
+  const effective: ConnectionState = state ?? (connected ? 'ONLINE' : 'AWAY');
+  if (effective === 'ONLINE') {
+    return { dot: '🟢', label: 'متصل', cls: 'text-emerald-300' };
+  }
+  if (effective === 'WEAK') {
+    return { dot: '🟡', label: 'اتصال ضعيف', cls: 'text-amber-300' };
+  }
+  return { dot: '⚪', label: 'منقطع', cls: 'text-slate-400' };
+}
+
 export function HostAdminModal({
   room,
   open,
@@ -29,16 +64,26 @@ export function HostAdminModal({
   onAdjustTimer,
   onStartPhotosNow,
   onKickPlayer,
+  onTransferHost,
+  onConfirmSeatReclaim,
+  onShareSafeClues,
+  onReassignActiveRole,
+  onToggleSessionCup,
+  onResetSessionCup,
   onEndGame,
   onSetRounds
 }: HostAdminModalProps) {
   const [confirmEndGame, setConfirmEndGame] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [confirmTransferId, setConfirmTransferId] = useState<string | null>(null);
+  const [confirmResetCup, setConfirmResetCup] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setConfirmEndGame(false);
       setConfirmKickId(null);
+      setConfirmTransferId(null);
+      setConfirmResetCup(false);
     }
   }, [open]);
 
@@ -64,12 +109,17 @@ export function HostAdminModal({
         (gs?.gameId === 'al_hadhb_court' && gs.phase === 'pleading')
     );
 
+  const pendingReclaims = room.pendingSeatReclaims ?? [];
+  const bottleneckActions = room.bottleneckActions ?? [];
+  const cupEnabled = room.sessionCupEnabled ?? true;
+  const cupGames = room.sessionCupGamesPlayed ?? 0;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="تحكم الهوست"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-4"
       onClick={onClose}
     >
       <div
@@ -92,6 +142,70 @@ export function HostAdminModal({
         </div>
 
         <div className="space-y-3.5">
+          {/* Pending Seat Reclaims */}
+          {pendingReclaims.length > 0 && onConfirmSeatReclaim && (
+            <div className="space-y-2 rounded-2xl border border-sky-500/45 bg-sky-500/10 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-sky-300">
+                <RefreshCw className="h-4 w-4" />
+                <span>طلبات استعادة المقاعد</span>
+              </div>
+              {pendingReclaims.map((req) => (
+                <div
+                  key={req.tempPlayerId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/90 px-3 py-2.5 text-xs"
+                >
+                  <span className="font-bold text-slate-100">
+                    {req.targetAvatar} استعادة مقعد{' '}
+                    <strong className="text-sky-300">{req.targetName}</strong>؟ 🔄
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onConfirmSeatReclaim(req.tempPlayerId, true)}
+                      className="min-h-[32px] rounded-lg bg-emerald-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+                    >
+                      موافقة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onConfirmSeatReclaim(req.tempPlayerId, false)}
+                      className="min-h-[32px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
+                    >
+                      تجاهل
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Soft Bottleneck Recovery Actions */}
+          {bottleneckActions.length > 0 && (
+            <div className="space-y-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5">
+              <p className="text-xs font-extrabold text-amber-300">
+                ⚠️ معالجة الأدوار المعلّقة بسبب الانقطاع
+              </p>
+              {bottleneckActions.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => {
+                    if (act.type === 'share_safe_clues' && act.targetPlayerId) {
+                      onShareSafeClues?.(act.targetPlayerId);
+                    } else {
+                      onReassignActiveRole?.(act.targetPlayerId);
+                    }
+                    onClose();
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-3 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>{act.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {isTimedPhase && (
             <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5">
               <div className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
@@ -213,48 +327,137 @@ export function HostAdminModal({
             </div>
           )}
 
+          {/* Session Cup Controls */}
+          {(onToggleSessionCup || onResetSessionCup) && (
+            <div className="space-y-2.5 rounded-2xl bg-slate-950 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                  <Trophy className="h-4 w-4" />
+                  <span>كأس السهرة التراكمي</span>
+                </div>
+                {cupGames > 0 && (
+                  <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                    {cupGames} ألعاب مسجلة
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {onToggleSessionCup && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleSessionCup(!cupEnabled)}
+                    className={`min-h-[38px] flex-1 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                      cupEnabled
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-300'
+                    }`}
+                  >
+                    {cupEnabled ? 'كأس السهرة: مفعّل ✓' : 'تفعيل كأس السهرة'}
+                  </button>
+                )}
+                {onResetSessionCup && cupGames > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!confirmResetCup) {
+                        setConfirmResetCup(true);
+                        return;
+                      }
+                      setConfirmResetCup(false);
+                      onResetSessionCup();
+                    }}
+                    className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                      confirmResetCup
+                        ? 'border-rose-400 bg-rose-500 text-white'
+                        : 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                    }`}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{confirmResetCup ? 'تأكيد التصفير' : 'تصفير الكأس'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Player Management: Connection status, Host Transfer, Kick */}
           <div className="rounded-2xl bg-slate-950 p-4">
             <h3 className="mb-2.5 text-xs font-bold text-slate-400">
-              طرد لاعب من الغرفة 🚫 (مع متابعة الجولة تلقائياً)
+              إدارة اللاعبين (نقل القيادة أو الطرد)
             </h3>
             {otherPlayers.length === 0 ? (
               <p className="text-xs text-slate-500">لا يوجد لاعبون آخرون في الغرفة.</p>
             ) : (
-              <ul className="max-h-56 space-y-2 overflow-y-auto">
+              <ul className="max-h-60 space-y-2 overflow-y-auto">
                 {otherPlayers.map((p) => {
-                  const isConfirming = confirmKickId === p.id;
+                  const isConfirmKick = confirmKickId === p.id;
+                  const isConfirmTransfer = confirmTransferId === p.id;
+                  const badge = getStatusBadge(p.connectionState, p.connected);
+                  const isOnline = (p.connectionState ?? (p.connected ? 'ONLINE' : 'AWAY')) === 'ONLINE';
+
                   return (
                     <li
                       key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-900 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-3 py-2"
                     >
                       <div className="flex min-w-0 items-center gap-2 text-sm">
                         <span>{p.avatar}</span>
-                        <span className="truncate font-bold text-slate-200">{p.name}</span>
-                        {!p.connected && (
-                          <span className="shrink-0 text-xs font-bold text-rose-400">⚠️ منقطع</span>
-                        )}
+                        <div className="min-w-0">
+                          <span className="block truncate font-bold text-slate-200">{p.name}</span>
+                          <span className={`block text-[11px] font-bold ${badge.cls}`}>
+                            {badge.dot} {badge.label}
+                          </span>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!isConfirming) {
-                            setConfirmKickId(p.id);
-                            return;
-                          }
-                          setConfirmKickId(null);
-                          onKickPlayer(p.id);
-                        }}
-                        aria-label={`طرد ${p.name}`}
-                        className={`flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition-colors ${
-                          isConfirming
-                            ? 'bg-rose-500 text-white hover:bg-rose-400'
-                            : 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
-                        }`}
-                      >
-                        <UserX className="h-3.5 w-3.5" />
-                        <span>{isConfirming ? 'تأكيد الطرد' : 'طرد 🚫'}</span>
-                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {onTransferHost && isOnline && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!isConfirmTransfer) {
+                                setConfirmTransferId(p.id);
+                                setConfirmKickId(null);
+                                return;
+                              }
+                              setConfirmTransferId(null);
+                              onTransferHost(p.id);
+                              onClose();
+                            }}
+                            aria-label={`تسليم الهوست لـ ${p.name}`}
+                            className={`flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition-colors ${
+                              isConfirmTransfer
+                                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                                : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                            }`}
+                          >
+                            <Crown className="h-3.5 w-3.5" />
+                            <span>{isConfirmTransfer ? 'تأكيد النقل' : 'تسليم الهوست'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isConfirmKick) {
+                              setConfirmKickId(p.id);
+                              setConfirmTransferId(null);
+                              return;
+                            }
+                            setConfirmKickId(null);
+                            onKickPlayer(p.id);
+                          }}
+                          aria-label={`طرد ${p.name}`}
+                          className={`flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-extrabold transition-colors ${
+                            isConfirmKick
+                              ? 'bg-rose-500 text-white hover:bg-rose-400'
+                              : 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+                          }`}
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                          <span>{isConfirmKick ? 'تأكيد الطرد' : 'طرد'}</span>
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

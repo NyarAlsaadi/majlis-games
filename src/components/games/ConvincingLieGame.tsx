@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Laugh, PenLine, Sparkles } from 'lucide-react';
+import { CheckCircle2, Laugh, Lock, PenLine, Sparkles, Unlock } from 'lucide-react';
 import type { ConvincingLieClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
@@ -25,10 +25,12 @@ export function ConvincingLieGame({
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [hideMyLie, setHideMyLie] = useState(false);
 
   useEffect(() => {
     setSubmitting(false);
     setErr(null);
+    setHideMyLie(false);
     if (state.phase === 'bluff' && !state.myLie) {
       setText('');
     }
@@ -63,8 +65,20 @@ export function ConvincingLieGame({
         </div>
 
         {alreadySubmitted ? (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-center text-sm font-bold text-emerald-300 sm:text-base">
-            تم إرسال كذبتك: &quot;{state.myLie}&quot; — بانتظار البقية...
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-4 text-sm font-bold text-emerald-300 sm:text-base">
+            <span>
+              {hideMyLie
+                ? '🔒 تم إرسال كذبتك وإخفاؤها عن المحيطين — بانتظار البقية...'
+                : `تم إرسال كذبتك: "${state.myLie}" — بانتظار البقية...`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setHideMyLie((prev) => !prev)}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-slate-950/70 px-3 text-xs font-extrabold text-emerald-200 hover:border-amber-400"
+            >
+              {hideMyLie ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+              <span>{hideMyLie ? 'إظهار كذبتي' : '🔒 إخفاء'}</span>
+            </button>
           </div>
         ) : (
           <form onSubmit={handleBluff} className="space-y-4">

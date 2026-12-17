@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftRight, Play, ShieldAlert, Shuffle, Timer, Trophy } from 'lucide-react';
 import type { ChessClockClientState, ChessClockTeam, RoomClientSnapshot } from '../../shared/types';
-import { soundFX } from '../../utils/sound';
-import { triggerHaptic } from '../../utils/haptics';
+import { feedbackBuzzer, feedbackClockSwitch } from '../../utils/soundHaptics';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -254,16 +253,15 @@ export function ChessClockGame({
           onClick={async () => {
             if (submittingPass) return;
             setSubmittingPass(true);
-            soundFX.playTick();
-            triggerHaptic(35);
+            feedbackClockSwitch();
             await onPassTurn();
             setSubmittingPass(false);
           }}
-          className="flex min-h-[56px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-lg font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+          className="flex min-h-[96px] w-full items-center justify-center gap-3 whitespace-nowrap rounded-2xl bg-amber-500 px-6 py-5 text-2xl font-black text-slate-950 transition-transform active:scale-[0.98] hover:bg-amber-400 disabled:opacity-50"
         >
-          <Timer className="h-6 w-6" />
+          <Timer className="h-7 w-7" />
           <span>حوّل الدور! ⏱️</span>
-          <ArrowLeftRight className="h-5 w-5" />
+          <ArrowLeftRight className="h-6 w-6" />
         </button>
       ) : (
         <p className="rounded-xl bg-slate-950/60 p-4 text-center text-sm font-bold text-slate-300">
@@ -275,13 +273,12 @@ export function ChessClockGame({
         <button
           type="button"
           onClick={() => {
-            soundFX.playAlert();
-            triggerHaptic(40);
+            feedbackBuzzer();
             onRejectPass();
           }}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-rose-500/50 bg-rose-500/20 px-4 text-sm font-extrabold text-rose-200 hover:bg-rose-500/30"
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-rose-500/50 bg-rose-500/20 px-4 text-base font-extrabold text-rose-200 hover:bg-rose-500/30"
         >
-          <ShieldAlert className="h-4 w-4" />
+          <ShieldAlert className="h-5 w-5" />
           <span>مرفوض! رجّع الدور 🚨</span>
         </button>
       )}

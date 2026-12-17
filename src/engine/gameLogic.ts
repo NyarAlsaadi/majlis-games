@@ -1,12 +1,9 @@
 import {
-  CRIME_EVIDENCE_ENTRIES,
-  CRIME_LOCATION_ENTRIES,
-  CRIME_MOTIVE_ENTRIES,
-  CRIME_TOOL_ENTRIES,
-  FORENSIC_CLUE_TILES,
-  type ForensicTaggedEntry
-} from '../shared/datasets/crimeScene.ts';
-import { COURT_CASES_POOL, type CourtCaseDef } from '../shared/datasets/alHadhbCourt.ts';
+  getCourtCasesPool,
+  getCrimeSceneDataset
+} from '../shared/datasets/datasetCache.ts';
+import type { ForensicTaggedEntry } from '../shared/datasets/crimeScene.ts';
+import type { CourtCaseDef } from '../shared/datasets/alHadhbCourt.ts';
 import {
   advanceRoleRound,
   buildNoStreakTurnQueue,
@@ -451,6 +448,14 @@ export function generateCrimeSceneSetup(
     saveRoleAssignment(roleHistory, 'accomplice', accompliceId);
   }
 
+  const {
+    forensicClueTiles: FORENSIC_CLUE_TILES,
+    toolEntries: CRIME_TOOL_ENTRIES,
+    evidenceEntries: CRIME_EVIDENCE_ENTRIES,
+    locationEntries: CRIME_LOCATION_ENTRIES,
+    motiveEntries: CRIME_MOTIVE_ENTRIES
+  } = getCrimeSceneDataset();
+
   // Draw an unseen Murderer primary tool + 3 extra tool choices (4 distinct Means total)
   const toolDeck = CRIME_TOOL_ENTRIES.map((e) => ({ ...e, id: e.text }));
   const drawnTool = drawFromPersistentDeck(toolDeck, usedToolIds, randomFn);
@@ -687,7 +692,7 @@ export function generateCourtCase(
     saveRoleAssignment(roleHistory, 'juror', jid);
   }
 
-  const drawnCase = drawFromPersistentDeck(COURT_CASES_POOL, usedCaseIds, randomFn);
+  const drawnCase = drawFromPersistentDeck(getCourtCasesPool(), usedCaseIds, randomFn);
   const legalCase = drawnCase.item;
 
   const prosecutionExhibits: CourtExhibitItem[] = legalCase.prosecutionEvidence.map(
@@ -1098,6 +1103,17 @@ export function evaluateCategoriesStopRound(params: {
       const vetoed = params.vetoedKeys.has(vetoKey);
       const validLetter = raw.length >= 2 && startsWithNormalizedArabicLetter(raw, params.letter);
 
+      let rejectionReason: string | undefined;
+      if (!raw) {
+        rejectionReason = 'فارغة';
+      } else if (raw.length < 2) {
+        rejectionReason = 'أقل من حرفين';
+      } else if (!startsWithNormalizedArabicLetter(raw, params.letter)) {
+        rejectionReason = 'تبدأ بحرف مختلف';
+      } else if (vetoed) {
+        rejectionReason = 'مرفوضة من المجلس';
+      }
+
       if (validLetter && !vetoed) {
         validAnswers.push({ pid, text: raw });
       }
@@ -1106,7 +1122,8 @@ export function evaluateCategoriesStopRound(params: {
         validLetter,
         shared: false,
         vetoed,
-        points: 0
+        points: 0,
+        rejectionReason
       };
     }
 
@@ -1117,6 +1134,9 @@ export function evaluateCategoriesStopRound(params: {
       const pts = hasDuplicate ? 5 : 20;
       cellsByPlayer[item.pid][catId].shared = hasDuplicate;
       cellsByPlayer[item.pid][catId].points = pts;
+      if (hasDuplicate) {
+        cellsByPlayer[item.pid][catId].rejectionReason = 'مكررة مع لاعب آخر';
+      }
       roundTotals[item.pid] += pts;
     }
   }

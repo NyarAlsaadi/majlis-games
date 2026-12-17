@@ -74,6 +74,15 @@ import {
   mapRawCategoryToPack
 } from '../shared/categoryPacks.ts';
 import { GAMES_META, type RoomClientSnapshot } from '../shared/types.ts';
+import { preloadAllDatasetsForTests } from '../shared/datasets/lazyLoaders.ts';
+import {
+  formatCourtVerdictShare,
+  formatSessionLeaderboardShare
+} from '../utils/whatsappShare.ts';
+
+test.before(async () => {
+  await preloadAllDatasetsForTests();
+});
 
 test('all 15 games metadata, 3 lobby categories, and all datasets meet uniqueness and size requirements', () => {
   assert.equal(GAMES_META.length, 15);
@@ -880,4 +889,145 @@ test('HostGameEngine room:set_game_categories filters drawn Taboo, TimeBomb, Che
     assert.ok(lieItem);
     assert.equal(mapRawCategoryToPack(lieItem.category, CONVINCING_LIE_PACKS), 'مثل شعبي');
   }
+});
+
+test('Resilience: WEAK/AWAY state preservation, normalized seat reclaim, away-skip, 45s duel grace, host transfer, and Session Cup work accurately', (t) => {
+  const snapshots = new Map<string, RoomClientSnapshot>();
+  const reclaimedEvents: Array<{ playerId: string; newPlayerId: string }> = [];
+  const engine = new HostGameEngine(
+    {
+      roomCode: 'RSL1',
+      hostId: 'h1',
+      hostPeerId: 'peer-h1',
+      hostName: 'الأول',
+      hostAvatar: '🦁',
+      flashDelayMs: 0
+    },
+    {
+      sendToPlayer: (playerId, event, payload) => {
+        if (event === 'room:state') snapshots.set(playerId, payload as RoomClientSnapshot);
+        if (event === 'host:seat_reclaimed') {
+          const data = payload as { newPlayerId: string };
+          reclaimedEvents.push({ playerId, newPlayerId: data.newPlayerId });
+        }
+      },
+      onHistorySync: () => {}
+    }
+  );
+  t.after(() => engine.destroy());
+
+  const j2 = engine.handleJoin('peer-p2', 'أحمد', '🦊');
+  const j3 = engine.handleJoin('peer-p3', 'سارة', '🐼');
+  assert.equal(j2.ok && j3.ok, true);
+  const p2Id = j2.snapshot!.myPlayerId;
+  const p3Id = j3.snapshot!.myPlayerId;
+
+  // Give p2 points and put game in Herd Mentality
+  engine.handleAction('h1', 'room:set_rounds', { totalRounds: 1 });
+  engine.handleAction('h1', 'game:start', { gameId: 'herd_mentality' });
+  engine.handleAction('h1', 'how_to_play:skip', {});
+  engine.handleAction(p2Id, 'herd:submit_answer', { text: 'قهوة' });
+
+  // Disconnect peer-p2 -> WEAK -> AWAY, score & submission preserved
+  engine.setPlayerConnectionState('peer-p2', 'WEAK');
+  assert.equal(engine.getRoom().players.find((p) => p.id === p2Id)?.connectionState, 'WEAK');
+  engine.handleDisconnect('peer-p2');
+  const p2AfterAway = engine.getRoom().players.find((p) => p.id === p2Id)!;
+  assert.equal(p2AfterAway.connectionState, 'AWAY');
+  assert.equal(p2AfterAway.connected, false);
+  const hmState = engine.getRoom().gameState;
+  assert.equal(hmState?.gameId, 'herd_mentality');
+  if (hmState?.gameId === 'herd_mentality') {
+    assert.equal(hmState.answers[p2Id], 'قهوة');
+  }
+
+  // Normalized name seat reclaim ('احمد' matches 'أحمد')
+  const tempJoin = engine.handleJoin('peer-p2-new', 'احمد', '🦊');
+  assert.equal(tempJoin.ok, true);
+  const tempId = tempJoin.snapshot!.myPlayerId;
+  let hostSnap = engine.buildSnapshot('h1');
+  assert.ok(hostSnap.pendingSeatReclaims?.some((r) => r.targetPlayerId === p2Id && r.tempPlayerId === tempId));
+
+  engine.handleAction('h1', 'host:confirm_reclaim_seat', { tempPlayerId: tempId, accept: true });
+  assert.ok(reclaimedEvents.some((e) => e.newPlayerId === p2Id));
+  assert.equal(engine.getRoom().players.some((p) => p.id === tempId), false);
+  assert.equal(engine.getRoom().players.find((p) => p.id === p2Id)?.connectionState, 'ONLINE');
+
+  // Disconnect p3 -> AWAY; host submits + p2 submitted, engine waits for AWAY p3 until host:skip_away_step
+  engine.handleAction('h1', 'herd:submit_answer', { text: 'قهوة' });
+  engine.handleDisconnect('peer-p3');
+  assert.equal(engine.getRoom().gameState?.phase, 'answer');
+  hostSnap = engine.buildSnapshot('h1');
+  assert.ok(hostSnap.awayEligibleWaiting?.some((p) => p.id === p3Id));
+
+  engine.handleAction('h1', 'host:skip_away_step', { targetPlayerId: p3Id });
+  assert.equal(engine.getRoom().gameState?.phase, 'cluster_review');
+  engine.handleAction('h1', 'herd:confirm_results', {});
+  engine.handleAction('h1', 'host:skip_phase', {});
+
+  // Podium reached -> Session Cup incremented
+  assert.equal(engine.getRoom().status, 'podium');
+  const podiumSnap = engine.buildSnapshot('h1');
+  assert.equal(podiumSnap.sessionCupGamesPlayed, 1);
+  assert.ok((podiumSnap.sessionCupTotals?.['h1'] ?? 0) > 0);
+  assert.ok((podiumSnap.sessionCupAwards?.length ?? 0) >= 1);
+
+  // Return to lobby & test 45s duel grace (not immediate forfeit on handleDisconnect)
+  engine.handleAction('h1', 'podium:return_lobby', {});
+  engine.handleAction('h1', 'duel:create', { gameId: 'wordle', opponentId: p2Id });
+  engine.handleAction(p2Id, 'duel:accept', {});
+  assert.equal(engine.getRoom().activeDuel?.status, 'active');
+  engine.handleDisconnect('peer-p2-new');
+  // Still active immediately after disconnect due to 45s grace
+  assert.equal(engine.getRoom().activeDuel?.status, 'active');
+  // Intentional leave forfeits immediately
+  engine.handleAction(p2Id, 'room:leave', {});
+  assert.equal(engine.getRoom().activeDuel?.status, 'finished');
+  assert.equal(engine.getRoom().activeDuel?.winReason, 'forfeit');
+
+  // Re-join p3 and test Host transfer + Session Cup reset
+  const p3Back = engine.handleJoin('peer-p3-back', 'سارة', '🐼');
+  assert.equal(p3Back.ok, true);
+  const transfer = engine.prepareHostTransfer(p3Back.snapshot!.myPlayerId);
+  assert.equal(transfer.ok, true);
+  assert.equal(transfer.room?.hostId, p3Back.snapshot!.myPlayerId);
+  assert.equal(transfer.room?.sessionCupGamesPlayed, 1);
+
+  engine.handleAction(p3Back.snapshot!.myPlayerId, 'session:reset_cup', {});
+  assert.equal(engine.buildSnapshot(p3Back.snapshot!.myPlayerId).sessionCupGamesPlayed, 0);
+});
+
+test('Categories rejectionReason and WhatsApp formatting helpers work cleanly', () => {
+  const catEval = evaluateCategoriesStopRound({
+    playerIds: ['p1', 'p2'],
+    letter: 'س',
+    categoryIds: ['boy', 'country'],
+    drafts: {
+      p1: { boy: 'تفاح', country: 'السعودية' },
+      p2: { boy: '', country: 'السعودية' }
+    },
+    vetoedKeys: new Set(['p1::country'])
+  });
+  assert.ok(catEval.cellsByPlayer['p1']['boy'].rejectionReason?.includes('حرف'));
+  assert.equal(catEval.cellsByPlayer['p1']['country'].rejectionReason, 'مرفوضة من المجلس');
+
+  const courtShare = formatCourtVerdictShare({
+    caseNumber: '104/هضب',
+    caseTitle: 'نزاع الدلة التراثية',
+    winningSide: 'prosecution',
+    prosecutionVotes: 4,
+    defenseVotes: 2,
+    judgeName: 'أبو فهد',
+    bestAdvocateName: 'نورة'
+  });
+  assert.ok(courtShare.includes('104/هضب') && courtShare.includes('نورة'));
+
+  const cupShare = formatSessionLeaderboardShare({
+    title: '🏆 نتائج كأس السهرة',
+    rows: [
+      { rank: 1, name: 'الأول', avatar: '🦁', score: 250 },
+      { rank: 2, name: 'الثاني', avatar: '🦊', score: 180 }
+    ]
+  });
+  assert.ok(cupShare.includes('🥇') && cupShare.includes('250'));
 });

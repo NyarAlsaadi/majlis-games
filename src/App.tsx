@@ -19,7 +19,10 @@ import {
   type StoredSession
 } from './utils/storage';
 import { loadSoloStats, recordSoloOutcome } from './utils/soloStorage';
+import { preloadPartyGameData } from './shared/datasets/lazyLoaders';
+import { applySwUpdate, getPwaSnapshot, promptInstallApp, subscribePwaState } from './utils/pwa';
 import { soundFX } from './utils/sound';
+import { useWakeLock } from './utils/useWakeLock';
 import { TopBar } from './components/TopBar';
 import { TimerBar } from './components/TimerBar';
 import { SubmissionProgressPill } from './components/SubmissionProgressPill';
@@ -101,6 +104,9 @@ export default function App() {
   const [courtGavelNotice, setCourtGavelNotice] = useState<string | null>(null);
   const [timerAdjustedBanner, setTimerAdjustedBanner] = useState<string | null>(null);
   const [courtShake, setCourtShake] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting'>('connected');
+  const [pwaState, setPwaState] = useState(() => getPwaSnapshot());
+  const [dismissedSwBanner, setDismissedSwBanner] = useState(false);
 
   const objectionTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const gavelTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -232,9 +238,29 @@ export default function App() {
         setLobbyCatalogOpen(false);
         setPreviewGame(null);
         setRoom(null);
+        setConnectionStatus('connected');
         setAdminOpen(false);
         setRulesOpen(false);
         setError(message || 'تم إخراجك من الغرفة من قبل الهوست');
+      },
+      onConnectionStatusChange: (status) => {
+        if (cancelled) return;
+        setConnectionStatus(status);
+      },
+      onSeatReclaimed: (newPlayerId, snapshot) => {
+        if (cancelled) return;
+        setRoom(snapshot);
+        setConnectionStatus('connected');
+        setError(null);
+        const saved = loadSession();
+        if (saved) {
+          saveSession({
+            ...saved,
+            playerId: newPlayerId,
+            isHost: snapshot.hostId === newPlayerId,
+            timestamp: Date.now()
+          });
+        }
       },
       onError: (message) => {
         if (cancelled) return;
@@ -315,47 +341,29 @@ export default function App() {
     };
   }, [initialRoomCode, triggerShake]);
 
-  // Screen Wake Lock during active game sessions
+  // Subscribe to controlled PWA install & update state
   useEffect(() => {
-    const active = Boolean(room && (room.status === 'playing' || room.status === 'how_to_play'));
-    if (!active || typeof navigator === 'undefined') return;
+    return subscribePwaState(() => setPwaState(getPwaSnapshot()));
+  }, []);
 
-    const nav = navigator as Navigator & {
-      wakeLock?: {
-        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
-      };
-    };
-    if (!nav.wakeLock) return;
+  // Preload party dataset for any selected game on host & clients
+  useEffect(() => {
+    if (room?.selectedGameId) {
+      void preloadPartyGameData(room.selectedGameId);
+    }
+  }, [room?.selectedGameId]);
 
-    let sentinel: { release: () => Promise<void> } | null = null;
-    let released = false;
-
-    const acquire = async () => {
-      if (released) return;
-      try {
-        sentinel = await nav.wakeLock!.request('screen');
-      } catch {
-        // Ignore on unsupported browsers / low battery mode
-      }
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void acquire();
-      }
-    };
-
-    void acquire();
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      released = true;
-      document.removeEventListener('visibilitychange', handleVisibility);
-      if (sentinel) {
-        void sentinel.release().catch(() => {});
-      }
-    };
-  }, [room?.status]);
+  const wakeLockActive = Boolean(
+    room &&
+      (room.status === 'playing' ||
+        room.status === 'how_to_play' ||
+        (room.status === 'lobby' &&
+          room.activeDuel &&
+          (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
+          (room.activeDuel.challengerId === room.myPlayerId ||
+            room.activeDuel.opponentId === room.myPlayerId)))
+  );
+  useWakeLock(wakeLockActive);
 
   // Scroll to top when entering a room (Lobby / Game) so Spotlight & Room Code are immediately visible
   useEffect(() => {
@@ -567,6 +575,13 @@ export default function App() {
     const client = peerClientRef.current;
     if (!client) return;
     setError(null);
+    try {
+      await preloadPartyGameData(gameId);
+    } catch {
+      setError('تعذر تحميل بيانات اللعبة، تحقق من الاتصال');
+      soundFX.playAlert();
+      return;
+    }
     const res = await client.emitPromise('game:start', {
       gameId,
       playedHistory: loadPlayedHistory()
@@ -781,6 +796,43 @@ export default function App() {
         />
       )}
 
+      {room && connectionStatus === 'reconnecting' && (
+        <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+          <div
+            role="status"
+            className="animate-pop-in rounded-2xl border border-sky-500/45 bg-sky-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-sky-200"
+          >
+            🔄 جاري إعادة الاتصال بالغرفة تلقائياً... لا تغلق الشاشة
+          </div>
+        </div>
+      )}
+
+      {room && room.status === 'lobby' && pwaState.swUpdateReady && !dismissedSwBanner && (
+        <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+          <div className="animate-pop-in flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/45 bg-amber-500/12 px-4 py-2.5 text-xs">
+            <span className="font-extrabold text-amber-200">
+              تحديث جديد متوفر — حدّث بعد انتهاء الجولة 🔄
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={applySwUpdate}
+                className="min-h-[32px] rounded-lg bg-amber-500 px-3 font-extrabold text-slate-950 hover:bg-amber-400"
+              >
+                تحديث الآن
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedSwBanner(true)}
+                className="min-h-[32px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 font-bold text-slate-300"
+              >
+                لاحقاً
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {room?.systemNotice && !isPartyActiveStage && (
         <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
           <div
@@ -829,6 +881,12 @@ export default function App() {
           onOpenDuelCreate={(gameId) => setSoloOverlay({ view: 'duel_create', gameId })}
           onOpenDuelJoin={() => setSoloOverlay({ view: 'duel_join', gameId: 'wordle' })}
           onExploreSolo={() => scrollToCatalog('solo_1v1')}
+          canInstallApp={pwaState.canInstallApp}
+          onInstallApp={() => {
+            void promptInstallApp();
+          }}
+          swUpdateReady={pwaState.swUpdateReady}
+          onApplySwUpdate={applySwUpdate}
         />
       )}
 
@@ -916,6 +974,10 @@ export default function App() {
             onAcceptDuel={() => peerClientRef.current?.emit('duel:accept')}
             onDeclineDuel={() => peerClientRef.current?.emit('duel:decline')}
             onCloseDuel={() => peerClientRef.current?.emit('duel:close')}
+            onToggleSessionCup={(enabled) =>
+              peerClientRef.current?.emit('session:toggle_cup', { enabled })
+            }
+            onResetSessionCup={() => peerClientRef.current?.emit('session:reset_cup')}
           />
         )}
 
@@ -925,7 +987,7 @@ export default function App() {
           className={`flex min-h-[100dvh] flex-col ${partyTheme.stageBgClass} pb-safe`}
         >
           {/* Ultra-Slim Party Stage Header (h-12) */}
-          <header className={`sticky top-0 z-30 h-12 shrink-0 border-b backdrop-blur-md ${partyTheme.headerClass}`}>
+          <header className={`sticky top-0 z-30 h-12 shrink-0 border-b ${partyTheme.headerClass}`}>
             <div className="mx-auto flex h-full max-w-5xl items-center justify-between gap-2 px-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <span className={`truncate text-sm font-extrabold sm:text-base ${partyTheme.accentTextClass}`}>
@@ -997,6 +1059,9 @@ export default function App() {
               onSetGameCategories={(gameId, categories) =>
                 peerClientRef.current?.emit('room:set_game_categories', { gameId, categories })
               }
+              onSkipAwayPlayer={(targetPlayerId) =>
+                peerClientRef.current?.emit('host:skip_away_step', { targetPlayerId })
+              }
             />
           )}
 
@@ -1046,6 +1111,9 @@ export default function App() {
             room={room}
             isHost={room.hostId === room.myPlayerId}
             onSkipWaiting={() => peerClientRef.current?.emit('host:skip_phase')}
+            onSkipAwayPlayer={(targetPlayerId) =>
+              peerClientRef.current?.emit('host:skip_away_step', { targetPlayerId })
+            }
           />
 
           {error && (
@@ -1313,6 +1381,24 @@ export default function App() {
           onKickPlayer={(targetPlayerId) =>
             peerClientRef.current?.emit('host:kick_player', { targetPlayerId })
           }
+          onTransferHost={(targetPlayerId) => {
+            void peerClientRef.current?.transferHost(targetPlayerId).then((res) => {
+              if (!res.ok && res.error) setError(res.error);
+            });
+          }}
+          onConfirmSeatReclaim={(tempPlayerId, accept) =>
+            peerClientRef.current?.emit('host:confirm_reclaim_seat', { tempPlayerId, accept })
+          }
+          onShareSafeClues={(targetPlayerId) =>
+            peerClientRef.current?.emit('host:share_safe_clues', { targetPlayerId })
+          }
+          onReassignActiveRole={(targetPlayerId) =>
+            peerClientRef.current?.emit('host:reassign_active_role', { targetPlayerId })
+          }
+          onToggleSessionCup={(enabled) =>
+            peerClientRef.current?.emit('session:toggle_cup', { enabled })
+          }
+          onResetSessionCup={() => peerClientRef.current?.emit('session:reset_cup')}
           onEndGame={() => peerClientRef.current?.emit('host:end_game')}
           onSetRounds={(totalRounds) =>
             peerClientRef.current?.emit('room:set_rounds', { totalRounds })
@@ -1335,7 +1421,7 @@ export default function App() {
           aria-modal="true"
           aria-label="دليل وتصفح الألعاب"
           data-testid="lobby-catalog-modal"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-5"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/88 p-3 sm:p-5"
           onClick={() => setLobbyCatalogOpen(false)}
         >
           <div

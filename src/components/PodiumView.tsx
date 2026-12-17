@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { Award, RotateCcw, Trophy } from 'lucide-react';
-import type { RoomClientSnapshot } from '../shared/types';
+import { useEffect, useRef, useState } from 'react';
+import { Award, Check, Copy, RotateCcw, Trophy } from 'lucide-react';
+import { GAMES_META, type RoomClientSnapshot } from '../shared/types';
+import { toArabicDigits } from '../engine/gameLogic';
 import { soundFX } from '../utils/sound';
+import { copyToClipboard, formatSessionLeaderboardShare } from '../utils/whatsappShare';
 
 interface PodiumViewProps {
   room: RoomClientSnapshot;
@@ -10,9 +12,19 @@ interface PodiumViewProps {
 
 export function PodiumView({ room, onReturnToLobby }: PodiumViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const isHost = room.hostId === room.myPlayerId;
   const sorted = [...room.players].sort((a, b) => b.score - a.score);
   const top3 = sorted.slice(0, 3);
+
+  const cupEnabled = Boolean(room.sessionCupEnabled && (room.sessionCupGamesPlayed ?? 0) > 0);
+  const cupTotals = room.sessionCupTotals ?? {};
+  const cupSorted = cupEnabled
+    ? [...room.players].sort((a, b) => (cupTotals[b.id] ?? 0) - (cupTotals[a.id] ?? 0))
+    : [];
+  const cupAwards = room.sessionCupAwards ?? [];
+  const gameTitle =
+    GAMES_META.find((g) => g.id === room.selectedGameId)?.title ?? 'مجلس الألعاب';
 
   useEffect(() => {
     soundFX.playReveal();
@@ -66,6 +78,33 @@ export function PodiumView({ room, onReturnToLobby }: PodiumViewProps) {
 
   const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean);
 
+  const handleCopyWhatsapp = async () => {
+    const shareRows = (cupEnabled ? cupSorted : sorted).map((p, idx) => ({
+      rank: idx + 1,
+      name: p.name,
+      avatar: p.avatar,
+      score: cupEnabled ? cupTotals[p.id] ?? 0 : p.score
+    }));
+
+    const text = formatSessionLeaderboardShare({
+      title: cupEnabled
+        ? `🏆 نتائج كأس السهرة (${toArabicDigits(room.sessionCupGamesPlayed ?? 0)} ألعاب)`
+        : `🏆 نتائج لعبة: ${gameTitle}`,
+      subtitle: cupEnabled ? `آخر لعبة: ${gameTitle}` : undefined,
+      rows: shareRows,
+      awards: cupAwards.map((a) => ({
+        title: `${a.emoji} ${a.title}`,
+        winnerName: a.playerName,
+        detail: a.detail
+      }))
+    });
+
+    if (await copyToClipboard(text)) {
+      setCopiedWhatsapp(true);
+      setTimeout(() => setCopiedWhatsapp(false), 2000);
+    }
+  };
+
   return (
     <main className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-4 sm:py-6">
       <canvas
@@ -80,7 +119,7 @@ export function PodiumView({ room, onReturnToLobby }: PodiumViewProps) {
             <Trophy className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-extrabold text-white sm:text-3xl">منصة التتويج</h1>
-          <p className="mt-1 text-sm text-slate-400">نتائج الجولة النهائية في مجلس الألعاب</p>
+          <p className="mt-1 text-sm text-slate-400">نتائج {gameTitle} في مجلس الألعاب</p>
         </div>
 
         {/* Animated Top 3 Podium */}
@@ -88,7 +127,11 @@ export function PodiumView({ room, onReturnToLobby }: PodiumViewProps) {
           {podiumOrder.map((player) => {
             const rank = sorted.findIndex((p) => p.id === player.id) + 1;
             const heightClass =
-              rank === 1 ? 'h-32 bg-amber-500/20 border-amber-400/60' : rank === 2 ? 'h-24 bg-slate-800 border-slate-600' : 'h-20 bg-orange-950/40 border-orange-500/40';
+              rank === 1
+                ? 'h-32 bg-amber-500/20 border-amber-400/60'
+                : rank === 2
+                  ? 'h-24 bg-slate-800 border-slate-600'
+                  : 'h-20 bg-orange-950/40 border-orange-500/40';
             const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
 
             return (
@@ -138,20 +181,85 @@ export function PodiumView({ room, onReturnToLobby }: PodiumViewProps) {
           </ul>
         </div>
 
-        {isHost ? (
+        {/* Cumulative Session Cup Leaderboard & Awards */}
+        {cupEnabled && (
+          <div className="space-y-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-amber-300">
+                <Trophy className="h-4 w-4" />
+                <span>كأس السهرة 🏆 — الترتيب التراكمي</span>
+              </h2>
+              <span className="text-xs font-bold text-amber-200/80 tabular-nums">
+                {toArabicDigits(room.sessionCupGamesPlayed ?? 0)} ألعاب
+              </span>
+            </div>
+
+            {cupAwards.length > 0 && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                {cupAwards.map((award) => (
+                  <div
+                    key={award.key}
+                    className="rounded-xl border border-amber-400/30 bg-slate-950/90 px-3 py-2 text-xs"
+                  >
+                    <p className="font-extrabold text-amber-300">
+                      {award.emoji} {award.title}
+                    </p>
+                    <p className="mt-0.5 font-bold text-white">
+                      {award.avatar} {award.playerName}
+                    </p>
+                    <p className="text-[11px] text-slate-400">{award.detail}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <ul className="space-y-1.5">
+              {cupSorted.map((p, idx) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between rounded-xl bg-slate-950/85 px-3 py-2 text-xs"
+                >
+                  <span className="flex items-center gap-2 font-bold text-slate-100">
+                    <span className="w-5 text-center text-amber-400 tabular-nums">
+                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                    </span>
+                    <span>{p.avatar}</span>
+                    <span>{p.name}</span>
+                  </span>
+                  <span className="font-extrabold text-amber-300 tabular-nums">
+                    {toArabicDigits(cupTotals[p.id] ?? 0)} نقطة
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5 sm:flex-row">
           <button
             type="button"
-            onClick={onReturnToLobby}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            onClick={() => void handleCopyWhatsapp()}
+            className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-5 text-sm font-extrabold text-emerald-300 transition-colors hover:bg-emerald-500 hover:text-slate-950 sm:min-w-[210px]"
           >
-            <RotateCcw className="h-5 w-5" />
-            <span>العودة للوبي لاختيار لعبة أخرى</span>
+            {copiedWhatsapp ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            <span>{copiedWhatsapp ? 'تم نسخ النتيجة! ✓' : '📋 نسخ النتيجة للواتساب'}</span>
           </button>
-        ) : (
-          <p className="text-center text-sm font-semibold text-slate-400">
-            بانتظار المضيف للعودة إلى اللوبي...
-          </p>
-        )}
+
+          {isHost ? (
+            <button
+              type="button"
+              onClick={onReturnToLobby}
+              className="flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              <RotateCcw className="h-5 w-5" />
+              <span>العودة للوبي لاختيار لعبة أخرى</span>
+            </button>
+          ) : (
+            <div className="flex flex-1 items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-center text-sm font-semibold text-slate-400">
+              بانتظار المضيف للعودة إلى اللوبي...
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );

@@ -27,7 +27,9 @@ import { getSoloStageTheme } from '../../shared/gameThemes';
 import { DuelPeerClient, type StandaloneDuelState } from '../../network/duelPeerClient';
 import { generateMatchSeed } from '../../utils/seededRandom';
 import { recordSoloOutcome } from '../../utils/soloStorage';
+import { loadSudokuAutosave } from '../../utils/storage';
 import { soundFX } from '../../utils/sound';
+import { useWakeLock } from '../../utils/useWakeLock';
 import { RulesModal } from '../RulesModal';
 import { CategorySelectorChips } from '../ui/CategorySelectorChips';
 import { DuelArenaShell } from './DuelArenaShell';
@@ -98,6 +100,7 @@ export function SoloSuiteOverlay({
   const [soloPhase, setSoloPhase] = useState<'setup' | 'playing'>('setup');
   const [gameId, setGameId] = useState<SoloGameId>(initialGameId);
   const [difficulty, setDifficulty] = useState<SudokuDifficulty>('medium');
+  const [wordleDailyMode, setWordleDailyMode] = useState<boolean>(true);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
     getDefaultCategoriesForGame(initialGameId)
   );
@@ -116,6 +119,8 @@ export function SoloSuiteOverlay({
   const duelClientRef = useRef<DuelPeerClient | null>(null);
   const [duelState, setDuelState] = useState<StandaloneDuelState | null>(null);
   const recordedSeedRef = useRef<string | null>(null);
+
+  useWakeLock((viewMode === 'solo' && soloPhase === 'playing') || duelState?.phase === 'active');
 
   useEffect(() => {
     setSelectedCategories(getDefaultCategoriesForGame(gameId));
@@ -263,17 +268,19 @@ export function SoloSuiteOverlay({
   if (viewMode === 'solo') {
     if (soloPhase === 'setup') {
       const hasConfig =
+        gameId === 'wordle' ||
         gameId === 'sudoku' ||
         gameId === 'guess_place' ||
         gameId === 'millionaire' ||
         gameId === 'fact_or_rumor';
+      const savedSudoku = gameId === 'sudoku' ? loadSudokuAutosave(difficulty) : null;
 
       return (
         <div
           data-testid="solo-setup-screen"
           className="flex min-h-[100dvh] flex-col bg-[#0f172a] pb-safe"
         >
-          <header className="sticky top-0 z-30 h-12 shrink-0 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
+          <header className="sticky top-0 z-30 h-12 shrink-0 border-b border-slate-800 bg-slate-950">
             <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
               <button
                 type="button"
@@ -343,6 +350,40 @@ export function SoloSuiteOverlay({
 
               {hasConfig && (
                 <div className="space-y-3">
+                  {gameId === 'wordle' && (
+                    <div className="space-y-2">
+                      <span className="block text-xs font-extrabold text-slate-300">
+                        اختر نمط اللعب:
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setWordleDailyMode(true)}
+                          data-testid="wordle-mode-daily"
+                          className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            wordleDailyMode
+                              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                              : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          تحدّي اليوم الموحّد 📅
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWordleDailyMode(false)}
+                          data-testid="wordle-mode-free"
+                          className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            !wordleDailyMode
+                              ? 'border-amber-400 bg-amber-500 text-slate-950'
+                              : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          لعب حر متواصل ♾️
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {gameId === 'sudoku' && (
                     <div className="space-y-2">
                       <span className="block text-xs font-extrabold text-slate-300">
@@ -365,6 +406,11 @@ export function SoloSuiteOverlay({
                           </button>
                         ))}
                       </div>
+                      {savedSudoku && (
+                        <p className="rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200">
+                          🔄 توجد شبكة محفوظة قيد اللعب ({savedSudoku.mistakes} أخطاء) — ستُستأنف تلقائياً
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -442,7 +488,7 @@ export function SoloSuiteOverlay({
         className={`flex h-[100dvh] flex-col overflow-hidden ${theme.stageBgClass} pb-safe`}
       >
         {/* Ultra-Slim Game Stage Header (h-12) */}
-        <header className={`sticky top-0 z-30 h-12 shrink-0 border-b backdrop-blur-md ${theme.headerClass}`}>
+        <header className={`sticky top-0 z-30 h-12 shrink-0 border-b ${theme.headerClass}`}>
           <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className={`truncate text-sm font-extrabold sm:text-base ${theme.accentTextClass}`}>
@@ -502,14 +548,18 @@ export function SoloSuiteOverlay({
 
         <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col justify-between overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-4">
           <LazySoloGameRenderer
-            key={`${gameId}-${soloSeed}-${difficulty}-${selectedCategories.join(',')}`}
+            key={`${gameId}-${soloSeed}-${difficulty}-${wordleDailyMode ? 'daily' : 'free'}-${selectedCategories.join(',')}`}
             gameId={gameId}
             mode="solo"
             matchSeed={soloSeed}
             difficulty={difficulty}
+            wordleDailyMode={wordleDailyMode}
             selectedCategories={selectedCategories}
             onSoloComplete={handleSoloComplete}
-            onRestartSolo={handleRestartSolo}
+            onRestartSolo={() => {
+              setWordleDailyMode(false);
+              handleRestartSolo();
+            }}
           />
         </main>
 
@@ -521,7 +571,7 @@ export function SoloSuiteOverlay({
   // Standalone 1v1 Duel Lobby/Staging View
   return (
     <div className="flex min-h-[100dvh] flex-col bg-[#0f172a] pb-safe">
-      <header className="sticky top-0 z-30 h-12 shrink-0 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 h-12 shrink-0 border-b border-slate-800 bg-slate-950">
         <div className="mx-auto flex h-full max-w-4xl items-center justify-between gap-2 px-3 sm:px-5">
           <button
             type="button"

@@ -34,9 +34,16 @@ interface HowToPlayViewProps {
   onReady: () => void;
   onSkip: () => void;
   onSetGameCategories?: (gameId: GameId, categories: string[]) => void;
+  onSkipAwayPlayer?: (playerId: string) => void;
 }
 
-export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: HowToPlayViewProps) {
+export function HowToPlayView({
+  room,
+  onReady,
+  onSkip,
+  onSetGameCategories,
+  onSkipAwayPlayer
+}: HowToPlayViewProps) {
   const [showQuickGuide, setShowQuickGuide] = useState(false);
   const meta = GAMES_META.find((g) => g.id === room.selectedGameId);
   const catalogEntry = GAMES_CATALOG.find((g) => g.id === room.selectedGameId);
@@ -133,21 +140,26 @@ export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: Ho
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-bold">
           {room.players.map((p) => {
             const isReady = readySet.has(p.id);
+            const connState = p.connectionState ?? (p.connected ? 'ONLINE' : 'AWAY');
             return (
               <span
                 key={p.id}
                 className={`inline-flex items-center gap-1 ${
-                  !p.connected
-                    ? 'text-rose-400'
-                    : isReady
-                      ? 'text-emerald-300'
-                      : 'text-slate-400'
+                  connState === 'AWAY'
+                    ? 'text-slate-500'
+                    : connState === 'WEAK'
+                      ? 'text-amber-300'
+                      : isReady
+                        ? 'text-emerald-300'
+                        : 'text-slate-400'
                 }`}
               >
                 <span>{p.avatar}</span>
                 <span>{p.name}</span>
-                {!p.connected ? (
-                  <span>⚠️</span>
+                {connState === 'AWAY' ? (
+                  <span title="منقطع مؤقتاً">⚪</span>
+                ) : connState === 'WEAK' ? (
+                  <span title="اتصال ضعيف">🟡</span>
                 ) : isReady ? (
                   <span className="font-extrabold text-emerald-400">✓</span>
                 ) : (
@@ -159,6 +171,25 @@ export function HowToPlayView({ room, onReady, onSkip, onSetGameCategories }: Ho
             );
           })}
         </div>
+
+        {isHost && onSkipAwayPlayer && (room.awayEligibleWaiting?.length ?? 0) > 0 && (
+          <div className="space-y-1.5 rounded-xl border border-slate-700 bg-slate-950/90 p-3 text-xs">
+            {room.awayEligibleWaiting!.map((ap) => (
+              <div key={ap.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-300">
+                  ⚪ {ap.avatar} {ap.name} منقطع — يمكن انتظاره أو
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSkipAwayPlayer(ap.id)}
+                  className="min-h-[32px] rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 text-xs font-extrabold text-amber-300 hover:bg-amber-500 hover:text-slate-950"
+                >
+                  تجاوز جاهزيته ⏭️
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Single Clear Primary CTA */}
         <div className="space-y-2.5 pt-1">

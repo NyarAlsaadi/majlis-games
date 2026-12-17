@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { SoloGameId } from '../../shared/soloTypes';
+import { isSoloDatasetLoaded, preloadSoloGameData } from '../../shared/datasets/lazyLoaders';
 import type { SoloGameComponentProps } from './soloGameProps';
 
 const ArabicWordleGame = lazy(() =>
@@ -32,6 +33,31 @@ interface LazySoloGameRendererProps extends SoloGameComponentProps {
 }
 
 export function LazySoloGameRenderer({ gameId, ...props }: LazySoloGameRendererProps) {
+  const [dataReady, setDataReady] = useState<boolean>(() => isSoloDatasetLoaded(gameId));
+
+  useEffect(() => {
+    if (isSoloDatasetLoaded(gameId)) {
+      setDataReady(true);
+      return;
+    }
+    let cancelled = false;
+    setDataReady(false);
+    void preloadSoloGameData(gameId).then(() => {
+      if (!cancelled) setDataReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameId]);
+
+  if (!dataReady) {
+    return (
+      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-sm font-bold text-slate-300">
+        جاري تحميل بيانات اللعبة...
+      </div>
+    );
+  }
+
   return (
     <Suspense
       fallback={

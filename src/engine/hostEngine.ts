@@ -2,18 +2,23 @@ import {
   GAMES_META,
   type ActiveGameClientState,
   type AlHadhbCourtClientState,
+  type AwayEligiblePlayer,
+  type BottleneckRecoveryAction,
   type CategoriesStopClientState,
   type ChessClockClientState,
   type ChessClockTeam,
   type CodenamesCardColor,
   type CodenamesClientState,
+  type CodenamesClueLogEntry,
   type CodenamesTeam,
+  type ConnectionState,
   type ConvincingLieClientState,
   type CourtBriefEntry,
   type CourtExhibitItem,
   type CourtObjectionBanner,
   type CourtRole,
   type CourtSide,
+  type CourtTimelineEvent,
   type CrimeSceneClientState,
   type FrequencyClientState,
   type GameId,
@@ -21,6 +26,7 @@ import {
   type HerdMentalityClientState,
   type MindReaderClientState,
   type NoseyClientState,
+  type PendingSeatReclaim,
   type PhotographerClientState,
   type PhotographerMode,
   type PlayedHistory,
@@ -32,26 +38,27 @@ import {
   type SafeCrackClientState,
   type SafeCrackClueView,
   type SafeCrackTeam,
+  type SessionCupAward,
   type SuspectProfile,
   type TabooClientState,
   type TabooTeam,
   type TimeBombClientState
 } from '../shared/types.ts';
-import { NOSEY_QUESTIONS } from '../shared/datasets/noseyQuestions.ts';
-import { CONVINCING_LIES } from '../shared/datasets/convincingLies.ts';
-import { FREQUENCY_SPECTRUMS } from '../shared/datasets/frequencySpectrums.ts';
-import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
-import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
-import { CODENAMES_WORDS } from '../shared/datasets/codenamesWords.ts';
-import { HERD_MENTALITY_PROMPTS } from '../shared/datasets/herdMentality.ts';
-import { MIND_READER_PROMPTS } from '../shared/datasets/mindReader.ts';
 import {
-  CATEGORIES_LETTERS,
-  CATEGORIES_STOP_LIST,
-  DEFAULT_CATEGORY_IDS
-} from '../shared/datasets/categoriesStop.ts';
-import { CHESS_CLOCK_PROMPTS } from '../shared/datasets/chessClock.ts';
-import { POISON_HONEY_ITEMS } from '../shared/datasets/poisonHoney.ts';
+  getCategoriesStopDataset,
+  getChessClockPrompts,
+  getCodenamesWords,
+  getConvincingLies,
+  getFrequencySpectrums,
+  getHerdMentalityPrompts,
+  getMindReaderPrompts,
+  getNoseyQuestions,
+  getPoisonHoneyItems,
+  getTabooCards,
+  getTimeBombPrompts
+} from '../shared/datasets/datasetCache.ts';
+import { isPartyDatasetLoaded, preloadPartyGameData } from '../shared/datasets/lazyLoaders.ts';
+import { normalizeArabicWord } from '../utils/arabicNormalize.ts';
 import {
   advanceRoleRound,
   balanceCodenamesTeams,
@@ -117,6 +124,8 @@ export interface PlayerInternal {
   avatar: string;
   score: number;
   connected: boolean;
+  connectionState?: ConnectionState;
+  awaySince?: number | null;
 }
 
 interface PhotographerQueueItem {
@@ -219,6 +228,7 @@ interface CourtServerState {
   briefs: Record<string, CourtBriefEntry>;
   lastObjection?: CourtObjectionBanner;
   lastObjectionAtByPlayer: Record<string, number>;
+  timelineEvents?: CourtTimelineEvent[];
   verdicts: Record<string, { judgment: CourtSide; bestAdvocateId: string }>;
   roundResult?: AlHadhbCourtClientState['roundResult'];
 }
@@ -282,6 +292,7 @@ interface CodenamesServerState {
     selectedByIds: string[];
   }>;
   activeClue?: { word: string; number: number; authorName: string };
+  clueHistory?: CodenamesClueLogEntry[];
   guessesMadeThisTurn: number;
   guessesAllowedThisTurn: number;
   turnNotice?: string;
@@ -418,6 +429,12 @@ export interface RoomInternal {
   phaseTotalSeconds: number;
   phaseToken: number;
   allDoneFlash?: boolean;
+  pendingSeatReclaims?: PendingSeatReclaim[];
+  sessionCupEnabled?: boolean;
+  sessionCupGamesPlayed?: number;
+  sessionCupTotals?: Record<string, number>;
+  sessionCupWinCounts?: Record<string, number>;
+  sessionCupGameHistory?: Array<Record<string, number>>;
   systemNotice?: string | null;
   lastActivityAt: number;
 }
@@ -482,6 +499,7 @@ export class HostGameEngine {
   private currentPhaseExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
+  private phaseSkippedPlayerIds = new Set<string>();
 
   constructor(
     params: {
@@ -506,14 +524,28 @@ export class HostGameEngine {
         playedHistory: sanitizePlayedHistory(params.existingRoom.playedHistory),
         readyPlayerIds: Array.isArray(params.existingRoom.readyPlayerIds)
           ? params.existingRoom.readyPlayerIds
+          : [],
+        pendingSeatReclaims: Array.isArray(params.existingRoom.pendingSeatReclaims)
+          ? params.existingRoom.pendingSeatReclaims
+          : [],
+        sessionCupEnabled: params.existingRoom.sessionCupEnabled ?? true,
+        sessionCupGamesPlayed: params.existingRoom.sessionCupGamesPlayed ?? 0,
+        sessionCupTotals: params.existingRoom.sessionCupTotals ?? {},
+        sessionCupWinCounts: params.existingRoom.sessionCupWinCounts ?? {},
+        sessionCupGameHistory: Array.isArray(params.existingRoom.sessionCupGameHistory)
+          ? params.existingRoom.sessionCupGameHistory
           : []
       };
       for (const p of this.room.players) {
         if (p.id === this.room.hostId) {
           p.peerId = params.hostPeerId;
           p.connected = true;
+          p.connectionState = 'ONLINE';
+          p.awaySince = null;
         } else {
           p.connected = false;
+          p.connectionState = 'AWAY';
+          p.awaySince = p.awaySince ?? Date.now();
         }
       }
       if (this.room.phaseEndsAt && this.room.status === 'playing') {
@@ -538,7 +570,9 @@ export class HostGameEngine {
             name: this.cleanName(params.hostName) || 'المضيف',
             avatar: this.cleanAvatar(params.hostAvatar),
             score: 0,
-            connected: true
+            connected: true,
+            connectionState: 'ONLINE',
+            awaySince: null
           }
         ],
         readyPlayerIds: [],
@@ -549,6 +583,12 @@ export class HostGameEngine {
         phaseEndsAt: null,
         phaseTotalSeconds: 0,
         phaseToken: 0,
+        pendingSeatReclaims: [],
+        sessionCupEnabled: true,
+        sessionCupGamesPlayed: 0,
+        sessionCupTotals: {},
+        sessionCupWinCounts: {},
+        sessionCupGameHistory: [],
         lastActivityAt: Date.now()
       };
     }
@@ -600,6 +640,7 @@ export class HostGameEngine {
 
   private enterTimerlessPhase(preserveNotice = false): void {
     this.clearTimer();
+    this.phaseSkippedPlayerIds.clear();
     if (!preserveNotice) {
       this.room.systemNotice = null;
     }
@@ -610,6 +651,7 @@ export class HostGameEngine {
 
   private schedulePhaseTimer(seconds: number, onExpire: () => void, preserveNotice = false): void {
     this.clearTimer();
+    this.phaseSkippedPlayerIds.clear();
     if (!preserveNotice) {
       this.room.systemNotice = null;
     }
@@ -683,17 +725,78 @@ export class HostGameEngine {
     return false;
   }
 
+  public setPlayerConnectionState(peerId: string, state: ConnectionState): void {
+    const p = this.room.players.find((pl) => pl.peerId === peerId && pl.id !== this.room.hostId);
+    if (!p) return;
+    const prevState = p.connectionState ?? (p.connected ? 'ONLINE' : 'AWAY');
+    if (prevState === state) return;
+    p.connectionState = state;
+    if (state === 'AWAY') {
+      p.connected = false;
+      p.awaySince = p.awaySince ?? Date.now();
+      if (this.room.status === 'lobby' && this.room.activeDuel) {
+        this.handleLobbyDuelPlayerDisconnected(p.id);
+      }
+    } else {
+      p.connected = true;
+      p.awaySince = null;
+      if (this.duelDisconnectedPlayerId === p.id) {
+        this.clearDuelDisconnectTimer();
+      }
+    }
+    this.touch();
+    this.broadcastRoom();
+  }
+
+  public prepareHostTransfer(targetPlayerId: string): { ok: boolean; room?: RoomInternal; targetPeerId?: string; error?: string } {
+    if (targetPlayerId === this.room.hostId) {
+      return { ok: false, error: 'أنت الهوست الحالي بالفعل' };
+    }
+    const target = this.room.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.connectionState === 'AWAY' || !target.connected) {
+      return { ok: false, error: 'اختر لاعباً متصلاً لاستلام صلاحيات الهوست' };
+    }
+    const updatedRoom: RoomInternal = {
+      ...this.room,
+      hostId: targetPlayerId,
+      lastActivityAt: Date.now()
+    };
+    this.room.hostId = targetPlayerId;
+    this.transport.onRoomPersist?.(updatedRoom);
+    return { ok: true, room: updatedRoom, targetPeerId: target.peerId };
+  }
+
   public handleJoin(
     peerId: string,
     rawName?: string,
-    rawAvatar?: string
+    rawAvatar?: string,
+    clientPlayerId?: string
   ): { ok: boolean; snapshot?: RoomClientSnapshot; error?: string } {
+    const cleanClientPid = typeof clientPlayerId === 'string' && clientPlayerId.trim().length >= 4 ? clientPlayerId.trim() : '';
+    if (cleanClientPid) {
+      const existingById = this.room.players.find((p) => p.id === cleanClientPid);
+      if (existingById) {
+        return this.handleReconnect(peerId, cleanClientPid);
+      }
+    }
+
     const name = this.cleanName(rawName);
     const avatar = this.cleanAvatar(rawAvatar);
     if (!name) return { ok: false, error: 'الرجاء كتابة اسمك أولاً' };
     if (this.room.players.length >= 15) {
       return { ok: false, error: 'الغرفة مكتملة (الحد الأقصى 15 لاعباً)' };
     }
+
+    // Check if an AWAY player matches by normalized Arabic name for host-confirmed seat reclaim
+    const normalizedCandidate = normalizeArabicWord(name, { stripAl: false });
+    const awayMatch = normalizedCandidate
+      ? this.room.players.find(
+          (p) =>
+            (p.connectionState === 'AWAY' || !p.connected) &&
+            p.id !== this.room.hostId &&
+            normalizeArabicWord(p.name, { stripAl: false }) === normalizedCandidate
+        )
+      : undefined;
 
     let finalName = name;
     const hasExactName = (candidate: string) =>
@@ -706,15 +809,37 @@ export class HostGameEngine {
       finalName = `${name} ${toArabicDigits(idx)}`;
     }
 
+    const newId = cleanClientPid && !this.room.players.some((p) => p.id === cleanClientPid)
+      ? cleanClientPid
+      : genId();
+
     const player: PlayerInternal = {
-      id: genId(),
+      id: newId,
       peerId,
       name: finalName,
       avatar,
       score: 0,
-      connected: true
+      connected: true,
+      connectionState: 'ONLINE',
+      awaySince: null
     };
     this.room.players.push(player);
+
+    if (awayMatch) {
+      const reclaims = this.room.pendingSeatReclaims ?? [];
+      if (!reclaims.some((r) => r.targetPlayerId === awayMatch.id && r.tempPlayerId === player.id)) {
+        reclaims.push({
+          tempPlayerId: player.id,
+          tempName: player.name,
+          targetPlayerId: awayMatch.id,
+          targetName: awayMatch.name,
+          targetAvatar: awayMatch.avatar,
+          requestedAt: Date.now()
+        });
+      }
+      this.room.pendingSeatReclaims = reclaims;
+    }
+
     this.touch();
     const snapshot = this.buildSnapshot(player.id);
     this.broadcastRoom();
@@ -731,6 +856,13 @@ export class HostGameEngine {
     }
     existing.peerId = peerId;
     existing.connected = true;
+    existing.connectionState = 'ONLINE';
+    existing.awaySince = null;
+    if (this.room.pendingSeatReclaims?.length) {
+      this.room.pendingSeatReclaims = this.room.pendingSeatReclaims.filter(
+        (r) => r.targetPlayerId !== playerId
+      );
+    }
     if (this.duelDisconnectedPlayerId === existing.id) {
       this.clearDuelDisconnectTimer();
     }
@@ -742,28 +874,18 @@ export class HostGameEngine {
 
   public handleDisconnect(peerId: string): void {
     const p = this.room.players.find((pl) => pl.peerId === peerId && pl.id !== this.room.hostId);
-    if (!p || !p.connected) return;
+    if (!p) return;
+    const alreadyAway = p.connectionState === 'AWAY' && !p.connected;
     p.connected = false;
+    p.connectionState = 'AWAY';
+    p.awaySince = p.awaySince ?? Date.now();
     this.touch();
 
-    if (this.room.status === 'lobby' && this.room.activeDuel) {
+    if (this.room.status === 'lobby' && this.room.activeDuel && !alreadyAway) {
       this.handleLobbyDuelPlayerDisconnected(p.id);
     }
 
-    if (this.room.status === 'how_to_play') {
-      if (this.checkReadyGateComplete()) return;
-    }
-
-    if (this.room.status === 'playing' && this.room.gameState) {
-      if (this.handleMidGameParticipantRemoved(p.id, false)) {
-        return;
-      }
-      if (this.isCriticalRoleHolder(p.id)) {
-        this.handleCriticalRoleDeparture(false);
-        return;
-      }
-      if (this.checkAutoAdvance()) return;
-    }
+    // Non-destructive disconnect: preserve seat, score, role, team, and submissions!
     this.broadcastRoom();
   }
 
@@ -1153,6 +1275,9 @@ export class HostGameEngine {
       if (payload?.playedHistory) {
         this.room.playedHistory = sanitizePlayedHistory(payload.playedHistory);
       }
+      if (!isPartyDatasetLoaded(meta.id)) {
+        void preloadPartyGameData(meta.id);
+      }
 
       this.clearTimer();
       for (const p of this.room.players) p.score = 0;
@@ -1386,6 +1511,216 @@ export class HostGameEngine {
     if (event === 'host:end_game' || event === 'podium:return_lobby') {
       if (!isHost) return;
       this.returnToLobby();
+      return;
+    }
+
+    if (event === 'session:toggle_cup') {
+      if (!isHost) return;
+      const next = typeof payload?.enabled === 'boolean' ? payload.enabled : !(this.room.sessionCupEnabled ?? true);
+      this.room.sessionCupEnabled = next;
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'session:reset_cup') {
+      if (!isHost) return;
+      this.room.sessionCupGamesPlayed = 0;
+      this.room.sessionCupTotals = {};
+      this.room.sessionCupWinCounts = {};
+      this.room.sessionCupGameHistory = [];
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'host:confirm_reclaim_seat') {
+      if (!isHost) return;
+      const tempPlayerId = typeof payload?.tempPlayerId === 'string' ? payload.tempPlayerId : '';
+      const accept = Boolean(payload?.accept);
+      const reclaims = this.room.pendingSeatReclaims ?? [];
+      const req = reclaims.find((r) => r.tempPlayerId === tempPlayerId);
+      if (!req) return;
+
+      this.room.pendingSeatReclaims = reclaims.filter((r) => r.tempPlayerId !== tempPlayerId);
+      if (!accept) {
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
+
+      const tempPlayer = this.room.players.find((p) => p.id === req.tempPlayerId);
+      const targetPlayer = this.room.players.find((p) => p.id === req.targetPlayerId);
+      if (!tempPlayer || !targetPlayer) {
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
+
+      targetPlayer.peerId = tempPlayer.peerId;
+      targetPlayer.connected = true;
+      targetPlayer.connectionState = 'ONLINE';
+      targetPlayer.awaySince = null;
+
+      this.room.players = this.room.players.filter((p) => p.id !== tempPlayer.id);
+      this.room.readyPlayerIds = this.room.readyPlayerIds.filter((id) => id !== tempPlayer.id);
+      if (this.duelDisconnectedPlayerId === targetPlayer.id) {
+        this.clearDuelDisconnectTimer();
+      }
+
+      this.touch();
+      const restoredSnap = this.buildSnapshot(targetPlayer.id);
+      this.transport.sendToPlayer(targetPlayer.id, 'host:seat_reclaimed', {
+        type: 'SEAT_RECLAIMED',
+        newPlayerId: targetPlayer.id,
+        snapshot: restoredSnap
+      });
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'host:skip_away_step') {
+      if (!isHost) return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      const awayList = this.room.players.filter(
+        (p) => (p.connectionState === 'AWAY' || !p.connected) && (!targetId || p.id === targetId)
+      );
+      if (this.room.status === 'how_to_play') {
+        for (const p of awayList) {
+          if (!this.room.readyPlayerIds.includes(p.id)) {
+            this.room.readyPlayerIds.push(p.id);
+          }
+        }
+        this.touch();
+        if (!this.checkReadyGateComplete()) {
+          this.broadcastRoom();
+        }
+        return;
+      }
+      if (this.room.status !== 'playing' || !gs) return;
+
+      for (const p of awayList) {
+        this.phaseSkippedPlayerIds.add(p.id);
+      }
+
+      // Handle solo-blocking AWAY roles gracefully so game never locks
+      if (
+        (gs.gameId === 'frequency' && gs.phase === 'clue' && this.phaseSkippedPlayerIds.has(gs.transmitterId)) ||
+        (gs.gameId === 'mind_reader' && gs.phase === 'star_pick' && this.phaseSkippedPlayerIds.has(gs.starId)) ||
+        (gs.gameId === 'crime_scene' && (gs.phase === 'clue_1' || gs.phase === 'clue_2') && this.phaseSkippedPlayerIds.has(gs.eyewitnessId))
+      ) {
+        this.advancePhaseNow();
+        return;
+      }
+
+      this.touch();
+      if (!this.checkAutoAdvance()) {
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'host:share_safe_clues') {
+      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'race') return;
+      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+      if (!targetId) return;
+      const target = this.room.players.find((p) => p.id === targetId);
+      const team = gs.teams[targetId];
+      if (!team) return;
+      const clueMap = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
+      const remaining = this.getConnectedPlayers()
+        .filter((p) => p.id !== targetId && gs.teams[p.id] === team && p.connectionState !== 'AWAY')
+        .map((p) => p.id);
+      if (remaining.length > 0 && redistributeSafeCrackClues(clueMap, targetId, target?.name ?? 'زميلك', remaining)) {
+        gs.turnNotice = `تمت مشاركة شروط (${target?.name ?? 'اللاعب'}) مع فريقه لمتابعة كسر الخزنة!`;
+        this.touch();
+        this.broadcastRoom();
+      }
+      return;
+    }
+
+    if (event === 'host:reassign_active_role') {
+      if (!isHost || this.room.status !== 'playing' || !gs) return;
+      const onlineIds = this.getConnectedPlayers()
+        .filter((p) => p.connectionState !== 'AWAY')
+        .map((p) => p.id);
+      if (onlineIds.length === 0) return;
+
+      if (gs.gameId === 'taboo' && gs.phase === 'turn') {
+        const teamPool = onlineIds.filter((id) => gs.teams[id] === gs.activeTeam && id !== gs.describerId);
+        const pool = teamPool.length > 0 ? teamPool : onlineIds.filter((id) => id !== gs.describerId);
+        if (pool.length === 0) {
+          this.finishTabooTurn();
+          return;
+        }
+        gs.describerId = pickBalancedRolePlayer(pool, 'describer', this.room.roleHistory);
+        gs.lastActionNotice = 'تم تمرير دور المتحدث للاعب متصل';
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
+
+      if (gs.gameId === 'chess_clock' && gs.phase === 'duel') {
+        const teamPool = onlineIds.filter((id) => gs.teams[id] === gs.activeTeam && id !== gs.activeSpeakerId);
+        if (teamPool.length === 0) return;
+        gs.activeSpeakerId = pickBalancedRolePlayer(teamPool, 'describer', this.room.roleHistory);
+        gs.lastActionNotice = 'تم تعيين متحدث متصل لمتابعة ساعة الشطرنج';
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
+
+      if (gs.gameId === 'codenames' && gs.phase !== 'round_result') {
+        const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
+        if (targetId === gs.redSpymasterId) {
+          const redPool = onlineIds.filter((id) => gs.teams[id] === 'red' && id !== gs.redSpymasterId);
+          if (redPool.length > 0) {
+            gs.redSpymasterId = redPool[0];
+            gs.turnNotice = 'تم تعيين قائد متصل للفريق الأحمر';
+          }
+        } else if (targetId === gs.blueSpymasterId) {
+          const bluePool = onlineIds.filter((id) => gs.teams[id] === 'blue' && id !== gs.blueSpymasterId);
+          if (bluePool.length > 0) {
+            gs.blueSpymasterId = bluePool[0];
+            gs.turnNotice = 'تم تعيين قائد متصل للفريق الأزرق';
+          }
+        }
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
+
+      if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+        const others = onlineIds.filter((id) => id !== gs.bombHolderId);
+        if (others.length > 0) {
+          gs.bombHolderId = others[0];
+          gs.vetoWindowEndsAt = 0;
+          gs.vetoVoterIds = [];
+          gs.vetoAlert = '💣 تم تمرير القنبلة للاعب متصل!';
+          this.touch();
+          this.broadcastRoom();
+        }
+        return;
+      }
+
+      if (gs.gameId === 'frequency' && gs.phase === 'clue') {
+        const others = onlineIds.filter((id) => id !== gs.transmitterId);
+        if (others.length > 0) {
+          gs.transmitterId = others[0];
+          this.touch();
+          this.broadcastRoom();
+        }
+        return;
+      }
+
+      if (gs.gameId === 'mind_reader' && gs.phase === 'star_pick') {
+        const others = onlineIds.filter((id) => id !== gs.starId);
+        if (others.length > 0) {
+          gs.starId = others[0];
+          this.touch();
+          this.broadcastRoom();
+        }
+      }
       return;
     }
 
@@ -1739,6 +2074,17 @@ export class HostGameEngine {
       exhibit.presentedByName = player.name;
       exhibit.presentedAt = Date.now();
       gs.presentedExhibits.unshift({ ...exhibit });
+      gs.timelineEvents = [
+        {
+          id: genId(),
+          kind: 'exhibit' as const,
+          side: exhibit.side,
+          actorName: player.name,
+          text: exhibit.text,
+          at: exhibit.presentedAt
+        },
+        ...(gs.timelineEvents ?? [])
+      ].slice(0, 40);
       this.touch();
       for (const p of this.getConnectedPlayers()) {
         this.transport.sendToPlayer(p.id, 'court:evidence_bomb', {
@@ -1772,6 +2118,17 @@ export class HostGameEngine {
         createdAt: now
       };
       gs.lastObjection = banner;
+      gs.timelineEvents = [
+        {
+          id: banner.id,
+          kind: 'objection' as const,
+          side: role,
+          actorName: player.name,
+          text: role === 'prosecution' ? 'اعترض الادعاء العام على السير الإجرائي' : 'اعترض فريق الدفاع وطلب تثبيت الملاحظة',
+          at: now
+        },
+        ...(gs.timelineEvents ?? [])
+      ].slice(0, 40);
       this.touch();
       cb?.({ ok: true });
       for (const p of this.getConnectedPlayers()) {
@@ -1784,10 +2141,23 @@ export class HostGameEngine {
     if (event === 'court:gavel') {
       if (!gs || gs.gameId !== 'al_hadhb_court' || gs.phase === 'round_result') return;
       if (playerId !== gs.judgeId) return;
+      const now = Date.now();
+      gs.timelineEvents = [
+        {
+          id: genId(),
+          kind: 'gavel' as const,
+          side: 'judge' as const,
+          actorName: player.name,
+          text: 'طرق القاضي مطرقة النظام لضبط الجلسة',
+          at: now
+        },
+        ...(gs.timelineEvents ?? [])
+      ].slice(0, 40);
       this.touch();
       for (const p of this.getConnectedPlayers()) {
         this.transport.sendToPlayer(p.id, 'court:gavel', { judgeName: player.name });
       }
+      this.broadcastRoom();
       return;
     }
 
@@ -1798,6 +2168,17 @@ export class HostGameEngine {
         gs.judgeQuestion = 'ما هو المستند القطعي الذي يثبت حق موكلكم في هذه الواقعة؟';
       }
       gs.judgeQuestionSpotlighted = true;
+      gs.timelineEvents = [
+        {
+          id: genId(),
+          kind: 'spotlight' as const,
+          side: 'judge' as const,
+          actorName: player.name,
+          text: gs.judgeQuestion,
+          at: Date.now()
+        },
+        ...(gs.timelineEvents ?? [])
+      ].slice(0, 40);
       this.touch();
       for (const p of this.getConnectedPlayers()) {
         this.transport.sendToPlayer(p.id, 'court:spotlight', {
@@ -1924,11 +2305,11 @@ export class HostGameEngine {
       }
       const rawAnswer = typeof payload?.answer === 'string' ? payload.answer.trim().slice(0, 60) : '';
       if (rawAnswer.length < 2) {
-        cb?.({ ok: false, error: 'اكتب إجابة واضحة من حرفين على الأقل!' });
+        cb?.({ ok: false, error: 'مرفوضة: أقل من حرفين، اكتب كلمة واضحة!' });
         return;
       }
       if (isTimeBombDuplicateAnswer(rawAnswer, gs.previousAnswers)) {
-        cb?.({ ok: false, error: 'هذه الإجابة سبق ذكرها أو تشابه إجابة سابقة! اكتب إجابة مختلفة' });
+        cb?.({ ok: false, error: 'مرفوضة: مكررة — سبق ذكرها أو تشابه إجابة سابقة!' });
         return;
       }
 
@@ -2031,6 +2412,10 @@ export class HostGameEngine {
         return;
       }
       gs.activeClue = { word: check.word, number: check.number, authorName: player.name };
+      gs.clueHistory = [
+        { team: gs.activeTeam, word: check.word, number: check.number, authorName: player.name },
+        ...(gs.clueHistory ?? [])
+      ].slice(0, 30);
       gs.guessesMadeThisTurn = 0;
       gs.guessesAllowedThisTurn = check.number + 1;
       gs.turnNotice = undefined;
@@ -2196,7 +2581,7 @@ export class HostGameEngine {
     if (event === 'categories:toggle_category') {
       if (!isHost || !gs || gs.gameId !== 'categories_stop' || gs.phase !== 'setup') return;
       const catId = typeof payload?.categoryId === 'string' ? payload.categoryId : '';
-      if (!CATEGORIES_STOP_LIST.some((c) => c.id === catId)) return;
+      if (!getCategoriesStopDataset().list.some((c) => c.id === catId)) return;
       if (gs.selectedCategoryIds.includes(catId)) {
         if (gs.selectedCategoryIds.length <= 4) {
           cb?.({ ok: false, error: 'اختر ٤ فئات بالضبط؛ اضغط على فئة أخرى لإضافتها بدلاً من الحذف المباشر' });
@@ -2347,7 +2732,7 @@ export class HostGameEngine {
 
       const { item, resetPool } = this.selectUnseenCategorizedItem(
         'chess_clock',
-        CHESS_CLOCK_PROMPTS,
+        getChessClockPrompts(),
         CHESS_CLOCK_PACKS
       );
       void resetPool;
@@ -2890,6 +3275,7 @@ export class HostGameEngine {
         jurors: mapTeam(gs.jurorIds),
         mySideExhibits,
         presentedExhibits: gs.presentedExhibits,
+        timelineEvents: gs.timelineEvents ?? [],
         judgeQuestion:
           showAllBriefs || myRole === 'judge' ? gs.judgeQuestion : undefined,
         judgeQuestionSpotlighted: gs.judgeQuestionSpotlighted,
@@ -2983,6 +3369,7 @@ export class HostGameEngine {
         redRemaining: gs.board.filter((t) => t.color === 'red' && !t.revealed).length,
         blueRemaining: gs.board.filter((t) => t.color === 'blue' && !t.revealed).length,
         activeClue: gs.activeClue,
+        clueHistory: gs.clueHistory ?? [],
         guessesMadeThisTurn: gs.guessesMadeThisTurn,
         guessesAllowedThisTurn: gs.guessesAllowedThisTurn,
         turnNotice: gs.turnNotice,
@@ -3020,9 +3407,10 @@ export class HostGameEngine {
     }
 
     if (gs.gameId === 'categories_stop') {
+      const catList = getCategoriesStopDataset().list;
       const selectedCats = gs.selectedCategoryIds
-        .map((id) => CATEGORIES_STOP_LIST.find((c) => c.id === id))
-        .filter((c): c is (typeof CATEGORIES_STOP_LIST)[number] => Boolean(c));
+        .map((id) => catList.find((c) => c.id === id))
+        .filter((c): c is (typeof catList)[number] => Boolean(c));
       const reviewRows =
         gs.phase === 'review' && gs.reviewSnapshot
           ? this.getConnectedPlayers().map((p) => ({
@@ -3038,7 +3426,7 @@ export class HostGameEngine {
         gameId: 'categories_stop',
         phase: gs.phase,
         letter: gs.letter,
-        availableCategories: CATEGORIES_STOP_LIST.map((c) => ({ id: c.id, label: c.label })),
+        availableCategories: catList.map((c) => ({ id: c.id, label: c.label })),
         selectedCategoryIds: gs.selectedCategoryIds,
         categories: selectedCats.map((c) => ({ id: c.id, label: c.label, placeholder: c.placeholder })),
         myDraft: gs.drafts[viewerId] ?? {},
@@ -3126,9 +3514,204 @@ export class HostGameEngine {
     return null;
   }
 
+  private getAwayEligibleWaiting(): AwayEligiblePlayer[] {
+    if (this.room.status === 'how_to_play') {
+      const readySet = new Set(this.room.readyPlayerIds);
+      return this.room.players
+        .filter((p) => (p.connectionState === 'AWAY' || !p.connected) && !readySet.has(p.id))
+        .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
+    }
+    if (this.room.status !== 'playing' || !this.room.gameState) return [];
+    return this.room.players
+      .filter(
+        (p) =>
+          (p.connectionState === 'AWAY' || !p.connected) &&
+          !this.phaseSkippedPlayerIds.has(p.id) &&
+          this.isPlayerEligible(p.id) &&
+          !this.hasPlayerSubmitted(p.id)
+      )
+      .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
+  }
+
+  private buildBottleneckActions(): BottleneckRecoveryAction[] {
+    const gs = this.room.gameState;
+    if (this.room.status !== 'playing' || !gs) return [];
+    const actions: BottleneckRecoveryAction[] = [];
+    const isAway = (p: PlayerInternal) => p.connectionState === 'AWAY' || !p.connected;
+    const findPlayer = (id?: string) => this.room.players.find((p) => p.id === id);
+
+    if (gs.gameId === 'safe_crack' && gs.phase === 'race') {
+      for (const p of this.room.players) {
+        if (!isAway(p)) continue;
+        const team = gs.teams[p.id];
+        if (!team) continue;
+        const map = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
+        if ((map[p.id]?.length ?? 0) > 0) {
+          actions.push({
+            id: `share_safe_${p.id}`,
+            type: 'share_safe_clues',
+            label: `مشاركة شروط ${p.name} مع فريقه`,
+            targetPlayerId: p.id,
+            targetName: p.name
+          });
+        }
+      }
+    }
+
+    if (gs.gameId === 'taboo' && gs.phase === 'turn') {
+      const desc = findPlayer(gs.describerId);
+      if (desc && isAway(desc)) {
+        actions.push({
+          id: 'reassign_taboo',
+          type: 'reassign_role',
+          label: `تبديل المتحدث (${desc.name})`,
+          targetPlayerId: desc.id,
+          targetName: desc.name
+        });
+      }
+    }
+
+    if (gs.gameId === 'chess_clock' && gs.phase === 'duel') {
+      const spk = findPlayer(gs.activeSpeakerId);
+      if (spk && isAway(spk)) {
+        actions.push({
+          id: 'reassign_chess',
+          type: 'reassign_role',
+          label: `تبديل المتحدث (${spk.name})`,
+          targetPlayerId: spk.id,
+          targetName: spk.name
+        });
+      }
+    }
+
+    if (gs.gameId === 'codenames' && gs.phase !== 'round_result') {
+      const activeSpyId = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+      const spy = findPlayer(activeSpyId);
+      if (spy && isAway(spy)) {
+        actions.push({
+          id: `reassign_cn_${spy.id}`,
+          type: 'reassign_role',
+          label: `تبديل قائد الفريق (${spy.name})`,
+          targetPlayerId: spy.id,
+          targetName: spy.name
+        });
+      }
+    }
+
+    if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+      const holder = findPlayer(gs.bombHolderId);
+      if (holder && isAway(holder)) {
+        actions.push({
+          id: 'reassign_bomb',
+          type: 'reassign_role',
+          label: `تمرير القنبلة من ${holder.name}`,
+          targetPlayerId: holder.id,
+          targetName: holder.name
+        });
+      }
+    }
+
+    if (gs.gameId === 'frequency' && gs.phase === 'clue') {
+      const tx = findPlayer(gs.transmitterId);
+      if (tx && isAway(tx)) {
+        actions.push({
+          id: 'reassign_freq',
+          type: 'reassign_role',
+          label: `تمرير المرسل من ${tx.name}`,
+          targetPlayerId: tx.id,
+          targetName: tx.name
+        });
+      }
+    }
+
+    if (gs.gameId === 'mind_reader' && gs.phase === 'star_pick') {
+      const star = findPlayer(gs.starId);
+      if (star && isAway(star)) {
+        actions.push({
+          id: 'reassign_star',
+          type: 'reassign_role',
+          label: `تبديل نجم الجولة (${star.name})`,
+          targetPlayerId: star.id,
+          targetName: star.name
+        });
+      }
+    }
+
+    return actions;
+  }
+
+  private buildSessionCupAwards(): SessionCupAward[] {
+    const gamesPlayed = this.room.sessionCupGamesPlayed ?? 0;
+    const totals = this.room.sessionCupTotals ?? {};
+    if (gamesPlayed < 1 || this.room.players.length === 0) return [];
+    const awards: SessionCupAward[] = [];
+
+    const ranked = [...this.room.players].sort(
+      (a, b) => (totals[b.id] ?? 0) - (totals[a.id] ?? 0)
+    );
+    const top = ranked[0];
+    if (top && (totals[top.id] ?? 0) > 0) {
+      awards.push({
+        key: 'cup_leader',
+        title: 'بطل كأس السهرة',
+        emoji: '🏆',
+        playerId: top.id,
+        playerName: top.name,
+        avatar: top.avatar,
+        detail: `${toArabicDigits(totals[top.id] ?? 0)} نقطة إجمالية`
+      });
+    }
+
+    const winCounts = this.room.sessionCupWinCounts ?? {};
+    const topWinner = [...this.room.players].sort(
+      (a, b) => (winCounts[b.id] ?? 0) - (winCounts[a.id] ?? 0)
+    )[0];
+    if (topWinner && (winCounts[topWinner.id] ?? 0) > 0) {
+      awards.push({
+        key: 'most_wins',
+        title: 'نجم التحديات',
+        emoji: '🔥',
+        playerId: topWinner.id,
+        playerName: topWinner.name,
+        avatar: topWinner.avatar,
+        detail: `${toArabicDigits(winCounts[topWinner.id] ?? 0)} فوز`
+      });
+    }
+
+    const history = this.room.sessionCupGameHistory ?? [];
+    if (history.length >= 2) {
+      const lastGame = history[history.length - 1];
+      const prevGame = history[history.length - 2];
+      let bestSurgePlayer: PlayerInternal | null = null;
+      let bestSurge = 0;
+      for (const p of this.room.players) {
+        const diff = (lastGame[p.id] ?? 0) - (prevGame[p.id] ?? 0);
+        if (diff > bestSurge) {
+          bestSurge = diff;
+          bestSurgePlayer = p;
+        }
+      }
+      if (bestSurgePlayer && bestSurge > 0) {
+        awards.push({
+          key: 'comeback',
+          title: 'صاحب العودة القوية',
+          emoji: '🚀',
+          playerId: bestSurgePlayer.id,
+          playerName: bestSurgePlayer.name,
+          avatar: bestSurgePlayer.avatar,
+          detail: `+${toArabicDigits(bestSurge)} قفزة باللعبة الأخيرة`
+        });
+      }
+    }
+
+    return awards;
+  }
+
   public buildSnapshot(viewerId: string): RoomClientSnapshot {
     const gs = this.room.gameState;
-    const connectedEligible = this.getConnectedPlayers().filter((p) => this.isPlayerEligible(p.id));
+    const connectedEligible = this.getConnectedPlayers().filter(
+      (p) => this.isPlayerEligible(p.id) && !this.phaseSkippedPlayerIds.has(p.id)
+    );
     const hideSubmissionProgress = Boolean(
       this.room.status === 'playing' &&
         gs &&
@@ -3145,6 +3728,9 @@ export class HostGameEngine {
             total: connectedEligible.length
           }
         : null;
+
+    const awayEligibleWaiting = this.getAwayEligibleWaiting();
+    const bottleneckActions = this.buildBottleneckActions();
 
     return {
       roomCode: this.room.code,
@@ -3163,6 +3749,8 @@ export class HostGameEngine {
         avatar: p.avatar,
         score: p.score,
         connected: p.connected,
+        connectionState: p.connectionState ?? (p.connected ? 'ONLINE' : 'AWAY'),
+        awaySince: p.awaySince ?? null,
         isHost: p.id === this.room.hostId,
         hasSubmitted: this.hasPlayerSubmitted(p.id),
         isEligible: this.isPlayerEligible(p.id)
@@ -3176,6 +3764,16 @@ export class HostGameEngine {
       submissionProgress,
       hideSubmissionProgress,
       allDoneFlash: Boolean(this.room.allDoneFlash),
+      awayEligibleWaiting: awayEligibleWaiting.length > 0 ? awayEligibleWaiting : undefined,
+      pendingSeatReclaims:
+        (this.room.pendingSeatReclaims?.length ?? 0) > 0
+          ? this.room.pendingSeatReclaims
+          : undefined,
+      bottleneckActions: bottleneckActions.length > 0 ? bottleneckActions : undefined,
+      sessionCupEnabled: this.room.sessionCupEnabled ?? true,
+      sessionCupGamesPlayed: this.room.sessionCupGamesPlayed ?? 0,
+      sessionCupTotals: this.room.sessionCupTotals ?? {},
+      sessionCupAwards: this.buildSessionCupAwards(),
       systemNotice: this.room.systemNotice ?? null
     };
   }
@@ -3230,7 +3828,7 @@ export class HostGameEngine {
         this.touch();
         this.broadcastRoom();
       }
-    }, 10500);
+    }, 45000);
   }
 
   private broadcastRoom(): void {
@@ -3309,6 +3907,30 @@ export class HostGameEngine {
       this.room.status = 'podium';
       this.room.phaseEndsAt = null;
       this.room.phaseTotalSeconds = 0;
+
+      if (this.room.sessionCupEnabled ?? true) {
+        const totals = { ...(this.room.sessionCupTotals ?? {}) };
+        const winCounts = { ...(this.room.sessionCupWinCounts ?? {}) };
+        const roundSnapshot: Record<string, number> = {};
+        let topScore = -Infinity;
+        for (const p of this.room.players) {
+          totals[p.id] = (totals[p.id] ?? 0) + p.score;
+          roundSnapshot[p.id] = p.score;
+          if (p.score > topScore) topScore = p.score;
+        }
+        if (topScore > 0) {
+          for (const p of this.room.players) {
+            if (p.score === topScore) {
+              winCounts[p.id] = (winCounts[p.id] ?? 0) + 1;
+            }
+          }
+        }
+        this.room.sessionCupTotals = totals;
+        this.room.sessionCupWinCounts = winCounts;
+        this.room.sessionCupGamesPlayed = (this.room.sessionCupGamesPlayed ?? 0) + 1;
+        this.room.sessionCupGameHistory = [...(this.room.sessionCupGameHistory ?? []), roundSnapshot].slice(-15);
+      }
+
       if (!preserveNotice) this.room.systemNotice = null;
       if (this.room.gameState?.gameId === 'photographer') {
         this.room.gameState.uploadedPhotos = {};
@@ -3330,6 +3952,15 @@ export class HostGameEngine {
     const gid = this.room.selectedGameId;
     if (!gid) {
       this.returnToLobby();
+      return;
+    }
+
+    if (!isPartyDatasetLoaded(gid)) {
+      void preloadPartyGameData(gid).then(() => {
+        if (this.room.selectedGameId === gid && this.room.status === 'playing') {
+          this.startSelectedGameRound(preserveNotice);
+        }
+      });
       return;
     }
 
@@ -3367,7 +3998,7 @@ export class HostGameEngine {
     }
 
     if (gid === 'nosey') {
-      const { item, resetPool } = selectUnseenItem(NOSEY_QUESTIONS, this.room.playedHistory.nosey);
+      const { item, resetPool } = selectUnseenItem(getNoseyQuestions(), this.room.playedHistory.nosey);
       this.emitHistoryUpdate('nosey', item.id, resetPool);
 
       advanceRoleRound(this.room.roleHistory);
@@ -3397,7 +4028,7 @@ export class HostGameEngine {
     if (gid === 'convincing_lie') {
       const { item } = this.selectUnseenCategorizedItem(
         'convincing_lie',
-        CONVINCING_LIES,
+        getConvincingLies(),
         CONVINCING_LIE_PACKS
       );
 
@@ -3421,7 +4052,7 @@ export class HostGameEngine {
 
     if (gid === 'frequency') {
       const targetDifficulty = Math.min(3, Math.max(1, ((this.room.currentRound - 1) % 3) + 1)) as 1 | 2 | 3;
-      const tierPool = FREQUENCY_SPECTRUMS.filter((s) => s.difficulty === targetDifficulty);
+      const tierPool = getFrequencySpectrums().filter((s) => s.difficulty === targetDifficulty);
       const tierIds = new Set(tierPool.map((s) => s.id));
       const { item, resetPool } = selectUnseenItem(tierPool, this.room.playedHistory.frequency);
       if (resetPool) {
@@ -3566,7 +4197,7 @@ export class HostGameEngine {
     if (gid === 'time_bomb') {
       const { item } = this.selectUnseenCategorizedItem(
         'time_bomb',
-        TIME_BOMB_PROMPTS,
+        getTimeBombPrompts(),
         TIME_BOMB_PACKS
       );
       const holder = activePlayers[Math.floor(Math.random() * activePlayers.length)];
@@ -3605,7 +4236,7 @@ export class HostGameEngine {
       }
       const startingTeam: CodenamesTeam = this.room.currentRound % 2 === 1 ? 'red' : 'blue';
       const boardRes = generateCodenamesBoard(
-        CODENAMES_WORDS,
+        getCodenamesWords(),
         this.room.playedHistory.codenames,
         startingTeam
       );
@@ -3621,6 +4252,7 @@ export class HostGameEngine {
         activeTeam: startingTeam,
         startingTeam,
         board: boardRes.tiles,
+        clueHistory: [],
         guessesMadeThisTurn: 0,
         guessesAllowedThisTurn: 0
       };
@@ -3637,7 +4269,7 @@ export class HostGameEngine {
     }
 
     if (gid === 'herd_mentality') {
-      const { item, resetPool } = selectUnseenItem(HERD_MENTALITY_PROMPTS, this.room.playedHistory.herd_mentality);
+      const { item, resetPool } = selectUnseenItem(getHerdMentalityPrompts(), this.room.playedHistory.herd_mentality);
       this.emitHistoryUpdate('herd_mentality', item.id, resetPool);
       this.room.gameState = {
         gameId: 'herd_mentality',
@@ -3654,7 +4286,7 @@ export class HostGameEngine {
     }
 
     if (gid === 'mind_reader') {
-      const { item, resetPool } = selectUnseenItem(MIND_READER_PROMPTS, this.room.playedHistory.mind_reader);
+      const { item, resetPool } = selectUnseenItem(getMindReaderPrompts(), this.room.playedHistory.mind_reader);
       this.emitHistoryUpdate('mind_reader', item.id, resetPool);
 
       advanceRoleRound(this.room.roleHistory);
@@ -3679,7 +4311,7 @@ export class HostGameEngine {
       const prevCats =
         this.room.currentRound > 1 && this.room.gameState?.gameId === 'categories_stop'
           ? this.room.gameState.selectedCategoryIds
-          : [...DEFAULT_CATEGORY_IDS];
+          : [...getCategoriesStopDataset().defaultIds];
 
       this.room.gameState = {
         gameId: 'categories_stop',
@@ -3825,10 +4457,23 @@ export class HostGameEngine {
     if (this.pendingFlashAdvance) return true;
     const gs = this.room.gameState;
     if (!gs || this.room.status !== 'playing') return false;
-    const connectedEligible = this.getConnectedPlayers().filter((p) => this.isPlayerEligible(p.id));
-    if (connectedEligible.length === 0) return false;
 
-    const allDone = connectedEligible.every((p) => this.hasPlayerSubmitted(p.id));
+    // Wait instead of advancing if an AWAY eligible player hasn't submitted and hasn't been skipped by the Host
+    const awayBlocked = this.room.players.some(
+      (p) =>
+        (p.connectionState === 'AWAY' || !p.connected) &&
+        !this.phaseSkippedPlayerIds.has(p.id) &&
+        this.isPlayerEligible(p.id) &&
+        !this.hasPlayerSubmitted(p.id)
+    );
+    if (awayBlocked) return false;
+
+    const onlineEligible = this.getConnectedPlayers().filter(
+      (p) => p.connectionState !== 'AWAY' && !this.phaseSkippedPlayerIds.has(p.id) && this.isPlayerEligible(p.id)
+    );
+    if (onlineEligible.length === 0) return false;
+
+    const allDone = onlineEligible.every((p) => this.hasPlayerSubmitted(p.id));
     if (allDone) {
       this.triggerInstantAllDoneAdvance();
       return true;
@@ -4352,7 +4997,7 @@ export class HostGameEngine {
 
   // === TABOO HELPERS ===
   private drawNextTabooCard(gs: TabooServerState): void {
-    const { item } = this.selectUnseenCategorizedItem('taboo', TABOO_CARDS, TABOO_PACKS);
+    const { item } = this.selectUnseenCategorizedItem('taboo', getTabooCards(), TABOO_PACKS);
     gs.currentCard = { id: item.id, word: item.word, forbidden: item.forbidden };
   }
 
@@ -4624,7 +5269,7 @@ export class HostGameEngine {
   private beginCategoriesPlay(preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'categories_stop') return;
-    const letterPool = CATEGORIES_LETTERS.map((l) => ({ id: l, letter: l }));
+    const letterPool = getCategoriesStopDataset().letters.map((l) => ({ id: l, letter: l }));
     const { item, resetPool } = selectUnseenItem(letterPool, this.room.playedHistory.categories_stop);
     this.emitHistoryUpdate('categories_stop', item.id, resetPool);
 
@@ -4716,7 +5361,7 @@ export class HostGameEngine {
 
     const { item } = this.selectUnseenCategorizedItem(
       'chess_clock',
-      CHESS_CLOCK_PROMPTS,
+      getChessClockPrompts(),
       CHESS_CLOCK_PACKS
     );
 
@@ -4759,7 +5404,7 @@ export class HostGameEngine {
   private beginPoisonPlant(placingTeam: PoisonHoneyTeam, preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'poison_honey') return;
-    const { item, resetPool } = selectUnseenItem(POISON_HONEY_ITEMS, this.room.playedHistory.poison_honey);
+    const { item, resetPool } = selectUnseenItem(getPoisonHoneyItems(), this.room.playedHistory.poison_honey);
     this.emitHistoryUpdate('poison_honey', item.id, resetPool);
 
     const connectedCount = this.getConnectedPlayers().length || this.room.players.length;

@@ -5,7 +5,8 @@ const HISTORY_KEY = 'majlis_played_history_v1';
 const SESSION_KEY = 'majlis_session_v1';
 const HOST_ROOM_KEY = 'majlis_host_room_v1';
 const PLAYER_PROFILE_KEY = 'majlis_player_profile_v1';
-const SESSION_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
+const PERSISTENT_PLAYER_ID_KEY = 'majlis_persistent_player_id_v1';
+const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 export interface SavedPlayerProfile {
   name: string;
@@ -202,4 +203,230 @@ export function savePlayerProfile(profile: SavedPlayerProfile): SavedPlayerProfi
   }
   return clean;
 }
+
+export function getOrCreatePlayerId(): string {
+  try {
+    const existing = localStorage.getItem(PERSISTENT_PLAYER_ID_KEY);
+    if (existing && existing.trim().length >= 6) return existing;
+    const next =
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID()
+        : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(PERSISTENT_PLAYER_ID_KEY, next);
+    return next;
+  } catch {
+    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export type SafeDigitMark = 'neutral' | 'eliminated' | 'confirmed';
+
+export interface SafeCrackLocalNotes {
+  marks: Record<string, SafeDigitMark>;
+  memo: string;
+}
+
+export function loadSafeCrackNotes(roomCode: string, round: number): SafeCrackLocalNotes {
+  const empty: SafeCrackLocalNotes = { marks: {}, memo: '' };
+  try {
+    const raw = localStorage.getItem(`majlis_safe_notes_${roomCode}_${round}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<SafeCrackLocalNotes>;
+    return {
+      marks: parsed.marks && typeof parsed.marks === 'object' ? parsed.marks : {},
+      memo: typeof parsed.memo === 'string' ? parsed.memo.slice(0, 120) : ''
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function saveSafeCrackNotes(roomCode: string, round: number, notes: SafeCrackLocalNotes): void {
+  try {
+    localStorage.setItem(`majlis_safe_notes_${roomCode}_${round}`, JSON.stringify(notes));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type DetectiveSuspectMark = 'unknown' | 'cleared' | 'suspect';
+
+export interface CrimeDetectiveLocalNotes {
+  suspects: Record<string, DetectiveSuspectMark>;
+  clues: Record<string, DetectiveSuspectMark>;
+  memo: string;
+}
+
+export function loadCrimeDetectiveNotes(roomCode: string, round: number): CrimeDetectiveLocalNotes {
+  const empty: CrimeDetectiveLocalNotes = { suspects: {}, clues: {}, memo: '' };
+  try {
+    const raw = localStorage.getItem(`majlis_crime_notes_${roomCode}_${round}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<CrimeDetectiveLocalNotes>;
+    return {
+      suspects: parsed.suspects && typeof parsed.suspects === 'object' ? parsed.suspects : {},
+      clues: parsed.clues && typeof parsed.clues === 'object' ? parsed.clues : {},
+      memo: typeof parsed.memo === 'string' ? parsed.memo.slice(0, 160) : ''
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function saveCrimeDetectiveNotes(roomCode: string, round: number, notes: CrimeDetectiveLocalNotes): void {
+  try {
+    localStorage.setItem(`majlis_crime_notes_${roomCode}_${round}`, JSON.stringify(notes));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface DailyWordleProgress {
+  dateKey: string;
+  target: string;
+  guesses: string[];
+  status: 'playing' | 'won' | 'lost';
+}
+
+export function loadWordleProgress(dateKey: string): DailyWordleProgress | null {
+  try {
+    const raw = localStorage.getItem(`majlis_wordle_daily_${dateKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DailyWordleProgress>;
+    if (
+      parsed.dateKey === dateKey &&
+      typeof parsed.target === 'string' &&
+      Array.isArray(parsed.guesses) &&
+      (parsed.status === 'playing' || parsed.status === 'won' || parsed.status === 'lost')
+    ) {
+      return {
+        dateKey,
+        target: parsed.target,
+        guesses: parsed.guesses.filter((g): g is string => typeof g === 'string').slice(0, 6),
+        status: parsed.status
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWordleProgress(progress: DailyWordleProgress): void {
+  try {
+    localStorage.setItem(`majlis_wordle_daily_${progress.dateKey}`, JSON.stringify(progress));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type WordleGuessDistribution = Record<'1' | '2' | '3' | '4' | '5' | '6' | 'losses', number>;
+
+const EMPTY_WORDLE_DIST: WordleGuessDistribution = {
+  '1': 0,
+  '2': 0,
+  '3': 0,
+  '4': 0,
+  '5': 0,
+  '6': 0,
+  losses: 0
+};
+
+export function loadWordleDistribution(): WordleGuessDistribution {
+  try {
+    const raw = localStorage.getItem('majlis_wordle_dist_v1');
+    if (!raw) return { ...EMPTY_WORDLE_DIST };
+    const parsed = JSON.parse(raw) as Partial<WordleGuessDistribution>;
+    return {
+      '1': Number(parsed['1']) || 0,
+      '2': Number(parsed['2']) || 0,
+      '3': Number(parsed['3']) || 0,
+      '4': Number(parsed['4']) || 0,
+      '5': Number(parsed['5']) || 0,
+      '6': Number(parsed['6']) || 0,
+      losses: Number(parsed.losses) || 0
+    };
+  } catch {
+    return { ...EMPTY_WORDLE_DIST };
+  }
+}
+
+export function recordWordleWinDistribution(won: boolean, guessesCount: number): WordleGuessDistribution {
+  const current = loadWordleDistribution();
+  if (!won) {
+    current.losses += 1;
+  } else {
+    const clamped = Math.max(1, Math.min(6, Math.floor(guessesCount))) as 1 | 2 | 3 | 4 | 5 | 6;
+    const key = String(clamped) as '1' | '2' | '3' | '4' | '5' | '6';
+    current[key] += 1;
+  }
+  try {
+    localStorage.setItem('majlis_wordle_dist_v1', JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+  return current;
+}
+
+export interface SudokuAutosaveState {
+  difficulty: 'easy' | 'medium' | 'hard';
+  puzzle: number[][];
+  solution: number[][];
+  board: number[][];
+  notes: number[][][];
+  mistakes: number;
+  elapsedMs: number;
+  savedAt: number;
+}
+
+const SUDOKU_AUTOSAVE_KEY = 'majlis_sudoku_autosave_v1';
+
+export function loadSudokuAutosave(difficulty?: 'easy' | 'medium' | 'hard'): SudokuAutosaveState | null {
+  try {
+    const raw = localStorage.getItem(SUDOKU_AUTOSAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SudokuAutosaveState>;
+    if (
+      parsed &&
+      Array.isArray(parsed.puzzle) &&
+      Array.isArray(parsed.solution) &&
+      Array.isArray(parsed.board) &&
+      Array.isArray(parsed.notes) &&
+      parsed.puzzle.length === 9 &&
+      parsed.board.length === 9 &&
+      (!difficulty || parsed.difficulty === difficulty)
+    ) {
+      return {
+        difficulty: parsed.difficulty || 'medium',
+        puzzle: parsed.puzzle,
+        solution: parsed.solution,
+        board: parsed.board,
+        notes: parsed.notes,
+        mistakes: Number(parsed.mistakes) || 0,
+        elapsedMs: Number(parsed.elapsedMs) || 0,
+        savedAt: Number(parsed.savedAt) || Date.now()
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSudokuAutosave(state: SudokuAutosaveState): void {
+  try {
+    localStorage.setItem(SUDOKU_AUTOSAVE_KEY, JSON.stringify({ ...state, savedAt: Date.now() }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSudokuAutosave(): void {
+  try {
+    localStorage.removeItem(SUDOKU_AUTOSAVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 

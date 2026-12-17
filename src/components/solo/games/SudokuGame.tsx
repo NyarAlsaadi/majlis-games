@@ -1,20 +1,50 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, RotateCcw, Undo2 } from 'lucide-react';
+import { Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import {
   autoClearPencilNotes,
   generateSudokuPuzzle,
   getRelatedSudokuIndices,
   isSudokuCompleteAndValid,
-  SUDOKU_MAX_MISTAKES
+  SUDOKU_MAX_MISTAKES,
+  type SudokuPuzzle
 } from '../../../engine/soloGamesLogic';
 import { mulberry32 } from '../../../utils/seededRandom';
 import { soundFX } from '../../../utils/sound';
+import {
+  clearSudokuAutosave,
+  loadSudokuAutosave,
+  saveSudokuAutosave
+} from '../../../utils/storage';
 import { NumericKeypad } from '../../ui/NumericKeypad';
 import type { SoloGameComponentProps } from '../soloGameProps';
 
 interface SudokuHistoryEntry {
   board: number[];
   notes: number[][];
+}
+
+function toGrid9(flat: number[]): number[][] {
+  return Array.from({ length: 9 }, (_, r) => flat.slice(r * 9, r * 9 + 9));
+}
+
+function fromGrid9(grid: number[][]): number[] {
+  return grid.flat().slice(0, 81);
+}
+
+function toNotesGrid9(flat: number[][]): number[][][] {
+  return Array.from({ length: 9 }, (_, r) =>
+    Array.from({ length: 9 }, (__, c) => [...(flat[r * 9 + c] ?? [])])
+  );
+}
+
+function fromNotesGrid9(grid: number[][][]): number[][] {
+  const flat: number[][] = [];
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      flat.push([...(grid[r]?.[c] ?? [])]);
+    }
+  }
+  return flat;
 }
 
 export function SudokuGame({
@@ -26,37 +56,96 @@ export function SudokuGame({
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
-  const generated = useMemo(
-    () => generateSudokuPuzzle(propDifficulty, mulberry32(matchSeed)),
-    [matchSeed, propDifficulty]
-  );
+  const initialSetup = useMemo<{
+    puzzleData: SudokuPuzzle;
+    board: number[];
+    notes: number[][];
+    mistakes: number;
+    elapsedMs: number;
+  }>(() => {
+    if (mode === 'solo') {
+      const saved = loadSudokuAutosave(propDifficulty);
+      if (saved) {
+        const puzzle = fromGrid9(saved.puzzle);
+        const solution = fromGrid9(saved.solution);
+        const board = fromGrid9(saved.board);
+        const notes = fromNotesGrid9(saved.notes);
+        if (puzzle.length === 81 && solution.length === 81 && board.length === 81) {
+          return {
+            puzzleData: { difficulty: propDifficulty, puzzle, solution },
+            board,
+            notes,
+            mistakes: saved.mistakes,
+            elapsedMs: saved.elapsedMs
+          };
+        }
+      }
+    }
+    const fresh = generateSudokuPuzzle(propDifficulty, mulberry32(matchSeed));
+    return {
+      puzzleData: fresh,
+      board: [...fresh.puzzle],
+      notes: Array.from({ length: 81 }, () => []),
+      mistakes: 0,
+      elapsedMs: 0
+    };
+  }, [matchSeed, mode, propDifficulty]);
 
-  const [board, setBoard] = useState<number[]>(() => [...generated.puzzle]);
-  const [notes, setNotes] = useState<number[][]>(() => Array.from({ length: 81 }, () => []));
+  const generated = initialSetup.puzzleData;
+
+  const [board, setBoard] = useState<number[]>(() => initialSetup.board);
+  const [notes, setNotes] = useState<number[][]>(() => initialSetup.notes);
   const [history, setHistory] = useState<SudokuHistoryEntry[]>([]);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [pencilMode, setPencilMode] = useState(false);
-  const [mistakes, setMistakes] = useState(0);
+  const [mistakes, setMistakes] = useState(() => initialSetup.mistakes);
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
   const [gaveUp, setGaveUp] = useState(false);
   const [confirmSurrender, setConfirmSurrender] = useState(false);
   const [playerSolvedBeforeSurrender, setPlayerSolvedBeforeSurrender] = useState<Set<number> | null>(null);
-  const startTimeRef = useRef<number>(duelStartedAt || Date.now());
+  const startTimeRef = useRef<number>(
+    duelStartedAt || Date.now() - initialSetup.elapsedMs
+  );
   const reportedRef = useRef(false);
 
   useEffect(() => {
-    setBoard([...generated.puzzle]);
-    setNotes(Array.from({ length: 81 }, () => []));
+    setBoard([...initialSetup.board]);
+    setNotes(initialSetup.notes.map((n) => [...n]));
     setHistory([]);
     setSelectedCell(null);
-    setMistakes(0);
+    setMistakes(initialSetup.mistakes);
     setStatus('playing');
     setGaveUp(false);
     setConfirmSurrender(false);
     setPlayerSolvedBeforeSurrender(null);
-    startTimeRef.current = duelStartedAt || Date.now();
+    startTimeRef.current = duelStartedAt || Date.now() - initialSetup.elapsedMs;
     reportedRef.current = false;
-  }, [generated, duelStartedAt]);
+  }, [initialSetup, duelStartedAt]);
+
+  // Persist Solo Sudoku state cleanly whenever board/notes/mistakes change or every 4s
+  const persistAutosave = useCallback(
+    (nextBoard: number[], nextNotes: number[][], nextMistakes: number) => {
+      if (mode !== 'solo' || status !== 'playing') return;
+      saveSudokuAutosave({
+        difficulty: propDifficulty,
+        puzzle: toGrid9(generated.puzzle),
+        solution: toGrid9(generated.solution),
+        board: toGrid9(nextBoard),
+        notes: toNotesGrid9(nextNotes),
+        mistakes: nextMistakes,
+        elapsedMs: Math.max(0, Date.now() - startTimeRef.current),
+        savedAt: Date.now()
+      });
+    },
+    [generated.puzzle, generated.solution, mode, propDifficulty, status]
+  );
+
+  useEffect(() => {
+    if (mode !== 'solo' || status !== 'playing') return;
+    persistAutosave(board, notes, mistakes);
+    const id = setInterval(() => persistAutosave(board, notes, mistakes), 4000);
+    return () => clearInterval(id);
+  }, [board, mistakes, mode, notes, persistAutosave, status]);
 
   useEffect(() => {
     if (!confirmSurrender) return;
@@ -100,6 +189,7 @@ export function SudokuGame({
     setGaveUp(true);
     setStatus('lost');
     soundFX.playBuzzer();
+    if (mode === 'solo') clearSudokuAutosave();
 
     const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
     if (mode === 'solo' && !reportedRef.current) {
@@ -154,6 +244,7 @@ export function SudokuGame({
           : [...curr, digit].sort((a, b) => a - b);
         const nextNotes = notes.map((arr, idx) => (idx === selectedCell ? nextCellNotes : arr));
         setNotes(nextNotes);
+        persistAutosave(board, nextNotes, mistakes);
         return;
       }
 
@@ -166,6 +257,7 @@ export function SudokuGame({
         soundFX.playBuzzer();
         if (nextMistakes >= SUDOKU_MAX_MISTAKES) {
           setStatus('lost');
+          if (mode === 'solo') clearSudokuAutosave();
           if (mode === 'solo' && !reportedRef.current) {
             reportedRef.current = true;
             onSoloComplete?.(solvedCount * 10, 0);
@@ -180,6 +272,8 @@ export function SudokuGame({
               elapsedMs: Date.now() - startTimeRef.current
             });
           }
+        } else {
+          persistAutosave(board, notes, nextMistakes);
         }
         return;
       }
@@ -198,6 +292,7 @@ export function SudokuGame({
 
       if (isSudokuCompleteAndValid(nextBoard, generated.solution)) {
         setStatus('won');
+        if (mode === 'solo') clearSudokuAutosave();
         soundFX.playSuccess();
         const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
         const soloScore = Math.max(100, 1000 - mistakes * 120 - Math.floor(elapsedMs / 1000));
@@ -216,12 +311,15 @@ export function SudokuGame({
             detailText: `حل الشبكة خلال ${Math.round(elapsedMs / 1000)} ث`
           });
         }
-      } else if (mode === 'duel') {
-        onProgress?.({
-          stageLabel: `${nextSolved}/${totalMissing}`,
-          score: nextSolved,
-          finished: false
-        });
+      } else {
+        persistAutosave(nextBoard, nextNotes, mistakes);
+        if (mode === 'duel') {
+          onProgress?.({
+            stageLabel: `${nextSolved}/${totalMissing}`,
+            score: nextSolved,
+            finished: false
+          });
+        }
       }
     },
     [
@@ -233,6 +331,7 @@ export function SudokuGame({
       onProgress,
       onSoloComplete,
       pencilMode,
+      persistAutosave,
       pushHistory,
       selectedCell,
       solvedCount,
@@ -250,7 +349,8 @@ export function SudokuGame({
     const nextNotes = notes.map((arr, idx) => (idx === selectedCell ? [] : arr));
     setBoard(nextBoard);
     setNotes(nextNotes);
-  }, [board, generated.puzzle, notes, pushHistory, selectedCell, status]);
+    persistAutosave(nextBoard, nextNotes, mistakes);
+  }, [board, generated.puzzle, mistakes, notes, persistAutosave, pushHistory, selectedCell, status]);
 
   const handleUndo = useCallback(() => {
     if (status !== 'playing' || history.length === 0) return;
@@ -258,7 +358,21 @@ export function SudokuGame({
     setBoard(prev.board);
     setNotes(prev.notes);
     setHistory((h) => h.slice(0, -1));
-  }, [history, status]);
+    persistAutosave(prev.board, prev.notes, mistakes);
+  }, [history, mistakes, persistAutosave, status]);
+
+  const handleClearAndRestart = useCallback(() => {
+    clearSudokuAutosave();
+    if (onRestartSolo) {
+      onRestartSolo();
+    } else {
+      setBoard([...generated.puzzle]);
+      setNotes(Array.from({ length: 81 }, () => []));
+      setHistory([]);
+      setMistakes(0);
+      startTimeRef.current = Date.now();
+    }
+  }, [generated.puzzle, onRestartSolo]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -384,7 +498,7 @@ export function SudokuGame({
           {mode === 'solo' && onRestartSolo && (
             <button
               type="button"
-              onClick={onRestartSolo}
+              onClick={handleClearAndRestart}
               className="mt-3 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
@@ -395,7 +509,7 @@ export function SudokuGame({
       ) : (
         <div className="w-full space-y-2">
           {/* Clean Tools Row */}
-          <div className="mx-auto grid w-full max-w-sm grid-cols-2 gap-2">
+          <div className={`mx-auto grid w-full max-w-sm gap-2 ${mode === 'solo' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <button
               type="button"
               onClick={() => setPencilMode((p) => !p)}
@@ -417,6 +531,17 @@ export function SudokuGame({
               <Undo2 className="h-4 w-4" />
               <span>تراجع</span>
             </button>
+            {mode === 'solo' && (
+              <button
+                type="button"
+                onClick={handleClearAndRestart}
+                data-testid="sudoku-reset-new-btn"
+                className="flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-[11px] font-extrabold text-slate-300 hover:border-amber-400 hover:text-amber-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>مسح والبدء من جديد</span>
+              </button>
+            )}
           </div>
 
           {/* Authentic iOS 3x4 Numeric Keypad */}

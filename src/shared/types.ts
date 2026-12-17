@@ -41,12 +41,49 @@ export type RoleName =
   | 'star'
   | 'player';
 
+export type ConnectionState = 'ONLINE' | 'WEAK' | 'AWAY';
+
+export interface AwayEligiblePlayer {
+  id: string;
+  name: string;
+  avatar: string;
+}
+
+export interface PendingSeatReclaim {
+  tempPlayerId: string;
+  tempName: string;
+  targetPlayerId: string;
+  targetName: string;
+  targetAvatar: string;
+  requestedAt: number;
+}
+
+export interface BottleneckRecoveryAction {
+  id: string;
+  type: 'share_safe_clues' | 'reassign_role';
+  label: string;
+  targetPlayerId?: string;
+  targetName?: string;
+}
+
+export interface SessionCupAward {
+  key: string;
+  title: string;
+  emoji: string;
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  detail: string;
+}
+
 export interface PlayerPublic {
   id: string;
   name: string;
   avatar: string;
   score: number;
   connected: boolean;
+  connectionState?: ConnectionState;
+  awaySince?: number | null;
   isHost: boolean;
   hasSubmitted: boolean;
   isEligible?: boolean;
@@ -564,6 +601,15 @@ export interface CourtObjectionBanner {
   createdAt: number;
 }
 
+export interface CourtTimelineEvent {
+  id: string;
+  kind: 'exhibit' | 'objection' | 'gavel' | 'spotlight';
+  side?: CourtSide | 'judge';
+  actorName: string;
+  text: string;
+  at: number;
+}
+
 export interface AlHadhbCourtClientState {
   gameId: 'al_hadhb_court';
   phase: 'indictment' | 'pleading' | 'verdict' | 'round_result';
@@ -580,6 +626,7 @@ export interface AlHadhbCourtClientState {
   jurors: Array<{ id: string; name: string; avatar: string }>;
   mySideExhibits: CourtExhibitItem[];
   presentedExhibits: CourtExhibitItem[];
+  timelineEvents?: CourtTimelineEvent[];
   judgeQuestion?: string;
   judgeQuestionSpotlighted?: boolean;
   prosecutionBriefs: CourtBriefEntry[];
@@ -678,6 +725,13 @@ export interface CodenamesBoardTileView {
   selectedByIds: string[];
 }
 
+export interface CodenamesClueLogEntry {
+  team: CodenamesTeam;
+  word: string;
+  number: number;
+  authorName: string;
+}
+
 export interface CodenamesClientState {
   gameId: 'codenames';
   phase: 'setup' | 'clue' | 'guess' | 'round_result';
@@ -693,6 +747,7 @@ export interface CodenamesClientState {
   redRemaining: number;
   blueRemaining: number;
   activeClue?: { word: string; number: number; authorName: string };
+  clueHistory?: CodenamesClueLogEntry[];
   guessesMadeThisTurn: number;
   guessesAllowedThisTurn: number;
   turnNotice?: string;
@@ -764,6 +819,7 @@ export interface CategoriesReviewCellView {
   shared: boolean;
   vetoed: boolean;
   points: number;
+  rejectionReason?: string;
 }
 
 export interface CategoriesStopClientState {
@@ -934,6 +990,13 @@ export interface RoomClientSnapshot {
   submissionProgress?: { submitted: number; total: number } | null;
   hideSubmissionProgress?: boolean;
   allDoneFlash?: boolean;
+  awayEligibleWaiting?: AwayEligiblePlayer[];
+  pendingSeatReclaims?: PendingSeatReclaim[];
+  bottleneckActions?: BottleneckRecoveryAction[];
+  sessionCupEnabled?: boolean;
+  sessionCupGamesPlayed?: number;
+  sessionCupTotals?: Record<string, number>;
+  sessionCupAwards?: SessionCupAward[];
   systemNotice?: string | null;
   lastError?: string;
 }

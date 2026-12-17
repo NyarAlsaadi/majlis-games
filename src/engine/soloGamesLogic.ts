@@ -1,19 +1,12 @@
 import {
-  WORDLE_DICTIONARY_SET,
-  WORDLE_TARGETS
-} from '../shared/datasets/wordleWords';
-import {
-  MILLIONAIRE_QUESTIONS,
-  MillionaireQuestion
-} from '../shared/datasets/millionaireQuestions';
-import {
-  GUESS_PLACES,
-  GuessPlaceItem
-} from '../shared/datasets/guessPlaces';
-import {
-  FACT_OR_RUMOR_ITEMS,
-  FactOrRumorItem
-} from '../shared/datasets/factOrRumor';
+  getFactOrRumorItems,
+  getGuessPlaces,
+  getMillionaireQuestions,
+  getWordleDataset
+} from '../shared/datasets/datasetCache';
+import type { MillionaireQuestion } from '../shared/datasets/millionaireQuestions';
+import type { GuessPlaceItem } from '../shared/datasets/guessPlaces';
+import type { FactOrRumorItem } from '../shared/datasets/factOrRumor';
 import {
   mapFactOrRumorTopicToPack,
   mapMillionaireCategoryToPack,
@@ -38,9 +31,34 @@ export const WORDLE_MAX_GUESSES = 6;
 
 export type WordleLetterEvaluation = 'correct' | 'present' | 'absent';
 
+export function getLocalDateKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function computeDailyWordleSeed(dateKey: string): number {
+  let hash = 2166136261;
+  const input = `majlis-wordle-${dateKey}`;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function pickDailyWordleTarget(dateKey: string = getLocalDateKey()): string {
+  const { targets } = getWordleDataset();
+  if (targets.length === 0) return '';
+  const seed = computeDailyWordleSeed(dateKey);
+  return targets[seed % targets.length];
+}
+
 export function pickWordleTarget(rng: () => number): string {
-  const idx = seededInt(rng, 0, WORDLE_TARGETS.length - 1);
-  return WORDLE_TARGETS[idx];
+  const { targets } = getWordleDataset();
+  const idx = seededInt(rng, 0, Math.max(0, targets.length - 1));
+  return targets[idx] ?? '';
 }
 
 export function normalizeWordleInput(input: string): string {
@@ -49,7 +67,7 @@ export function normalizeWordleInput(input: string): string {
 
 export function isValidWordleGuess(word: string): boolean {
   const norm = normalizeWordleInput(word);
-  return norm.length === WORDLE_WORD_LENGTH && WORDLE_DICTIONARY_SET.has(norm);
+  return norm.length === WORDLE_WORD_LENGTH && getWordleDataset().dictionarySet.has(norm);
 }
 
 /**
@@ -491,10 +509,11 @@ export function buildMillionaireRun(
   rng: () => number,
   selectedPacks?: string[]
 ): MillionaireRun {
+  const allQuestions = getMillionaireQuestions();
   const activePacks = selectedPacks && selectedPacks.length > 0 ? new Set(selectedPacks) : null;
   const filtered = activePacks
-    ? MILLIONAIRE_QUESTIONS.filter((q) => activePacks.has(mapMillionaireCategoryToPack(q.category)))
-    : MILLIONAIRE_QUESTIONS;
+    ? allQuestions.filter((q) => activePacks.has(mapMillionaireCategoryToPack(q.category)))
+    : allQuestions;
 
   const fillTier = (tier: 1 | 2 | 3): MillionaireQuestion[] => {
     const primary = seededShuffle(
@@ -504,7 +523,7 @@ export function buildMillionaireRun(
     if (primary.length >= 6) return primary;
     const usedIds = new Set(primary.map((q) => q.id));
     const fallbackSameTier = seededShuffle(
-      MILLIONAIRE_QUESTIONS.filter((q) => q.tier === tier && !usedIds.has(q.id)),
+      allQuestions.filter((q) => q.tier === tier && !usedIds.has(q.id)),
       rng
     );
     return [...primary, ...fallbackSameTier];
@@ -554,12 +573,13 @@ export const GUESS_PLACE_HINT_COST = 20;
 export const GUESS_PLACE_DUEL_ROUNDS = 5;
 
 function getGuessPlacePool(selectedCategories?: string[]): GuessPlaceItem[] {
+  const allPlaces = getGuessPlaces();
   if (!selectedCategories || selectedCategories.length === 0 || selectedCategories.includes('all')) {
-    return GUESS_PLACES;
+    return allPlaces;
   }
   const set = new Set<GuessPlaceCategoryId>(selectedCategories as GuessPlaceCategoryId[]);
-  const filtered = GUESS_PLACES.filter((item) => set.has(item.category));
-  return filtered.length > 0 ? filtered : GUESS_PLACES;
+  const filtered = allPlaces.filter((item) => set.has(item.category));
+  return filtered.length > 0 ? filtered : allPlaces;
 }
 
 export function buildGuessPlaceDeck(
@@ -623,20 +643,21 @@ export function buildFactOrRumorDeck(
   count: number,
   selectedPacks?: string[]
 ): FactOrRumorItem[] {
+  const allItems = getFactOrRumorItems();
   const activePacks = selectedPacks && selectedPacks.length > 0 ? new Set(selectedPacks) : null;
   const filtered = activePacks
-    ? FACT_OR_RUMOR_ITEMS.filter((item) => activePacks.has(mapFactOrRumorTopicToPack(item.topic)))
-    : FACT_OR_RUMOR_ITEMS;
+    ? allItems.filter((item) => activePacks.has(mapFactOrRumorTopicToPack(item.topic)))
+    : allItems;
   const primary = seededShuffle(filtered, rng);
   if (primary.length >= count) {
     return primary.slice(0, count);
   }
   const usedIds = new Set(primary.map((i) => i.id));
   const extra = seededShuffle(
-    FACT_OR_RUMOR_ITEMS.filter((item) => !usedIds.has(item.id)),
+    allItems.filter((item) => !usedIds.has(item.id)),
     rng
   );
-  return [...primary, ...extra].slice(0, Math.min(count, FACT_OR_RUMOR_ITEMS.length));
+  return [...primary, ...extra].slice(0, Math.min(count, allItems.length));
 }
 
 export function scoreFactOrRumorAnswer(

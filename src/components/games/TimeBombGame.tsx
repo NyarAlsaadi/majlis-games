@@ -3,6 +3,7 @@ import { Bomb, Flame, Send, ShieldAlert } from 'lucide-react';
 import type { RoomClientSnapshot, TimeBombClientState } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import { feedbackBuzzer, feedbackSuccess } from '../../utils/soundHaptics';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -59,7 +60,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
     const trimmed = answer.trim();
     if (trimmed.length < 2) {
       setPassError('اكتب إجابة واضحة من حرفين على الأقل!');
-      soundFX.playAlert();
+      feedbackBuzzer();
       return;
     }
     setSubmitting(true);
@@ -67,11 +68,11 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
     const res = await onSubmitAnswer(trimmed, explicitTargetId ?? selectedTarget);
     setSubmitting(false);
     if (!res.ok) {
-      setPassError(res.error || 'إجابة مكررة أو غير صالحة');
-      soundFX.playAlert();
+      setPassError(res.error || 'إجابة مكررة أو غير صالحة — اكتب إجابة مختلفة');
+      feedbackBuzzer();
     } else {
       setAnswer('');
-      triggerHaptic(30);
+      feedbackSuccess();
     }
   };
 
@@ -189,9 +190,12 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
           </div>
 
           {passError && (
-            <p role="alert" className="text-center text-sm font-extrabold text-rose-300">
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-sm font-extrabold text-rose-200"
+            >
               {passError}
-            </p>
+            </div>
           )}
 
           <button

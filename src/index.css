@@ -29,14 +29,6 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-@keyframes floatSlow {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-4px); }
-}
-
-.animate-float-slow {
-  animation: floatSlow 4s ease-in-out infinite;
-}
 
 @keyframes popIn {
   0% { opacity: 0; transform: scale(0.94); }
@@ -96,7 +88,6 @@ input[type="range"].majlis-slider::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-float-slow,
   .animate-pop-in,
   .animate-shake {
     animation: none !important;

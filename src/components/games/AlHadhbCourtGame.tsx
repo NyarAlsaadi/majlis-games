@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
+  BookOpen,
+  Check,
+  Copy,
   FileText,
   Gavel,
   Hand,
   HelpCircle,
+  History,
   Lock,
   Paperclip,
   Scale,
   Shield,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import type { AlHadhbCourtClientState, CourtSide, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import { feedbackGavel } from '../../utils/soundHaptics';
+import { copyToClipboard, formatCourtVerdictShare } from '../../utils/whatsappShare';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -57,6 +64,9 @@ export function AlHadhbCourtGame({
   );
   const [verdictError, setVerdictError] = useState<string | null>(null);
   const [isSubmittingVerdict, setIsSubmittingVerdict] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [copiedVerdict, setCopiedVerdict] = useState(false);
 
   useEffect(() => {
     setBriefText(state.myBriefText ?? '');
@@ -120,8 +130,7 @@ export function AlHadhbCourtGame({
     if (!res.ok) {
       setPleadNotice(res.error ?? 'انتظر ٤ ثوانٍ قبل الاعتراض التالي');
     } else {
-      soundFX.playGavel();
-      triggerHaptic(45);
+      feedbackGavel();
     }
     setTimeout(() => setObjectionCooldown(false), 4000);
   };
@@ -144,8 +153,7 @@ export function AlHadhbCourtGame({
       setVerdictError(res.error ?? 'تعذر تسجيل الحكم');
       soundFX.playAlert();
     } else {
-      soundFX.playGavel();
-      triggerHaptic(40);
+      feedbackGavel();
     }
   };
 
@@ -179,9 +187,20 @@ export function AlHadhbCourtGame({
               </p>
             </div>
           </div>
-          <span className="text-xs font-extrabold text-amber-300 sm:text-sm">
-            دورك: {roleArabic}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-extrabold text-amber-300 sm:text-sm">
+              دورك: {roleArabic}
+            </span>
+            <button
+              type="button"
+              onClick={() => setGlossaryOpen(true)}
+              data-testid="court-glossary-btn"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/80 px-2.5 text-xs font-extrabold text-teal-300 hover:border-teal-400"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>قاموس المحكمة</span>
+            </button>
+          </div>
         </div>
 
         {/* Court Roster (Uniform neutral dark cards to preserve stealth) */}
@@ -221,6 +240,35 @@ export function AlHadhbCourtGame({
           </p>
         </div>
 
+        {/* Collapsible Court Timeline Log */}
+        {state.timelineEvents && state.timelineEvents.length > 0 && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => setTimelineOpen((prev) => !prev)}
+              data-testid="court-timeline-btn"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/75 px-3 text-xs font-extrabold text-slate-200 hover:border-amber-400"
+            >
+              <History className="h-3.5 w-3.5 text-amber-400" />
+              <span>سجل الأدلة والاعتراضات ({state.timelineEvents.length})</span>
+            </button>
+            {timelineOpen && (
+              <ul className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/80 p-3 text-xs">
+                {state.timelineEvents.map((ev) => (
+                  <li key={ev.id} className="flex items-start justify-between gap-2 border-b border-slate-800/70 pb-1.5 last:border-b-0 last:pb-0">
+                    <span className="font-bold text-slate-200">
+                      <strong className="text-amber-300">{ev.actorName}:</strong> {ev.text}
+                    </span>
+                    <span className="shrink-0 text-[10px] text-slate-500">
+                      {ev.kind === 'exhibit' ? '📎' : ev.kind === 'objection' ? '✋' : ev.kind === 'gavel' ? '🔨' : '⚖️'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Judge Gavel + Spotlight Controls */}
         {state.myRole === 'judge' && state.phase !== 'round_result' && (
           <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
@@ -230,8 +278,7 @@ export function AlHadhbCourtGame({
               onClick={() => {
                 if (gavelCooldown) return;
                 setGavelCooldown(true);
-                soundFX.playGavel();
-                triggerHaptic(45);
+                feedbackGavel();
                 onGavel();
                 setTimeout(() => setGavelCooldown(false), 1500);
               }}
@@ -688,17 +735,93 @@ export function AlHadhbCourtGame({
             </div>
           </div>
 
-          {isHost && (
+          <div className="flex flex-col gap-2.5 sm:flex-row">
             <button
               type="button"
-              onClick={onNextPhase}
-              className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              onClick={async () => {
+                const text = formatCourtVerdictShare({
+                  caseNumber: state.caseNumber,
+                  caseTitle: state.caseTitle,
+                  winningSide: state.roundResult!.winningSide,
+                  prosecutionVotes: state.roundResult!.prosecutionWeightedVotes,
+                  defenseVotes: state.roundResult!.defenseWeightedVotes,
+                  judgeName: state.judgeName,
+                  bestAdvocateName: state.roundResult!.bestAdvocateName
+                });
+                const ok = await copyToClipboard(text);
+                if (ok) {
+                  setCopiedVerdict(true);
+                  setTimeout(() => setCopiedVerdict(false), 2200);
+                }
+              }}
+              data-testid="copy-verdict-btn"
+              className="flex min-h-[50px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-950 px-5 py-3.5 text-sm font-extrabold text-slate-200 transition-colors hover:border-teal-400"
             >
-              {room.currentRound >= room.totalRounds
-                ? 'عرض النتائج النهائية 🏆'
-                : 'الجولة التالية ➡️'}
+              {copiedVerdict ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4 text-teal-400" />}
+              <span>{copiedVerdict ? 'تم نسخ منطوق الحكم! ✅' : '📋 نسخ النتيجة للواتساب'}</span>
             </button>
-          )}
+
+            {isHost && (
+              <button
+                type="button"
+                onClick={onNextPhase}
+                className="flex min-h-[50px] flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
+              >
+                {room.currentRound >= room.totalRounds
+                  ? 'عرض النتائج النهائية 🏆'
+                  : 'الجولة التالية ➡️'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Quick Legal Glossary Drawer */}
+      {glossaryOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="قاموس المحكمة السريع"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-3 sm:items-center"
+        >
+          <div className="w-full max-w-lg space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-base font-extrabold text-teal-300">
+                <BookOpen className="h-5 w-5" />
+                <span>قاموس المصطلحات القانونية السريع</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGlossaryOpen(false)}
+                aria-label="إغلاق القاموس"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <dl className="space-y-2.5 text-xs sm:text-sm">
+              <div className="rounded-xl bg-slate-950/70 p-3">
+                <dt className="font-extrabold text-teal-300">الادعاء 📑</dt>
+                <dd className="mt-0.5 text-slate-300">الفريق المكلف بإثبات التهمة أو المخالفة بالأدلة والمستندات.</dd>
+              </div>
+              <div className="rounded-xl bg-slate-950/70 p-3">
+                <dt className="font-extrabold text-amber-300">الدفاع 🛡️</dt>
+                <dd className="mt-0.5 text-slate-300">الفريق الذي يفنّد التهمة ويكشف الثغرات لإثبات البراءة.</dd>
+              </div>
+              <div className="rounded-xl bg-slate-950/70 p-3">
+                <dt className="font-extrabold text-sky-300">البيّنة / المستند 📎</dt>
+                <dd className="mt-0.5 text-slate-300">دليل سري يُطرح أثناء المرافعة لدعم موقف فريقك أمام المحكمة.</dd>
+              </div>
+              <div className="rounded-xl bg-slate-950/70 p-3">
+                <dt className="font-extrabold text-rose-300">الاعتراض النظامي ✋</dt>
+                <dd className="mt-0.5 text-slate-300">تنبيه فوري للقاضي عند مخالفة الخصم لوقائع القضية أو مقاطعته.</dd>
+              </div>
+              <div className="rounded-xl bg-slate-950/70 p-3">
+                <dt className="font-extrabold text-white">القاضي ⚖️ والمحلفون 🏛️</dt>
+                <dd className="mt-0.5 text-slate-300">جهة محايدة تحكم في النزاع؛ القاضي له صوتان وكاسر التعادل، ولكل محلف صوت واحد.</dd>
+              </div>
+            </dl>
+          </div>
         </div>
       )}
     </div>

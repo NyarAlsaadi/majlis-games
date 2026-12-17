@@ -65,7 +65,7 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0f172a]/90 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0f172a]/95">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6">
         {/* Zone 1: Brand Emblem + Single-line Wordmark */}
         <div className="flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2.5">

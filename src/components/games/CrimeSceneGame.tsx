@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, Eye, Search, ShieldAlert } from 'lucide-react';
+import { Check, Eye, NotebookPen, Search, ShieldAlert } from 'lucide-react';
 import type { CrimeSceneClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  loadCrimeDetectiveNotes,
+  saveCrimeDetectiveNotes,
+  type CrimeDetectiveLocalNotes,
+  type DetectiveSuspectMark
+} from '../../utils/storage';
 import { SecretRoleReveal } from '../SecretRoleReveal';
 
 interface Props {
@@ -29,6 +35,10 @@ export function CrimeSceneGame({
   const [pickedTool, setPickedTool] = useState<string>(state.murdererSelectedTool ?? '');
   const [pickedEvidence, setPickedEvidence] = useState<string>(state.murdererSelectedEvidence ?? '');
   const [murdererError, setMurdererError] = useState<string | null>(null);
+  const [notebookOpen, setNotebookOpen] = useState(false);
+  const [notebook, setNotebook] = useState<CrimeDetectiveLocalNotes>(() =>
+    loadCrimeDetectiveNotes(room.roomCode, room.currentRound)
+  );
 
   useEffect(() => {
     setIsSubmitting(false);
@@ -43,6 +53,28 @@ export function CrimeSceneGame({
     state.murdererSelectedTool,
     state.murdererSelectedEvidence
   ]);
+
+  useEffect(() => {
+    setNotebook(loadCrimeDetectiveNotes(room.roomCode, room.currentRound));
+  }, [room.roomCode, room.currentRound]);
+
+  const cycleMark = (bucket: 'suspects' | 'clues', key: string) => {
+    const order: DetectiveSuspectMark[] = ['unknown', 'cleared', 'suspect'];
+    const curr: DetectiveSuspectMark = notebook[bucket][key] ?? 'unknown';
+    const nextMark = order[(order.indexOf(curr) + 1) % order.length];
+    const next: CrimeDetectiveLocalNotes = {
+      ...notebook,
+      [bucket]: {
+        ...notebook[bucket],
+        [key]: nextMark
+      }
+    };
+    setNotebook(next);
+    saveCrimeDetectiveNotes(room.roomCode, room.currentRound, next);
+  };
+
+  const markBadge = (mark: DetectiveSuspectMark) =>
+    mark === 'suspect' ? '✅ مشتبه' : mark === 'cleared' ? '❌ بريء' : '؟';
 
   const roleLabel =
     state.myRole === 'murderer'
@@ -114,11 +146,23 @@ export function CrimeSceneGame({
           )}
         </SecretRoleReveal>
 
-        {/* Selected Clues Strip */}
+        {/* Selected Clues Strip + Detective Notebook Toggle */}
         <div className="mt-4 border-t border-slate-800 pt-3">
-          <p className="mb-2 text-xs font-bold text-slate-400 tabular-nums">
-            الأدلة الجنائية المختارة ({state.selectedClues.length}/3):
-          </p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-slate-400 tabular-nums">
+              الأدلة الجنائية المختارة ({state.selectedClues.length}/3):
+            </p>
+            <button
+              type="button"
+              onClick={() => setNotebookOpen((prev) => !prev)}
+              data-testid="crime-notebook-btn"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-xs font-extrabold text-amber-300 hover:border-amber-400"
+            >
+              <NotebookPen className="h-3.5 w-3.5" />
+              <span>{notebookOpen ? 'إخفاء دفتر المحقق' : '📓 دفتر المحقق السري'}</span>
+            </button>
+          </div>
+
           {state.selectedClues.length === 0 ? (
             <p className="text-sm text-slate-500">لم يرسل الشاهد أدلة بعد...</p>
           ) : (
@@ -131,6 +175,75 @@ export function CrimeSceneGame({
                   {clue}
                 </span>
               ))}
+            </div>
+          )}
+
+          {notebookOpen && (
+            <div className="mt-3 space-y-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-extrabold text-amber-300">دفترك الخاص (لا يراه غيرك)</span>
+                <span className="text-slate-400">اضغط لتبديل العلامة: ؟ ← ❌ مستبعد ← ✅ مشتبه</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.profiles.map((prof) => {
+                  const m = notebook.suspects[prof.playerId] ?? 'unknown';
+                  return (
+                    <button
+                      key={prof.playerId}
+                      type="button"
+                      onClick={() => cycleMark('suspects', prof.playerId)}
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                        m === 'suspect'
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : m === 'cleared'
+                            ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 line-through'
+                            : 'border-slate-700 bg-slate-900 text-slate-200'
+                      }`}
+                    >
+                      <span>{prof.avatar} {prof.playerName}</span>
+                      <span className="text-[11px]">{markBadge(m)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {state.selectedClues.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 border-t border-slate-800/80 pt-2">
+                  {state.selectedClues.map((clue) => {
+                    const m = notebook.clues[clue] ?? 'unknown';
+                    return (
+                      <button
+                        key={clue}
+                        type="button"
+                        onClick={() => cycleMark('clues', clue)}
+                        className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                          m === 'suspect'
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                            : m === 'cleared'
+                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                              : 'border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        <span>{clue}</span>
+                        <span>{markBadge(m)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <input
+                type="text"
+                maxLength={160}
+                value={notebook.memo}
+                onChange={(e) => {
+                  const next: CrimeDetectiveLocalNotes = { ...notebook, memo: e.target.value };
+                  setNotebook(next);
+                  saveCrimeDetectiveNotes(room.roomCode, room.currentRound, next);
+                }}
+                placeholder="ملاحظاتك الخاصة (مثلاً: الدليل يطابق الأثر عند فلان)..."
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
             </div>
           )}
         </div>
