@@ -6,12 +6,17 @@ import type { ForensicTaggedEntry } from '../shared/datasets/crimeScene.ts';
 import type { CourtCaseDef } from '../shared/datasets/alHadhbCourt.ts';
 import {
   advanceRoleRound,
+  buildAntiRepeatResetQueue,
   buildNoStreakTurnQueue,
   drawFromPersistentDeck,
   drawMultipleFromDeck,
+  drawUniqueBatch,
   fisherYatesShuffle,
   pickBalancedRolePlayer,
-  saveRoleAssignment
+  readPersistedBag,
+  resetGameHistory,
+  saveRoleAssignment,
+  writePersistedBag
 } from './smartRandom.ts';
 import {
   isFuzzyArabicMatch,
@@ -35,8 +40,10 @@ export {
   buildNoStreakTurnQueue,
   drawFromPersistentDeck,
   drawMultipleFromDeck,
+  drawUniqueBatch,
   fisherYatesShuffle,
   pickBalancedRolePlayer,
+  resetGameHistory,
   saveRoleAssignment
 };
 
@@ -846,11 +853,105 @@ export function balanceCodenamesTeams(
   return balanceTwoTeams(playerIds, 'red', 'blue', randomFn);
 }
 
+const CODENAMES_BAG_KEY = 'codenames_words';
+
+type CodenamesPoolEntry = {
+  id: string;
+  word: string;
+  tags?: string[];
+  bridge?: boolean;
+};
+
+function pickSmartAssociativeWords<T extends CodenamesPoolEntry>(
+  candidates: readonly T[],
+  needed: number,
+  randomFn: () => number
+): T[] {
+  if (needed <= 0 || candidates.length === 0) return [];
+  if (candidates.length <= needed) return fisherYatesShuffle(candidates, randomFn);
+
+  const selected: T[] = [];
+  const selectedIds = new Set<string>();
+  const tagCounts = new Map<string, number>();
+
+  const addEntry = (entry: T) => {
+    if (selectedIds.has(entry.id)) return;
+    selected.push(entry);
+    selectedIds.add(entry.id);
+    for (const tag of entry.tags ?? []) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    }
+  };
+
+  // 1. ~10 polysemous / bridge words
+  const bridgeQuota = Math.min(10, Math.round((needed * 10) / 25));
+  const bridgePool = fisherYatesShuffle(
+    candidates.filter((c) => Boolean(c.bridge)),
+    randomFn
+  );
+  for (const b of bridgePool) {
+    if (selected.length >= bridgeQuota) break;
+    addEntry(b);
+  }
+
+  // 2. ~10 semantically neighboring words forming subtle overlapping pairs/clusters
+  const neighborTarget = Math.min(needed, selected.length + Math.round((needed * 10) / 25));
+  const nonBridgePool = fisherYatesShuffle(
+    candidates.filter((c) => !selectedIds.has(c.id)),
+    randomFn
+  );
+
+  // Seed tags from bridge words + other tags present in remaining pool
+  const availableTagSet = new Set<string>();
+  for (const entry of nonBridgePool) {
+    for (const tag of entry.tags ?? []) availableTagSet.add(tag);
+  }
+  const activeTags = Array.from(tagCounts.keys()).filter((t) => availableTagSet.has(t));
+  const extraTags = fisherYatesShuffle(
+    Array.from(availableTagSet).filter((t) => !tagCounts.has(t)),
+    randomFn
+  );
+  const clusterTags = [...fisherYatesShuffle(activeTags, randomFn), ...extraTags];
+
+  for (const tag of clusterTags) {
+    if (selected.length >= neighborTarget) break;
+    const tagMatches = nonBridgePool.filter(
+      (c) => !selectedIds.has(c.id) && (c.tags ?? []).includes(tag)
+    );
+    if (tagMatches.length === 0) continue;
+    const clusterSlice = Math.min(2, neighborTarget - selected.length, tagMatches.length);
+    for (let i = 0; i < clusterSlice; i++) {
+      addEntry(tagMatches[i]);
+    }
+  }
+
+  // 3. ~5 distinct anchor words (prefer tags not over-represented yet for clean board balance)
+  const remainingForAnchors = fisherYatesShuffle(
+    candidates.filter((c) => !selectedIds.has(c.id)),
+    randomFn
+  ).sort((a, b) => {
+    const score = (item: T) => {
+      const tags = item.tags ?? [];
+      if (tags.length === 0) return 0;
+      return Math.min(...tags.map((t) => tagCounts.get(t) ?? 0));
+    };
+    return score(a) - score(b);
+  });
+
+  for (const anchor of remainingForAnchors) {
+    if (selected.length >= needed) break;
+    addEntry(anchor);
+  }
+
+  return fisherYatesShuffle(selected, randomFn);
+}
+
 export function generateCodenamesBoard(
-  wordsPool: Array<{ id: string; word: string }>,
+  wordsPool: Array<CodenamesPoolEntry>,
   seenIds: string[] = [],
   startingTeam: CodenamesTeam = 'red',
-  randomFn: () => number = Math.random
+  randomFn: () => number = Math.random,
+  excludeWordIds: readonly string[] = []
 ): {
   tiles: Array<{
     index: number;
@@ -863,17 +964,92 @@ export function generateCodenamesBoard(
   nextUsedIds: string[];
   resetPool: boolean;
 } {
-  const drawn = drawMultipleFromDeck(wordsPool, 25, seenIds, randomFn);
+  const isCustomRng = randomFn !== Math.random;
+  const persistedIds = isCustomRng ? [] : readPersistedBag(CODENAMES_BAG_KEY);
+  const effectiveUsedIds: string[] = [];
+  const usedSet = new Set<string>();
+  for (const id of [...persistedIds, ...seenIds]) {
+    if (id && !usedSet.has(id)) {
+      usedSet.add(id);
+      effectiveUsedIds.push(id);
+    }
+  }
+
+  const excludeSet = new Set(excludeWordIds);
+  const unseenPrimary = wordsPool.filter((w) => !usedSet.has(w.id) && !excludeSet.has(w.id));
+
+  let picked: CodenamesPoolEntry[] = [];
+  let resetPool = false;
+
+  if (unseenPrimary.length >= 25) {
+    picked = pickSmartAssociativeWords(unseenPrimary, 25, randomFn);
+  } else {
+    resetPool = true;
+    const pickedIds = new Set<string>();
+    const firstPass = fisherYatesShuffle(unseenPrimary, randomFn);
+    for (const item of firstPass) {
+      picked.push(item);
+      pickedIds.add(item.id);
+    }
+
+    const needed = 25 - picked.length;
+    if (needed > 0) {
+      const nonCarryoverRest = wordsPool.filter(
+        (w) => !pickedIds.has(w.id) && !excludeSet.has(w.id)
+      );
+      const resetCandidates =
+        nonCarryoverRest.length >= needed
+          ? nonCarryoverRest
+          : wordsPool.filter((w) => !pickedIds.has(w.id));
+
+      const resetQueue = buildAntiRepeatResetQueue(
+        resetCandidates,
+        effectiveUsedIds,
+        (w) => w.id,
+        randomFn
+      );
+      // Prefer smart associative fill from older 80% before dipping into the tail 20%
+      const safeCount = Math.max(needed, resetQueue.length - Math.max(1, Math.floor(resetQueue.length * 0.2)));
+      const prioritizedSlice = resetQueue.slice(0, safeCount);
+      const extraPicked = pickSmartAssociativeWords(prioritizedSlice, needed, randomFn);
+      for (const item of extraPicked) {
+        if (picked.length >= 25) break;
+        if (!pickedIds.has(item.id)) {
+          picked.push(item);
+          pickedIds.add(item.id);
+        }
+      }
+      if (picked.length < 25) {
+        for (const item of resetQueue) {
+          if (picked.length >= 25) break;
+          if (!pickedIds.has(item.id)) {
+            picked.push(item);
+            pickedIds.add(item.id);
+          }
+        }
+      }
+    }
+    picked = fisherYatesShuffle(picked, randomFn);
+  }
+
+  const nextUsedIds = resetPool
+    ? picked.map((i) => i.id)
+    : [...effectiveUsedIds, ...picked.map((i) => i.id).filter((id) => !usedSet.has(id))];
+
+  if (!isCustomRng) {
+    writePersistedBag(CODENAMES_BAG_KEY, nextUsedIds);
+  }
+
   const otherTeam: CodenamesTeam = startingTeam === 'red' ? 'blue' : 'red';
   const colors: CodenamesCardColor[] = [
-    ...Array<CodenamesCardColor>(8).fill(startingTeam),
-    ...Array<CodenamesCardColor>(7).fill(otherTeam),
-    ...Array<CodenamesCardColor>(9).fill('neutral'),
+    ...Array<CodenamesCardColor>(9).fill(startingTeam),
+    ...Array<CodenamesCardColor>(8).fill(otherTeam),
+    ...Array<CodenamesCardColor>(7).fill('neutral'),
     'bomb'
   ];
   const shuffledColors = fisherYatesShuffle(colors, randomFn);
 
-  const tiles = drawn.items.map((item, idx) => ({
+  const tiles = picked.map((item, idx) => ({
     index: idx,
     wordId: item.id,
     word: item.word,
@@ -884,8 +1060,8 @@ export function generateCodenamesBoard(
 
   return {
     tiles,
-    nextUsedIds: drawn.nextUsedIds,
-    resetPool: drawn.resetPool
+    nextUsedIds,
+    resetPool
   };
 }
 

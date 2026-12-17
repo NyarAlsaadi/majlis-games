@@ -65,6 +65,11 @@ export function CodenamesGame({
   const [clueHistoryOpen, setClueHistoryOpen] = useState(false);
 
   useEffect(() => {
+    setMapShielded(false);
+    setClueHistoryOpen(false);
+  }, [room.currentRound]);
+
+  useEffect(() => {
     setClueError(null);
     setSubmitting(false);
     setFocusedIndex(null);
@@ -447,7 +452,8 @@ export function CodenamesGame({
       <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
         {state.board.map((tile) => {
           const selectedByMe = tile.selectedByIds.includes(room.myPlayerId);
-          const showSpymasterColors = state.isSpymaster && !mapShielded;
+          const showSpymasterColors =
+            (state.isSpymaster && !mapShielded) || state.phase === 'round_result';
           const colorStyle = getCardStyle(
             tile.color,
             tile.revealed,

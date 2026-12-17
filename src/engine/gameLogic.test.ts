@@ -44,7 +44,9 @@ import {
   buildNoStreakTurnQueue,
   drawFromPersistentDeck,
   drawMultipleFromDeck,
+  drawUniqueBatch,
   pickBalancedRolePlayer,
+  resetGameHistory,
   saveRoleAssignment
 } from './smartRandom.ts';
 import { HostGameEngine } from './hostEngine.ts';
@@ -1031,3 +1033,179 @@ test('Categories rejectionReason and WhatsApp formatting helpers work cleanly', 
   });
   assert.ok(cupShare.includes('🥇') && cupShare.includes('250'));
 });
+
+test('smartRandom persists majlis_used_<bagKey> across reload, avoids 20% back-to-back repeats on reset, and bypasses storage for seeded RNG', (t) => {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(k: string) {
+      return store.has(k) ? store.get(k)! : null;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    setItem(k: string, v: string) {
+      store.set(k, v);
+    }
+  };
+
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: mockStorage
+  });
+  t.after(() => {
+    resetGameHistory();
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  });
+
+  resetGameHistory();
+  const items = Array.from({ length: 10 }, (_, idx) => ({ id: `w_${idx + 1}`, label: `كلمة_${idx + 1}` }));
+
+  // Draw 8 across two "sessions" (persisted in majlis_used_test_bag)
+  const batch1 = drawUniqueBatch(items, 5, 'test_bag');
+  assert.equal(batch1.length, 5);
+  assert.ok(store.has('majlis_used_test_bag'));
+
+  const batch2 = drawUniqueBatch(items, 5, 'test_bag');
+  assert.equal(batch2.length, 5);
+  assert.equal(new Set([...batch1, ...batch2].map((x) => x.id)).size, 10);
+
+  // Cycle exhausted: next draw resets pool and pushes the most recent 20% (last 2 of batch2) to the back
+  const recentTail = new Set(batch2.slice(-2).map((x) => x.id));
+  const batchAfterReset = drawUniqueBatch(items, 3, 'test_bag');
+  assert.equal(batchAfterReset.length, 3);
+  for (const picked of batchAfterReset) {
+    assert.equal(recentTail.has(picked.id), false, `Must not draw back-to-back tail item ${picked.id} after cycle reset`);
+  }
+
+  // Seeded RNG MUST bypass localStorage persistence completely (1v1 fairness)
+  const beforeSeeded = store.get('majlis_used_test_bag');
+  let seed = 0.13;
+  const seededRng = () => {
+    seed = (seed + 0.29) % 1;
+    return seed;
+  };
+  const s1 = drawUniqueBatch(items, 4, 'test_bag', (x) => x.id, seededRng);
+  assert.equal(s1.length, 4);
+  assert.equal(store.get('majlis_used_test_bag'), beforeSeeded);
+
+  // resetGameHistory clears matching prefix only
+  drawUniqueBatch(items, 2, 'other_bag');
+  resetGameHistory('test_');
+  assert.equal(store.has('majlis_used_test_bag'), false);
+  assert.equal(store.has('majlis_used_other_bag'), true);
+});
+
+test('Codenames 3 consecutive rounds produce 75 unique words, 9/8/7/1 key grids, rotated spymasters, and polysemous composition', (t) => {
+  resetGameHistory('codenames_words');
+  t.after(() => resetGameHistory('codenames_words'));
+
+  // 1. Verify normalized deduplication and polysemous tags on CODENAMES_WORDS
+  const normSet = new Set(CODENAMES_WORDS.map((w) => normalizeArabicWord(w.word, { stripAl: false })));
+  assert.equal(normSet.size, CODENAMES_WORDS.length);
+  const bridgeCount = CODENAMES_WORDS.filter((w) => w.bridge).length;
+  assert.ok(bridgeCount >= 55, `Expected >=55 polysemous bridge words, got ${bridgeCount}`);
+
+  // 2. Verify 9/8/7/1 key grid & bridge blend in generateCodenamesBoard
+  const sampleBoard = generateCodenamesBoard(CODENAMES_WORDS, [], 'red');
+  const redCount = sampleBoard.tiles.filter((x) => x.color === 'red').length;
+  const blueCount = sampleBoard.tiles.filter((x) => x.color === 'blue').length;
+  const neutralCount = sampleBoard.tiles.filter((x) => x.color === 'neutral').length;
+  const bombCount = sampleBoard.tiles.filter((x) => x.color === 'bomb').length;
+  assert.equal(redCount, 9);
+  assert.equal(blueCount, 8);
+  assert.equal(neutralCount, 7);
+  assert.equal(bombCount, 1);
+
+  const byId = new Map(CODENAMES_WORDS.map((w) => [w.id, w]));
+  const boardBridgeCount = sampleBoard.tiles.filter((x) => byId.get(x.wordId)?.bridge).length;
+  assert.ok(boardBridgeCount >= 8, `Expected associative board to include >=8 bridge words, got ${boardBridgeCount}`);
+
+  resetGameHistory('codenames_words');
+
+  // 3. Simulate 3 consecutive Codenames rounds inside HostGameEngine (4+ players)
+  const engine = new HostGameEngine(
+    { roomCode: 'CDNM', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
+    { sendToPlayer: () => {}, onHistorySync: () => {} }
+  );
+  t.after(() => engine.destroy());
+
+  const hostId = engine.getRoom().hostId;
+  for (let i = 1; i <= 5; i++) {
+    engine.handleJoin(`p${i}`, `لاعب ${i}`, '🦊');
+  }
+  engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 3 });
+  engine.handleAction(hostId, 'game:start', { gameId: 'codenames' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+
+  const drawnWordsAcrossRounds: string[] = [];
+  const spymasterPairs: Array<[string, string]> = [];
+
+  for (let round = 1; round <= 3; round++) {
+    const gs = engine.getRoom().gameState;
+    assert.equal(gs?.gameId, 'codenames');
+    if (gs?.gameId !== 'codenames') break;
+
+    if (round === 1) {
+      assert.equal(gs.phase, 'setup');
+      // Swap spymasters in setup to verify manual swap is recorded in roleHistory
+      engine.handleAction(hostId, 'codenames:swap_spymasters', {});
+      engine.handleAction(hostId, 'codenames:start_round', {});
+    }
+
+    assert.equal(gs.phase, 'clue');
+    assert.equal(gs.board.length, 25);
+    assert.equal(gs.clueHistory?.length ?? 0, 0);
+    assert.equal(gs.activeClue, undefined);
+
+    const expectedStarting: 'red' | 'blue' = round % 2 === 1 ? 'red' : 'blue';
+    const expectedOther: 'red' | 'blue' = expectedStarting === 'red' ? 'blue' : 'red';
+    assert.equal(gs.startingTeam, expectedStarting);
+    assert.equal(gs.board.filter((x) => x.color === expectedStarting).length, 9);
+    assert.equal(gs.board.filter((x) => x.color === expectedOther).length, 8);
+    assert.equal(gs.board.filter((x) => x.color === 'neutral').length, 7);
+    assert.equal(gs.board.filter((x) => x.color === 'bomb').length, 1);
+
+    drawnWordsAcrossRounds.push(...gs.board.map((x) => x.wordId));
+    spymasterPairs.push([gs.redSpymasterId, gs.blueSpymasterId]);
+
+    if (round > 1) {
+      // Both spymasters must rotate (no stuck old spymaster)
+      assert.notEqual(gs.redSpymasterId, spymasterPairs[round - 2][0]);
+      assert.notEqual(gs.blueSpymasterId, spymasterPairs[round - 2][1]);
+    }
+
+    // Submit a clue and hit the bomb to end the round cleanly
+    const activeSpy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+    const operative = engine
+      .getRoom()
+      .players.find((p) => gs.teams[p.id] === gs.activeTeam && p.id !== activeSpy)!;
+    engine.handleAction(activeSpy, 'codenames:submit_clue', { word: 'اختبار', number: 1 }, (res) => {
+      assert.equal(res.ok, true);
+    });
+    const bombTile = gs.board.find((tile) => tile.color === 'bomb')!;
+    engine.handleAction(operative.id, 'codenames:confirm_reveal', { index: bombTile.index });
+    assert.equal(gs.phase, 'round_result');
+
+    if (round < 3) {
+      engine.handleAction(hostId, 'host:skip_phase', {});
+    }
+  }
+
+  assert.equal(drawnWordsAcrossRounds.length, 75);
+  assert.equal(new Set(drawnWordsAcrossRounds).size, 75, 'All 75 words across 3 rounds must be unique');
+});
+

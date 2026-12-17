@@ -2382,10 +2382,12 @@ export class HostGameEngine {
       if (redIds.length > 1) {
         const nextRedIdx = (redIds.indexOf(gs.redSpymasterId) + 1) % redIds.length;
         gs.redSpymasterId = redIds[nextRedIdx];
+        saveRoleAssignment(this.room.roleHistory, 'spymaster', gs.redSpymasterId);
       }
       if (blueIds.length > 1) {
         const nextBlueIdx = (blueIds.indexOf(gs.blueSpymasterId) + 1) % blueIds.length;
         gs.blueSpymasterId = blueIds[nextBlueIdx];
+        saveRoleAssignment(this.room.roleHistory, 'spymaster', gs.blueSpymasterId);
       }
       this.touch();
       this.broadcastRoom();
@@ -4221,10 +4223,16 @@ export class HostGameEngine {
     }
 
     if (gid === 'codenames') {
-      const prevTeams =
+      const prevGs =
         this.room.currentRound > 1 && this.room.gameState?.gameId === 'codenames'
-          ? this.room.gameState.teams
-          : balanceCodenamesTeams(playerIds);
+          ? this.room.gameState
+          : null;
+      const prevTeams = prevGs ? prevGs.teams : balanceCodenamesTeams(playerIds);
+      const prevBoardWordIds = prevGs ? prevGs.board.map((t) => t.wordId) : [];
+      const prevSpymasterIds = prevGs
+        ? [prevGs.redSpymasterId, prevGs.blueSpymasterId].filter(Boolean)
+        : [];
+
       const teams: Record<string, CodenamesTeam> = {};
       for (const pid of playerIds) {
         teams[pid] =
@@ -4238,7 +4246,9 @@ export class HostGameEngine {
       const boardRes = generateCodenamesBoard(
         getCodenamesWords(),
         this.room.playedHistory.codenames,
-        startingTeam
+        startingTeam,
+        Math.random,
+        prevBoardWordIds
       );
       this.room.playedHistory.codenames = boardRes.nextUsedIds;
       this.transport.onHistorySync(this.room.playedHistory);
@@ -4252,11 +4262,14 @@ export class HostGameEngine {
         activeTeam: startingTeam,
         startingTeam,
         board: boardRes.tiles,
+        activeClue: undefined,
         clueHistory: [],
+        turnNotice: undefined,
+        roundResult: undefined,
         guessesMadeThisTurn: 0,
         guessesAllowedThisTurn: 0
       };
-      this.assignCodenamesSpymasters(cnState, playerIds);
+      this.assignCodenamesSpymasters(cnState, playerIds, prevSpymasterIds);
       this.room.gameState = cnState;
 
       if (this.room.currentRound === 1) {
@@ -5104,17 +5117,32 @@ export class HostGameEngine {
   }
 
   // === CODENAMES HELPERS ===
-  private assignCodenamesSpymasters(gs: CodenamesServerState, playerIds: string[]): void {
+  private assignCodenamesSpymasters(
+    gs: CodenamesServerState,
+    playerIds: string[],
+    excludePrevSpyIds: readonly string[] = []
+  ): void {
     advanceRoleRound(this.room.roleHistory);
     const redIds = playerIds.filter((id) => gs.teams[id] === 'red');
     const blueIds = playerIds.filter((id) => gs.teams[id] === 'blue');
-    const redSpy = pickBalancedRolePlayer(redIds.length > 0 ? redIds : playerIds, 'spymaster', this.room.roleHistory);
-    saveRoleAssignment(this.room.roleHistory, 'spymaster', redSpy);
-    const blueSpy = pickBalancedRolePlayer(
-      blueIds.length > 0 ? blueIds : playerIds,
+    const redCandidates = redIds.length > 0 ? redIds : playerIds;
+    const redFresh = redCandidates.filter((id) => !excludePrevSpyIds.includes(id));
+    const redSpy = pickBalancedRolePlayer(
+      redFresh.length > 0 ? redFresh : redCandidates,
       'spymaster',
       this.room.roleHistory,
-      [redSpy]
+      excludePrevSpyIds
+    );
+    saveRoleAssignment(this.room.roleHistory, 'spymaster', redSpy);
+
+    const blueCandidates = blueIds.length > 0 ? blueIds : playerIds;
+    const blueExcludes = [...excludePrevSpyIds, redSpy];
+    const blueFresh = blueCandidates.filter((id) => !blueExcludes.includes(id));
+    const blueSpy = pickBalancedRolePlayer(
+      blueFresh.length > 0 ? blueFresh : blueCandidates,
+      'spymaster',
+      this.room.roleHistory,
+      blueExcludes
     );
     saveRoleAssignment(this.room.roleHistory, 'spymaster', blueSpy);
     gs.redSpymasterId = redSpy;

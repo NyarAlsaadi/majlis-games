@@ -6,6 +6,131 @@ export interface RoleTrackerState {
   legacyLists: Record<string, string[]>;
 }
 
+const BAG_STORAGE_PREFIX = 'majlis_used_';
+const memoryBagStore = new Map<string, string[]>();
+
+function isSeededRandom(randomFn: () => number): boolean {
+  return randomFn !== Math.random;
+}
+
+function getStorageSafe(): Storage | null {
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    // Private browsing / restricted environment
+  }
+  return null;
+}
+
+function dedupePreserveOrder(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (typeof id === 'string' && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+export function readPersistedBag(bagKey: string): string[] {
+  const fullKey = `${BAG_STORAGE_PREFIX}${bagKey}`;
+  const storage = getStorageSafe();
+  if (storage) {
+    try {
+      const raw = storage.getItem(fullKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const clean = dedupePreserveOrder(parsed.filter((x): x is string => typeof x === 'string'));
+          memoryBagStore.set(bagKey, clean);
+          return clean;
+        }
+      }
+    } catch {
+      // Fallback to in-memory store
+    }
+  }
+  return [...(memoryBagStore.get(bagKey) ?? [])];
+}
+
+export function writePersistedBag(bagKey: string, usedIds: readonly string[]): string[] {
+  const clean = dedupePreserveOrder(usedIds);
+  memoryBagStore.set(bagKey, clean);
+  const fullKey = `${BAG_STORAGE_PREFIX}${bagKey}`;
+  const storage = getStorageSafe();
+  if (storage) {
+    try {
+      storage.setItem(fullKey, JSON.stringify(clean));
+    } catch {
+      // Ignore storage quota or private browsing errors
+    }
+  }
+  return clean;
+}
+
+export function resetGameHistory(bagKeyPrefix?: string): void {
+  const normalizedPrefix = bagKeyPrefix
+    ? bagKeyPrefix.startsWith(BAG_STORAGE_PREFIX)
+      ? bagKeyPrefix.slice(BAG_STORAGE_PREFIX.length)
+      : bagKeyPrefix
+    : undefined;
+
+  for (const key of Array.from(memoryBagStore.keys())) {
+    if (!normalizedPrefix || key.startsWith(normalizedPrefix)) {
+      memoryBagStore.delete(key);
+    }
+  }
+
+  const storage = getStorageSafe();
+  if (!storage) return;
+  try {
+    const fullPrefix = normalizedPrefix
+      ? `${BAG_STORAGE_PREFIX}${normalizedPrefix}`
+      : BAG_STORAGE_PREFIX;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(fullPrefix)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      storage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Builds a fresh cycle queue pushing the most recently used 20% of items
+ * to the back so players never see a repeat right after a cycle resets.
+ */
+export function buildAntiRepeatResetQueue<T>(
+  pool: readonly T[],
+  recentUsedKeys: readonly string[],
+  getKey: (item: T) => string,
+  randomFn: () => number = Math.random
+): T[] {
+  if (pool.length <= 1) return [...pool];
+  const validPoolKeys = new Set(pool.map(getKey));
+  const orderedRecent = recentUsedKeys.filter((k) => validPoolKeys.has(k));
+  const recentCount = Math.min(pool.length - 1, Math.max(1, Math.floor(pool.length * 0.2)));
+  const tailKeys = new Set(orderedRecent.slice(-recentCount));
+
+  const olderItems = pool.filter((item) => !tailKeys.has(getKey(item)));
+  const recentItems = pool.filter((item) => tailKeys.has(getKey(item)));
+
+  return [
+    ...fisherYatesShuffle(olderItems, randomFn),
+    ...fisherYatesShuffle(recentItems, randomFn)
+  ];
+}
+
 /**
  * Fisher-Yates shuffle returning a new shuffled copy.
  */
@@ -23,55 +148,74 @@ export function fisherYatesShuffle<T>(
 
 /**
  * Persistent Deck Without Replacement:
- * Selects a random unseen item from `pool` given `usedIds`.
- * Never repeats until 100% of `pool` has been exhausted, then resets cleanly.
+ * Selects a random unseen item from `pool` given `usedIds` (and optional `bagKey` for localStorage).
+ * Never repeats until 100% of `pool` has been exhausted, then resets pushing the most recent 20% to the back.
+ * Seeded/deterministic RNG calls bypass localStorage to guarantee strict 1v1 duel fairness.
  */
 export function drawFromPersistentDeck<T extends { id: string }>(
   pool: readonly T[],
   usedIds: readonly string[] = [],
-  randomFn: () => number = Math.random
+  randomFn: () => number = Math.random,
+  bagKey?: string
 ): { item: T; resetPool: boolean; nextUsedIds: string[] } {
   if (pool.length === 0) {
     throw new Error('Cannot draw from an empty deck');
   }
-  const seenSet = new Set(usedIds);
+
+  const useStorage = Boolean(bagKey) && !isSeededRandom(randomFn);
+  const effectiveUsedIds = useStorage && bagKey
+    ? dedupePreserveOrder([...readPersistedBag(bagKey), ...usedIds])
+    : dedupePreserveOrder(usedIds);
+
+  const seenSet = new Set(effectiveUsedIds);
   const unseen = pool.filter((entry) => !seenSet.has(entry.id));
 
   if (unseen.length > 0) {
     const shuffled = fisherYatesShuffle(unseen, randomFn);
     const chosen = shuffled[0];
+    const nextUsedIds = [...effectiveUsedIds, chosen.id];
+    if (useStorage && bagKey) writePersistedBag(bagKey, nextUsedIds);
     return {
       item: chosen,
       resetPool: false,
-      nextUsedIds: [...usedIds, chosen.id]
+      nextUsedIds
     };
   }
 
-  const reshuffled = fisherYatesShuffle(pool, randomFn);
-  const chosen = reshuffled[0];
+  const resetQueue = buildAntiRepeatResetQueue(pool, effectiveUsedIds, (e) => e.id, randomFn);
+  const chosen = resetQueue[0];
+  const nextUsedIds = [chosen.id];
+  if (useStorage && bagKey) writePersistedBag(bagKey, nextUsedIds);
   return {
     item: chosen,
     resetPool: true,
-    nextUsedIds: [chosen.id]
+    nextUsedIds
   };
 }
 
 /**
  * Draws N distinct items from a deck without repeating across consecutive games/rounds
- * until 100% of the pool has been exhausted.
+ * until 100% of the pool has been exhausted (pushing the most recent 20% to the back on reset).
+ * Seeded/deterministic RNG calls bypass localStorage to guarantee strict 1v1 duel fairness.
  */
 export function drawMultipleFromDeck<T extends { id: string }>(
   pool: readonly T[],
   count: number,
   usedIds: readonly string[] = [],
-  randomFn: () => number = Math.random
+  randomFn: () => number = Math.random,
+  bagKey?: string
 ): { items: T[]; resetPool: boolean; nextUsedIds: string[] } {
   if (pool.length === 0 || count <= 0) {
     return { items: [], resetPool: false, nextUsedIds: [...usedIds] };
   }
 
+  const useStorage = Boolean(bagKey) && !isSeededRandom(randomFn);
+  const effectiveUsedIds = useStorage && bagKey
+    ? dedupePreserveOrder([...readPersistedBag(bagKey), ...usedIds])
+    : dedupePreserveOrder(usedIds);
+
   const targetCount = Math.min(count, pool.length);
-  const seenSet = new Set(usedIds);
+  const seenSet = new Set(effectiveUsedIds);
   let unseen = fisherYatesShuffle(
     pool.filter((entry) => !seenSet.has(entry.id)),
     randomFn
@@ -84,8 +228,11 @@ export function drawMultipleFromDeck<T extends { id: string }>(
   while (picked.length < targetCount) {
     if (unseen.length === 0) {
       resetPool = true;
-      unseen = fisherYatesShuffle(
-        pool.filter((entry) => !pickedIds.has(entry.id)),
+      const remainingPool = pool.filter((entry) => !pickedIds.has(entry.id));
+      unseen = buildAntiRepeatResetQueue(
+        remainingPool,
+        effectiveUsedIds,
+        (e) => e.id,
         randomFn
       );
       if (unseen.length === 0) break;
@@ -97,10 +244,31 @@ export function drawMultipleFromDeck<T extends { id: string }>(
 
   const nextUsedIds = resetPool
     ? picked.map((i) => i.id)
-    : [...usedIds, ...picked.map((i) => i.id).filter((id) => !seenSet.has(id))];
+    : [...effectiveUsedIds, ...picked.map((i) => i.id).filter((id) => !seenSet.has(id))];
+
+  if (useStorage && bagKey) writePersistedBag(bagKey, nextUsedIds);
 
   return { items: picked, resetPool, nextUsedIds };
 }
+
+/**
+ * Draws a unique batch of `count` items persisted under `majlis_used_<bagKey>`.
+ * Automatically handles pool exhaustion with anti-back-to-back 20% cycle reset.
+ * Seeded/deterministic RNG calls bypass localStorage.
+ */
+export function drawUniqueBatch<T>(
+  items: readonly T[],
+  count: number,
+  bagKey: string,
+  getKey: (item: T) => string = (item) => String((item as { id?: string })?.id ?? item),
+  randomFn: () => number = Math.random
+): T[] {
+  if (items.length === 0 || count <= 0) return [];
+  const keyed = items.map((item) => ({ id: getKey(item), item }));
+  const res = drawMultipleFromDeck(keyed, count, [], randomFn, bagKey);
+  return res.items.map((entry) => entry.item);
+}
+
 
 /**
  * Advances round counter inside roleHistory (stored seamlessly in Record<string, string[]>
