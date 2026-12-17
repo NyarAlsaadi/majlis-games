@@ -21,6 +21,7 @@ import {
 import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
 import type { SavedPlayerProfile, StoredSession } from '../utils/storage';
 import { GameCatalogBrowser } from './GameCatalogBrowser';
+import { MajlisLogo } from './MajlisLogo';
 
 interface LandingScreenProps {
   initialRoomCode?: string;
@@ -167,7 +168,7 @@ export function LandingScreen({
         <section
           data-testid="reconnect-banner"
           aria-label="العودة للغرفة السابقة"
-          className="animate-pop-in flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-emerald-500/45 bg-emerald-500/12 px-5 py-4"
+          className="animate-pop-in flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-emerald-500/40 bg-[#0E1117] px-5 py-4 shadow-[inset_0_1px_0_rgba(47,168,122,0.28)]"
         >
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-2xl">
@@ -230,15 +231,18 @@ export function LandingScreen({
         </section>
       )}
 
-      {/* Concise Hero Header */}
-      <section className="text-center sm:text-right">
-        <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
-          مجلس الألعاب — <span className="text-amber-400">٢٣ لعبة</span> جاهزة للبدء فوراً
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
-          اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي{' '}
-          <span className="whitespace-nowrap">١ ضد ١</span> بدون تحميل.
-        </p>
+      {/* Concise OLED Hero Header */}
+      <section className="flex flex-col items-center gap-3.5 text-center sm:flex-row sm:items-center sm:gap-5 sm:text-right">
+        <MajlisLogo size={56} className="shrink-0 drop-shadow-[0_8px_20px_rgba(212,163,89,0.18)]" />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
+            مجلس الألعاب — <span className="text-[#E9C686]">٢٣ لعبة</span> جاهزة للبدء فوراً
+          </h1>
+          <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي{' '}
+            <span className="whitespace-nowrap">١ ضد ١</span> بدون تحميل.
+          </p>
+        </div>
       </section>
 
       {error && (
@@ -259,7 +263,7 @@ export function LandingScreen({
         <form
           onSubmit={commitProfileAndCreate}
           data-testid="entry-card-create"
-          className="flex min-w-0 flex-col justify-between rounded-3xl border border-amber-500/35 bg-slate-900 p-5 sm:p-6"
+          className="majlis-card majlis-accent-solo foil-shimmer flex min-w-0 flex-col justify-between rounded-3xl border border-[#D4A359]/45 p-5 sm:p-6"
         >
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -339,7 +343,7 @@ export function LandingScreen({
         <form
           onSubmit={commitProfileAndJoin}
           data-testid="entry-card-join"
-          className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6"
         >
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -376,7 +380,7 @@ export function LandingScreen({
                 onChange={(e) => setRoomCode(normalizeRoomCodeInput(e.target.value))}
                 data-testid="join-code-input"
                 placeholder="1234"
-                className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-2xl font-black tracking-[0.35em] text-emerald-400 placeholder:tracking-normal placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-2xl border border-white/12 bg-[#07080B] px-4 py-3 text-center text-2xl font-black tracking-[0.35em] text-emerald-400 tabular-nums placeholder:tracking-normal placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
                 required
               />
             </div>
@@ -409,7 +413,7 @@ export function LandingScreen({
         {/* Entry Card 3: Solo & 1v1 Duels */}
         <div
           data-testid="entry-card-solo"
-          className="flex min-w-0 flex-col justify-between rounded-3xl border border-sky-500/30 bg-slate-900 p-5 sm:p-6"
+          className="flex min-w-0 flex-col justify-between rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6"
         >
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">

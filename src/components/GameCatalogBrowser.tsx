@@ -15,6 +15,13 @@ import {
 } from '../data/gamesCatalog';
 import { toArabicDigits } from '../engine/gameLogic';
 
+const CATEGORY_ACCENT_CLASS: Record<CatalogGameEntry['category'], string> = {
+  party_solo: 'majlis-accent-solo',
+  party_mystery: 'majlis-accent-mystery',
+  party_teams: 'majlis-accent-teams',
+  solo_1v1: 'majlis-accent-duel'
+};
+
 interface GameCatalogBrowserProps {
   id?: string;
   games?: CatalogGameEntry[];
@@ -99,10 +106,10 @@ export function GameCatalogBrowser({
     <section
       id={id}
       aria-labelledby={`${id || 'catalog'}-heading`}
-      className="min-w-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6"
+      className="min-w-0 rounded-3xl border border-white/10 bg-[#0E1117]/92 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-6"
     >
       {/* Header Row */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
         <div>
           <h2 id={`${id || 'catalog'}-heading`} className="text-xl font-extrabold text-white sm:text-2xl">
             {context === 'landing'
@@ -249,8 +256,18 @@ export function GameCatalogBrowser({
               <article
                 key={game.id}
                 data-testid={`catalog-card-${game.id}`}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-950/90 p-5 text-right transition-colors hover:border-amber-500/45"
+                className={`majlis-card ${CATEGORY_ACCENT_CLASS[game.category]} flex flex-col justify-between rounded-2xl p-5 text-right`}
               >
+                {/* Corner filigree micro-dots */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-2 left-2 h-1 w-1 rounded-full bg-[#D4A359]/35"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-2 right-2 h-1 w-1 rounded-full bg-[#D4A359]/35"
+                />
+
                 <div
                   role="button"
                   tabIndex={0}
@@ -264,10 +281,10 @@ export function GameCatalogBrowser({
                   className="cursor-pointer focus:outline-none"
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 text-2xl">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/12 bg-[#07080B] text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                       {game.icon}
                     </div>
-                    <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                    <span className="rounded-lg border border-white/10 bg-[#07080B]/85 px-2.5 py-0.5 text-[11px] font-bold text-slate-300 tabular-nums">
                       {toArabicDigits(game.minPlayers)}–{toArabicDigits(game.maxPlayers)} لاعب
                     </span>
                   </div>
@@ -294,7 +311,7 @@ export function GameCatalogBrowser({
                 </div>
 
                 {/* Card Footer CTAs */}
-                <div className="mt-4 border-t border-slate-800/80 pt-3">
+                <div className="mt-4 border-t border-white/10 pt-3">
                   {game.kind === 'solo' && context === 'landing' && onPlaySolo && onChallengeDuel ? (
                     <div className="flex items-center gap-1.5">
                       <button

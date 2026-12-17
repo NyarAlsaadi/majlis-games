@@ -3,6 +3,7 @@ import { Ban, Check, Hand, ListChecks, Play, Trophy } from 'lucide-react';
 import type { CategoriesStopClientState, RoomClientSnapshot } from '../../shared/types';
 import { soundFX } from '../../utils/sound';
 import { feedbackFreezeChime } from '../../utils/soundHaptics';
+import { OfficialStamp } from '../OfficialStamp';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -129,9 +130,12 @@ export function CategoriesStopGame({
             نتيجة حرف ({r.letter})
           </h2>
           {r.stoppedByName && (
-            <p className="mt-1 text-sm font-bold text-slate-400">
-              أوقف اللعب: <strong className="text-orange-300">{r.stoppedByName} ✋</strong>
-            </p>
+            <div className="mt-2 flex flex-col items-center gap-2">
+              <OfficialStamp label="موقوف!" variant="crimson" className="scale-90" />
+              <p className="text-sm font-bold text-slate-400">
+                أوقف اللعب: <strong className="text-orange-300">{r.stoppedByName} ✋</strong>
+              </p>
+            </div>
           )}
         </div>
 
@@ -173,6 +177,9 @@ export function CategoriesStopGame({
     return (
       <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
         <div className="text-center">
+          <div className="mb-2 flex justify-center">
+            <OfficialStamp label="موقوف!" variant="crimson" className="scale-90" />
+          </div>
           <p className="text-xs font-extrabold text-orange-400">
             بس! أوقف اللعب: {state.stoppedByName ?? 'أحد اللاعبين'} ✋
           </p>

@@ -193,38 +193,38 @@ export function ChessClockGame({
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
-      {/* Dual Live Clocks */}
+    <div className="mx-auto max-w-2xl space-y-5 rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6">
+      {/* High-Contrast OLED Dual Digital Clocks */}
       <div className="grid grid-cols-2 gap-3">
         <div
-          className={`rounded-xl border p-4 text-center transition-colors ${
+          className={`rounded-2xl border-2 bg-[#07080B] p-4 text-center transition-colors ${
             state.activeTeam === 'gold'
-              ? 'border-amber-400 bg-amber-500/15'
-              : 'border-slate-800 bg-slate-950/60 opacity-75'
+              ? 'border-[#D4A359] shadow-[inset_0_1px_0_rgba(212,163,89,0.3)]'
+              : 'border-white/10 opacity-70'
           }`}
         >
-          <p className="text-xs font-extrabold text-amber-300">الفريق الذهبي 🟡</p>
-          <p className="mt-1 text-3xl font-extrabold text-white tabular-nums">
+          <p className="text-xs font-extrabold text-[#E9C686]">الفريق الذهبي 🟡</p>
+          <p className="timer-digits mt-1.5 text-4xl font-black tracking-tight text-white tabular-nums sm:text-5xl">
             {formatClock(goldClockMs)}
           </p>
           {state.activeTeam === 'gold' && (
-            <p className="mt-1 text-xs font-bold text-amber-300">ساعته شغالة</p>
+            <p className="mt-1.5 text-xs font-bold text-[#E9C686]">ساعته شغالة</p>
           )}
         </div>
 
         <div
-          className={`rounded-xl border p-4 text-center transition-colors ${
+          className={`rounded-2xl border-2 bg-[#07080B] p-4 text-center transition-colors ${
             state.activeTeam === 'purple'
-              ? 'border-violet-400 bg-violet-500/15'
-              : 'border-slate-800 bg-slate-950/60 opacity-75'
+              ? 'border-[#7B74D4] shadow-[inset_0_1px_0_rgba(123,116,212,0.35)]'
+              : 'border-white/10 opacity-70'
           }`}
         >
           <p className="text-xs font-extrabold text-violet-300">الفريق البنفسجي 🟣</p>
-          <p className="mt-1 text-3xl font-extrabold text-white tabular-nums">
+          <p className="timer-digits mt-1.5 text-4xl font-black tracking-tight text-white tabular-nums sm:text-5xl">
             {formatClock(purpleClockMs)}
           </p>
           {state.activeTeam === 'purple' && (
-            <p className="mt-1 text-xs font-bold text-violet-300">ساعته شغالة</p>
+            <p className="mt-1.5 text-xs font-bold text-violet-300">ساعته شغالة</p>
           )}
         </div>
       </div>
@@ -257,7 +257,7 @@ export function ChessClockGame({
             await onPassTurn();
             setSubmittingPass(false);
           }}
-          className="flex min-h-[96px] w-full items-center justify-center gap-3 whitespace-nowrap rounded-2xl bg-amber-500 px-6 py-5 text-2xl font-black text-slate-950 transition-transform active:scale-[0.98] hover:bg-amber-400 disabled:opacity-50"
+          className="flex min-h-[104px] w-full items-center justify-center gap-3 whitespace-nowrap rounded-2xl border border-[#F3D79B]/50 bg-gradient-to-b from-[#E9C686] to-[#C88E38] px-6 py-5 text-2xl font-black text-[#07080B] shadow-[0_6px_0_#7E5419,inset_0_1px_0_rgba(255,255,255,0.45)] transition-transform active:translate-y-[3px] active:shadow-[0_2px_0_#7E5419] disabled:opacity-50"
         >
           <Timer className="h-7 w-7" />
           <span>حوّل الدور! ⏱️</span>

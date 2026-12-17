@@ -3,13 +3,33 @@
 
 @layer base {
   html {
-    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+    font-family:
+      'SF Arabic',
+      'Geeza Pro',
+      'Cairo',
+      'Tajawal',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Tahoma,
+      Arial,
+      sans-serif;
     direction: rtl;
+    line-height: 1.625;
+    color-scheme: dark;
+    background-color: #07080b;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    background-color: #0f172a;
+    background-color: #07080b;
+    background-image:
+      radial-gradient(ellipse 80% 42% at 50% 0%, rgba(212, 163, 89, 0.08), transparent 70%),
+      radial-gradient(ellipse 52% 32% at 88% 4%, rgba(47, 168, 122, 0.045), transparent 70%),
+      radial-gradient(ellipse 52% 32% at 12% 4%, rgba(184, 74, 82, 0.04), transparent 70%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M24 2L46 24L24 46L2 24Z' fill='none' stroke='%23D4A359' stroke-opacity='0.042' stroke-width='1'/%3E%3Cpath d='M24 11L37 24L24 37L11 24Z' fill='none' stroke='%23D4A359' stroke-opacity='0.035' stroke-width='0.75'/%3E%3Ccircle cx='24' cy='24' r='1.5' fill='%23D4A359' fill-opacity='0.045'/%3E%3C/svg%3E");
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+    background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px;
     color: #f1f5f9;
     overflow-x: hidden;
   }
@@ -21,18 +41,192 @@
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+.tabular-nums,
+time,
+.timer-digits {
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@layer components {
+  /* === "ليلة مجلس" (Midnight Najdi Luxury) GPU-Only Card & Motion Primitives === */
+  .majlis-card {
+    position: relative;
+    background: linear-gradient(165deg, #121620 0%, #0e1117 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 0 0 1px rgba(212, 163, 89, 0.05),
+      0 12px 28px -16px rgba(0, 0, 0, 0.8);
+    background-image:
+      linear-gradient(to right, rgba(212, 163, 89, 0.22), rgba(212, 163, 89, 0.22)),
+      linear-gradient(to bottom, rgba(212, 163, 89, 0.22), rgba(212, 163, 89, 0.22)),
+      linear-gradient(to left, rgba(212, 163, 89, 0.22), rgba(212, 163, 89, 0.22)),
+      linear-gradient(to bottom, rgba(212, 163, 89, 0.22), rgba(212, 163, 89, 0.22)),
+      linear-gradient(165deg, #121620 0%, #0e1117 100%);
+    background-position:
+      top 6px left 6px,
+      top 6px left 6px,
+      top 6px right 6px,
+      top 6px right 6px,
+      0 0;
+    background-size:
+      10px 1px,
+      1px 10px,
+      10px 1px,
+      1px 10px,
+      100% 100%;
+    background-repeat: no-repeat;
+    transition:
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 140ms ease;
+    will-change: transform;
+  }
+
+  .majlis-card:active {
+    transform: scale(0.975);
+  }
+
+  .majlis-accent-solo {
+    border-color: rgba(212, 163, 89, 0.34);
+    box-shadow:
+      inset 0 1px 0 rgba(212, 163, 89, 0.36),
+      inset 0 0 0 1px rgba(212, 163, 89, 0.08),
+      0 12px 28px -16px rgba(0, 0, 0, 0.8);
+  }
+
+  .majlis-accent-mystery {
+    border-color: rgba(184, 74, 82, 0.38);
+    box-shadow:
+      inset 0 1px 0 rgba(196, 154, 92, 0.34),
+      inset 0 0 0 1px rgba(184, 74, 82, 0.1),
+      0 12px 28px -16px rgba(0, 0, 0, 0.8);
+  }
+
+  .majlis-accent-teams {
+    border-color: rgba(47, 168, 122, 0.36);
+    box-shadow:
+      inset 0 1px 0 rgba(74, 130, 196, 0.34),
+      inset 0 0 0 1px rgba(47, 168, 122, 0.1),
+      0 12px 28px -16px rgba(0, 0, 0, 0.8);
+  }
+
+  .majlis-accent-duel {
+    border-color: rgba(123, 116, 212, 0.38);
+    box-shadow:
+      inset 0 1px 0 rgba(123, 116, 212, 0.38),
+      inset 0 0 0 1px rgba(123, 116, 212, 0.1),
+      0 12px 28px -16px rgba(0, 0, 0, 0.8);
+  }
+
+  /* Pure-CSS 3D Card Flip */
+  .flip-card {
+    perspective: 1000px;
+  }
+
+  .flip-card-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .flip-card.is-flipped .flip-card-inner,
+  .flip-card[data-flipped="true"] .flip-card-inner {
+    transform: rotateY(180deg);
+  }
+
+  .flip-card-front,
+  .flip-card-back {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .flip-card-back {
+    transform: rotateY(180deg);
+    background-color: #0e1117;
+    background-image:
+      radial-gradient(circle at 50% 50%, rgba(212, 163, 89, 0.12), transparent 72%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M14 2L26 14L14 26L2 14Z' fill='none' stroke='%23D4A359' stroke-opacity='0.24' stroke-width='1'/%3E%3Cpath d='M14 7L21 14L14 21L7 14Z' fill='none' stroke='%23D4A359' stroke-opacity='0.14' stroke-width='0.75'/%3E%3C/svg%3E");
+    background-repeat: no-repeat, repeat;
+    background-size: 100% 100%, 28px 28px;
+    border: 1px solid rgba(212, 163, 89, 0.3);
+    box-shadow: inset 0 1px 0 rgba(212, 163, 89, 0.2);
+  }
+}
+
+/* Foil Shimmer Sheen (GPU translateX only) */
+@keyframes foilSheen {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(230%) skewX(-18deg);
+  }
+}
+
+.foil-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.foil-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 163, 89, 0.14) 45%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(212, 163, 89, 0.14) 55%,
+    transparent 100%
+  );
+  pointer-events: none;
+  transform: translateX(-130%) skewX(-18deg);
+  animation: foilSheen 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Official Ink/Wax Stamp Drop */
+@keyframes stampDrop {
+  0% {
+    opacity: 0;
+    transform: scale(1.8) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.95) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+
+.stamp-drop {
+  transform: rotate(-6deg);
+  animation: stampDrop 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
 
 @keyframes popIn {
-  0% { opacity: 0; transform: scale(0.94); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .animate-pop-in {
@@ -40,12 +234,25 @@
 }
 
 @keyframes courtShake {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  15% { transform: translate3d(-6px, 3px, 0); }
-  30% { transform: translate3d(6px, -3px, 0); }
-  45% { transform: translate3d(-5px, -2px, 0); }
-  60% { transform: translate3d(5px, 2px, 0); }
-  75% { transform: translate3d(-3px, 1px, 0); }
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-6px, 3px, 0);
+  }
+  30% {
+    transform: translate3d(6px, -3px, 0);
+  }
+  45% {
+    transform: translate3d(-5px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(5px, 2px, 0);
+  }
+  75% {
+    transform: translate3d(-3px, 1px, 0);
+  }
 }
 
 .animate-shake {
@@ -72,9 +279,9 @@ input[type="range"].majlis-slider::-webkit-slider-thumb {
   width: 30px;
   height: 30px;
   border-radius: 9999px;
-  background: #f59e0b;
-  border: 3px solid #0f172a;
-  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.5);
+  background: #d4a359;
+  border: 3px solid #07080b;
+  box-shadow: 0 2px 10px rgba(212, 163, 89, 0.5);
   margin-top: -8px;
 }
 
@@ -82,14 +289,34 @@ input[type="range"].majlis-slider::-moz-range-thumb {
   width: 30px;
   height: 30px;
   border-radius: 9999px;
-  background: #f59e0b;
-  border: 3px solid #0f172a;
-  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.5);
+  background: #d4a359;
+  border: 3px solid #07080b;
+  box-shadow: 0 2px 10px rgba(212, 163, 89, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pop-in,
-  .animate-shake {
+  .animate-shake,
+  .stamp-drop {
     animation: none !important;
+  }
+
+  .stamp-drop {
+    opacity: 1;
+    transform: rotate(-6deg);
+  }
+
+  .majlis-card,
+  .flip-card-inner {
+    transition: none !important;
+  }
+
+  .majlis-card:active {
+    transform: none !important;
+  }
+
+  .foil-shimmer::after {
+    animation: none !important;
+    opacity: 0;
   }
 }

@@ -21,6 +21,7 @@ import { soundFX } from '../../utils/sound';
 import { triggerHaptic } from '../../utils/haptics';
 import { feedbackGavel } from '../../utils/soundHaptics';
 import { copyToClipboard, formatCourtVerdictShare } from '../../utils/whatsappShare';
+import { OfficialStamp } from '../OfficialStamp';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -175,18 +176,25 @@ export function AlHadhbCourtGame({
 
   return (
     <div className="space-y-5">
-      {/* Uniform Dark Case Docket Header (Same-Room Majlis Stealth) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <Scale className="h-6 w-6 text-teal-400" />
-            <div>
-              <h2 className="text-xl font-extrabold text-white">محكمة الهضب</h2>
-              <p className="text-xs font-bold text-slate-400 tabular-nums">
-                ملف رقم {state.caseNumber} · {state.caseCategory}
-              </p>
+      {/* Formal Gold/Burgundy Docket Header (Uniform Roster Cards Preserve Stealth) */}
+      <div className="overflow-hidden rounded-3xl border border-[#D4A359]/40 bg-[#0E1117]/95 shadow-[inset_0_1px_0_rgba(212,163,89,0.25),inset_0_0_0_1px_rgba(184,74,82,0.18)]">
+        <div className="flex items-center justify-between border-b border-[#D4A359]/25 bg-gradient-to-l from-[#B84A52]/20 via-[#D4A359]/12 to-transparent px-5 py-2 text-[11px] font-extrabold tracking-wide text-[#F3D79B]">
+          <span>الديوان القضائي — ملف قضية رسمي</span>
+          <span className="tabular-nums text-[#E9C686]">ملف #{state.caseNumber}</span>
+        </div>
+        <div className="p-5 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#D4A359]/35 bg-[#07080B] text-[#E9C686]">
+                <Scale className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-xl font-extrabold text-white">محكمة الهضب</h2>
+                <p className="text-xs font-bold text-slate-400 tabular-nums">
+                  ملف رقم {state.caseNumber} · {state.caseCategory}
+                </p>
+              </div>
             </div>
-          </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold text-amber-300 sm:text-sm">
               دورك: {roleArabic}
@@ -304,6 +312,7 @@ export function AlHadhbCourtGame({
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* STAGE 1: INDICTMENT & CONFIDENTIAL PREPARATION (NO TIMER) */}
@@ -520,23 +529,30 @@ export function AlHadhbCourtGame({
 
           {/* Presented Exhibits Record */}
           {state.presentedExhibits.length > 0 && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
-              <h3 className="mb-3 text-sm font-extrabold text-amber-400">
+            <div className="rounded-2xl border border-[#D4A359]/30 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(212,163,89,0.16)]">
+              <h3 className="mb-3 text-sm font-extrabold text-[#E9C686]">
                 سجل البينات والمستندات المقدمة أمام المحكمة ({state.presentedExhibits.length})
               </h3>
               <div className="space-y-2.5">
                 {state.presentedExhibits.map((ex) => (
                   <div
                     key={ex.id}
-                    className="animate-pop-in rounded-xl bg-slate-950/60 p-4 text-sm"
+                    className="animate-pop-in rounded-xl border border-white/10 bg-[#07080B]/85 p-4 text-sm"
                   >
-                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-extrabold text-white">
-                        {ex.side === 'prosecution' ? 'فريق الادعاء 📑' : 'فريق الدفاع 🛡️'}
-                      </span>
-                      {ex.presentedByName && (
-                        <span className="font-bold text-slate-400">· قدّمها {ex.presentedByName}</span>
-                      )}
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-extrabold text-white">
+                          {ex.side === 'prosecution' ? 'فريق الادعاء 📑' : 'فريق الدفاع 🛡️'}
+                        </span>
+                        {ex.presentedByName && (
+                          <span className="font-bold text-slate-400">· قدّمها {ex.presentedByName}</span>
+                        )}
+                      </div>
+                      <OfficialStamp
+                        label="بيّنة معتمدة"
+                        variant="gold"
+                        className="origin-left scale-[0.72]"
+                      />
                     </div>
                     <p className="font-bold leading-relaxed text-slate-100">{ex.text}</p>
                   </div>
@@ -670,9 +686,19 @@ export function AlHadhbCourtGame({
 
       {/* STAGE 4: FORMAL VERDICT RESULT & UNSEALED EXHIBITS (NO TIMER) */}
       {state.phase === 'round_result' && state.roundResult && (
-        <div className="animate-pop-in space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
+        <div className="animate-pop-in space-y-5 rounded-3xl border border-[#D4A359]/45 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(212,163,89,0.25),inset_0_0_0_1px_rgba(184,74,82,0.18)] sm:p-6">
           <div className="text-center">
-            <p className="text-xs font-extrabold text-amber-400">منطوق الحكم النهائي ⚖️</p>
+            <div className="mb-3 flex justify-center">
+              <OfficialStamp
+                label={
+                  state.roundResult.winningSide === 'prosecution'
+                    ? 'حكم للادعاء'
+                    : 'براءة ورد الدعوى'
+                }
+                variant={state.roundResult.winningSide === 'prosecution' ? 'crimson' : 'emerald'}
+              />
+            </div>
+            <p className="text-xs font-extrabold text-[#E9C686]">منطوق الحكم النهائي ⚖️</p>
             <h3 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">
               {state.roundResult.winningSide === 'prosecution'
                 ? 'كسب فريق الادعاء القضية! 📑 (+٨٠ نقطة)'

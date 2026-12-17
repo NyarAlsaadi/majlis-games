@@ -260,21 +260,22 @@ export function MillionaireGame({
         </div>
       )}
 
-      {/* Question Card */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6 text-center">
+      {/* Metallic Gold & Indigo Quiz-Stage Question Card */}
+      <div className="rounded-3xl border border-[#D4A359]/45 bg-gradient-to-b from-[#161B30] to-[#0E1117] p-5 text-center shadow-[inset_0_1px_0_rgba(212,163,89,0.3),0_12px_28px_-14px_rgba(0,0,0,0.85)] sm:p-6">
         <p className="text-lg font-extrabold leading-relaxed text-white sm:text-xl">
           {activeQuestion.question}
         </p>
       </div>
 
-      {/* 4 Options */}
+      {/* 4 Metallic Quiz-Stage Option Pills */}
       <div className="grid gap-2.5 sm:grid-cols-2">
         {activeQuestion.options.map((opt, idx) => {
           const isEliminated = eliminatedIndices.includes(idx);
           const isSelected = selectedIdx === idx;
           const isCorrect = idx === activeQuestion.correctIndex;
 
-          let btnStyle = 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-amber-500/60';
+          let btnStyle =
+            'border-indigo-400/30 bg-gradient-to-b from-[#151A2E] to-[#0D101B] text-slate-100 shadow-[inset_0_1px_0_rgba(212,163,89,0.16)] hover:border-[#D4A359]/75';
           if (isEliminated) {
             btnStyle = 'border-slate-900 bg-slate-950 text-slate-700 opacity-30';
           } else if (revealState === 'locking' && isSelected) {
@@ -293,9 +294,9 @@ export function MillionaireGame({
               type="button"
               disabled={isEliminated || revealState !== 'idle' || Boolean(finishedInfo)}
               onClick={() => handleOptionTap(idx)}
-              className={`flex min-h-[54px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-right text-base font-bold transition-all active:scale-[0.98] ${btnStyle}`}
+              className={`flex min-h-[54px] items-center gap-3 rounded-2xl border-2 px-4 py-3 text-right text-base font-bold transition-transform active:scale-[0.98] ${btnStyle}`}
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-950/60 text-xs font-extrabold text-amber-400">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#D4A359]/40 bg-[#07080B]/80 text-xs font-extrabold text-[#E9C686]">
                 {OPTION_LETTERS[idx]}
               </span>
               <span className="flex-1">{opt}</span>

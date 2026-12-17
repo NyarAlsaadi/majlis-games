@@ -111,8 +111,15 @@ export function CrimeSceneGame({
 
   return (
     <div className="space-y-5">
-      {/* Role & Secret Banner with Uniform Dark Stealth Toggle */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
+      {/* Case-File Folder Wrapper (SecretRoleReveal remains uniform dark obsidian for Same-Room Majlis Stealth) */}
+      <div className="overflow-hidden rounded-3xl border border-[#D4A359]/30 bg-[#0E1117]/95 shadow-[inset_0_1px_0_rgba(212,163,89,0.18)]">
+        <div className="flex items-center justify-between border-b border-white/10 bg-[#121620] px-5 py-2.5 text-xs font-extrabold">
+          <span className="inline-flex items-center gap-1.5 rounded-t-lg border border-b-0 border-[#D4A359]/35 bg-[#07080B] px-3 py-1 text-[#E9C686]">
+            <span>📁 ملف التحقيق الجنائي</span>
+          </span>
+          <span className="text-slate-400 tabular-nums">جولة {room.currentRound}</span>
+        </div>
+        <div className="p-5">
         <SecretRoleReveal
           title="دورك السري في مسرح الجريمة"
           hideLabel="إخفاء الدور 👁️"
@@ -246,6 +253,7 @@ export function CrimeSceneGame({
               />
             </div>
           )}
+        </div>
         </div>
       </div>
 
@@ -462,11 +470,11 @@ export function CrimeSceneGame({
         </div>
       )}
 
-      {/* All Suspects Profiles Grid */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Public Suspects Case-File Board (Uniform dark obsidian cards for stealth) */}
+      <div className="overflow-hidden rounded-3xl border border-[#D4A359]/25 bg-[#0E1117]/95 shadow-[inset_0_1px_0_rgba(212,163,89,0.15)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#121620] px-5 py-3">
           <h3 className="flex items-center gap-2 text-base font-extrabold text-white">
-            <Search className="h-5 w-5 text-amber-400" />
+            <Search className="h-5 w-5 text-[#E9C686]" />
             <span>ملفات المشتبه بهم</span>
           </h3>
           {canCastVote && (
@@ -475,6 +483,7 @@ export function CrimeSceneGame({
             </span>
           )}
         </div>
+        <div className="p-5">
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {state.profiles.map((prof) => {
@@ -536,6 +545,7 @@ export function CrimeSceneGame({
               </div>
             );
           })}
+        </div>
         </div>
       </div>
     </div>

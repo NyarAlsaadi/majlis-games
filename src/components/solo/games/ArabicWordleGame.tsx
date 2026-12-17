@@ -70,6 +70,9 @@ export function ArabicWordleGame({
   );
   const startTimeRef = useRef<number>(duelStartedAt || Date.now());
   const reportedEndRef = useRef(Boolean(initialDaily && initialDaily.status !== 'playing'));
+  const [revealedRowCount, setRevealedRowCount] = useState<number>(
+    () => initialDaily?.guesses.length ?? 0
+  );
 
   useEffect(() => {
     if (isDaily) {
@@ -77,15 +80,18 @@ export function ArabicWordleGame({
       if (saved && saved.target === targetWord) {
         setGuesses(saved.guesses);
         setStatus(saved.status);
+        setRevealedRowCount(saved.guesses.length);
         reportedEndRef.current = saved.status !== 'playing';
       } else {
         setGuesses([]);
         setStatus('playing');
+        setRevealedRowCount(0);
         reportedEndRef.current = false;
       }
     } else {
       setGuesses([]);
       setStatus('playing');
+      setRevealedRowCount(0);
       reportedEndRef.current = false;
     }
     setCurrentGuess('');
@@ -96,6 +102,19 @@ export function ArabicWordleGame({
     setDistribution(loadWordleDistribution());
     startTimeRef.current = duelStartedAt || Date.now();
   }, [matchSeed, duelStartedAt, isDaily, dateKey, targetWord]);
+
+  useEffect(() => {
+    if (guesses.length <= revealedRowCount) {
+      if (guesses.length < revealedRowCount) {
+        setRevealedRowCount(guesses.length);
+      }
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      setRevealedRowCount(guesses.length);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [guesses.length, revealedRowCount]);
 
   useEffect(() => {
     if (!confirmSurrender) return;
@@ -345,7 +364,7 @@ export function ArabicWordleGame({
         </div>
       )}
 
-      {/* 6x5 RTL Wordle Grid */}
+      {/* 6x5 RTL Wordle Grid with Elevated Borders & 3D Flip Reveal */}
       <div dir="rtl" className="my-auto grid w-full max-w-[285px] gap-1.5 sm:max-w-[310px] sm:gap-2">
         {Array.from({ length: WORDLE_MAX_GUESSES }).map((_, rowIdx) => {
           const submittedWord = guesses[rowIdx];
@@ -356,17 +375,38 @@ export function ArabicWordleGame({
               ? Array.from(currentGuess)
               : [];
           const evaluations = submittedWord ? evaluateWordleGuess(submittedWord, targetWord) : null;
+          const isRowFlipped = Boolean(evaluations) && rowIdx < revealedRowCount;
 
           return (
             <div key={rowIdx} className="grid grid-cols-5 gap-1.5 sm:gap-2">
               {Array.from({ length: WORDLE_WORD_LENGTH }).map((__, colIdx) => {
                 const char = rowChars[colIdx] || '';
                 const evalState = evaluations ? evaluations[colIdx] : null;
-                const cellClass = evalState
-                  ? CELL_COLORS[evalState]
-                  : char
-                    ? 'border-amber-400/70 bg-slate-900 text-white'
-                    : 'border-slate-800 bg-slate-950/90 text-slate-400';
+
+                if (evalState) {
+                  return (
+                    <div
+                      key={colIdx}
+                      data-flipped={isRowFlipped ? 'true' : 'false'}
+                      className={`flip-card aspect-square w-full ${isRowFlipped ? 'is-flipped' : ''}`}
+                    >
+                      <div className="flip-card-inner">
+                        <div className="flip-card-front absolute inset-0 flex items-center justify-center rounded-xl border-2 border-[#D4A359]/75 bg-[#121620] text-2xl font-extrabold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                          {char}
+                        </div>
+                        <div
+                          className={`flip-card-back absolute inset-0 flex items-center justify-center rounded-xl border-2 bg-none text-2xl font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${CELL_COLORS[evalState]}`}
+                        >
+                          {char}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const cellClass = char
+                  ? 'border-[#D4A359]/80 bg-[#121620] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'border-white/12 bg-[#07080B] text-slate-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]';
 
                 return (
                   <div

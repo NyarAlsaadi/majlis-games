@@ -12,6 +12,7 @@ import {
   type SafeDigitMark
 } from '../../utils/storage';
 import { NumericKeypad } from '../ui/NumericKeypad';
+import { OfficialStamp } from '../OfficialStamp';
 
 interface Props {
   room: RoomClientSnapshot;
@@ -197,11 +198,18 @@ export function SafeCrackGame({
 
   if (state.phase === 'round_result' && state.roundResult) {
     const r = state.roundResult;
+    const unlocked = r.winnerTeam !== 'none';
     return (
-      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
-          <Trophy className="h-7 w-7" />
-        </div>
+      <div className="animate-pop-in mx-auto max-w-2xl space-y-5 rounded-3xl border border-white/10 bg-[#0E1117]/95 p-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+        {unlocked ? (
+          <div className="flex justify-center">
+            <OfficialStamp label="مفتوحة!" variant="emerald" />
+          </div>
+        ) : (
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
+            <Trophy className="h-7 w-7" />
+          </div>
+        )}
         <div>
           <h2 className="text-2xl font-extrabold text-white sm:text-3xl">
             {r.winnerTeam === 'red'
@@ -363,7 +371,7 @@ export function SafeCrackGame({
       {/* 4-Digit Guess Display & iOS Numeric Keypad */}
       <form onSubmit={(e) => void handleGuessSubmit(e)} className="space-y-3">
         <label htmlFor="safe-crack-code" className="flex items-center gap-2 text-sm font-extrabold text-slate-200">
-          <Lock className="h-4 w-4 text-amber-400" />
+          <Lock className="h-4 w-4 text-[#E9C686]" />
           <span>أدخل رمز الخزنة (٤ أرقام مختلفة):</span>
         </label>
         <input
@@ -373,9 +381,33 @@ export function SafeCrackGame({
           readOnly
           inputMode="none"
           value={guessInput}
-          placeholder="0000"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-3xl font-extrabold tracking-[0.45em] text-white tabular-nums placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
+          className="sr-only"
         />
+        <div
+          dir="ltr"
+          aria-hidden="true"
+          className="mx-auto grid max-w-xs grid-cols-4 gap-2.5 rounded-2xl border border-white/15 bg-gradient-to-b from-[#1A202E] to-[#0B0E14] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_8px_20px_rgba(0,0,0,0.6)]"
+        >
+          {[0, 1, 2, 3].map((slotIdx) => {
+            const digit = guessInput[slotIdx];
+            const isFilled = Boolean(digit);
+            const isCurrent = slotIdx === guessInput.length;
+            return (
+              <div
+                key={slotIdx}
+                className={`flex h-14 items-center justify-center rounded-xl border-2 bg-[#07080B] text-3xl font-black tabular-nums transition-colors ${
+                  isFilled
+                    ? 'border-emerald-400 text-emerald-300 shadow-[inset_0_1px_0_rgba(47,168,122,0.35)]'
+                    : isCurrent
+                      ? 'border-[#D4A359]/65 text-slate-500'
+                      : 'border-white/10 text-slate-600'
+                }`}
+              >
+                {digit ?? '•'}
+              </div>
+            );
+          })}
+        </div>
         {errorMsg && (
           <p role="alert" className="text-center text-sm font-bold text-rose-300">
             {errorMsg}

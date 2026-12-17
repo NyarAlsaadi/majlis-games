@@ -9,6 +9,7 @@ import {
 } from '../data/gamesCatalog';
 import { toArabicDigits } from '../engine/gameLogic';
 import type { SavedPlayerProfile } from '../utils/storage';
+import { MajlisLogo } from './MajlisLogo';
 
 interface GamePreviewModalProps {
   game: CatalogGameEntry | null;
@@ -105,25 +106,28 @@ export function GamePreviewModal({
       onClick={onClose}
     >
       <div
-        className="animate-pop-in flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-800 bg-slate-900 shadow-2xl sm:rounded-3xl"
+        className="animate-pop-in flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-[#D4A359]/30 bg-[#0E1117] shadow-[0_24px_60px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(212,163,89,0.22)] sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Sheet Handle */}
         <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
-          <span className="h-1 w-10 rounded-full bg-slate-700" />
+          <span className="h-1 w-10 rounded-full bg-[#D4A359]/35" />
         </div>
 
         {/* Sticky Modal Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4 sm:px-6">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-gradient-to-l from-[#D4A359]/10 via-transparent to-transparent px-5 py-4 sm:px-6">
           <div className="flex items-start gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-2xl">
-              {game.icon}
+            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#D4A359]/35 bg-[#07080B] text-2xl shadow-[inset_0_1px_0_rgba(212,163,89,0.2)]">
+              <span>{game.icon}</span>
+              <span className="absolute -bottom-1.5 -left-1.5 rounded-md bg-[#0E1117] p-0.5 ring-1 ring-[#D4A359]/40">
+                <MajlisLogo size={16} />
+              </span>
             </div>
             <div>
               <h2 className="text-lg font-extrabold text-white sm:text-xl">{game.title}</h2>
               <p className="mt-1 text-xs font-bold text-slate-400 tabular-nums">
                 {toArabicDigits(game.minPlayers)}–{toArabicDigits(game.maxPlayers)} لاعب ·{' '}
-                <span className="text-amber-300">{getCatalogCategoryLabel(game.category)}</span> ·{' '}
+                <span className="text-[#E9C686]">{getCatalogCategoryLabel(game.category)}</span> ·{' '}
                 {getInteractionModeLabel(game.interactionMode)}
               </p>
             </div>
@@ -134,7 +138,7 @@ export function GamePreviewModal({
             onClick={onClose}
             aria-label="إغلاق تفاصيل اللعبة"
             data-testid="close-preview-modal-btn"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-800/80 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#07080B]/80 text-slate-300 transition-colors hover:border-[#D4A359]/40 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -160,13 +164,13 @@ export function GamePreviewModal({
           )}
 
           {/* 1. Idea / Overview */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
-            <h3 className="mb-1.5 text-xs font-extrabold text-amber-400">🎯 فكرة اللعبة</h3>
+          <div className="rounded-2xl border border-white/10 bg-[#07080B]/85 p-4">
+            <h3 className="mb-1.5 text-xs font-extrabold text-[#E9C686]">🎯 فكرة اللعبة</h3>
             <p className="text-slate-200">{game.overview}</p>
           </div>
 
           {/* 2. How to play in 3 steps */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
+          <div className="rounded-2xl border border-white/10 bg-[#07080B]/85 p-4">
             <h3 className="mb-2.5 text-xs font-extrabold text-sky-400">
               🕹️ طريقة اللعب في ٣ خطوات
             </h3>
@@ -239,7 +243,7 @@ export function GamePreviewModal({
         </div>
 
         {/* Sticky Contextual Footer CTAs */}
-        <div className="border-t border-slate-800 bg-slate-900/95 px-5 py-3.5 sm:px-6">
+        <div className="border-t border-white/10 bg-[#0E1117]/95 px-5 py-3.5 pb-safe sm:px-6">
           {game.kind === 'solo' ? (
             context === 'landing' && onPlaySolo && onChallengeDuel ? (
               <div className="grid gap-2.5 sm:grid-cols-2">

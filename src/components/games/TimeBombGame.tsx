@@ -133,17 +133,17 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 sm:p-6">
-      {/* Unboxed Bomb Holder Status */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 text-sm">
+    <div className="mx-auto max-w-2xl space-y-4 rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6">
+      {/* High-Contrast OLED Bomb Status & Pass Counter */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#07080B] px-4 py-3 text-sm">
         <span className="flex items-center gap-2 font-bold text-slate-200">
           <Bomb className="h-5 w-5 text-rose-400" />
           <span>
-            القنبلة عند: <strong className="text-amber-300">{state.bombHolderName}</strong>
+            القنبلة عند: <strong className="text-[#E9C686]">{state.bombHolderName}</strong>
           </span>
         </span>
-        <span className="text-xs font-bold text-slate-400 tabular-nums">
-          التمريرات: {state.passCount}
+        <span className="timer-digits rounded-xl border border-white/10 bg-[#121620] px-3 py-1 text-sm font-black text-white tabular-nums">
+          التمريرات: <span className="text-[#E9C686]">{state.passCount}</span>
         </span>
       </div>
 
@@ -201,7 +201,7 @@ export function TimeBombGame({ room, state, onSubmitAnswer, onVeto, onNextPhase 
           <button
             type="submit"
             disabled={submitting || answer.trim().length < 2}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50 sm:text-lg"
+            className="flex min-h-[72px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-2xl border border-[#F3D79B]/50 bg-gradient-to-b from-[#E9C686] to-[#C88E38] px-6 py-4 text-lg font-black text-[#07080B] shadow-[0_5px_0_#7E5419,inset_0_1px_0_rgba(255,255,255,0.45)] transition-transform active:translate-y-[2px] active:shadow-[0_2px_0_#7E5419] disabled:opacity-50 sm:text-xl"
           >
             <Send className="h-5 w-5" />
             <span>{submitting ? 'جاري التحقق والتمرير...' : 'اعتماد الإجابة وتمرير القنبلة ⚡'}</span>

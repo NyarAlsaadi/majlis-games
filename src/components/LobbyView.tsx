@@ -103,6 +103,12 @@ const FILTER_TABS: Array<{ id: FilterTab; label: string }> = [
   { id: 'teams', label: '⚔️ فريق ضد فريق (٥)' }
 ];
 
+const LOBBY_ACCENT_CLASS: Record<LobbyCategoryGroup, string> = {
+  individual: 'majlis-accent-solo',
+  mystery: 'majlis-accent-mystery',
+  teams: 'majlis-accent-teams'
+};
+
 const CATEGORY_SECTIONS: Array<{
   id: LobbyCategoryGroup;
   title: string;
@@ -185,19 +191,19 @@ export function LobbyView({
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Column 1: Room Info, QR Code & Players */}
         <aside className="space-y-6 lg:col-span-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center">
+          <div className="rounded-3xl border border-white/10 bg-[#0E1117]/95 p-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
             <p className="text-sm font-semibold text-slate-400">
               امسح الباركود أو أدخل كود الغرفة
             </p>
-            <div className="mx-auto my-4 inline-flex rounded-2xl bg-white p-3">
+            <div className="mx-auto my-4 inline-flex rounded-2xl border border-[#D4A359]/35 bg-white p-3 shadow-lg">
               <QRCodeSVG value={joinUrl} size={148} level="M" />
             </div>
 
-            <div className="mt-2 flex items-center justify-center gap-3">
+            <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-[#D4A359]/45 bg-[#07080B] px-4 py-2.5 shadow-[inset_0_1px_0_rgba(212,163,89,0.22)]">
               <span
                 dir="ltr"
                 data-testid="room-code-display"
-                className="text-4xl font-extrabold tracking-[0.25em] text-amber-400 tabular-nums"
+                className="text-3xl font-black tracking-[0.25em] text-[#E9C686] tabular-nums sm:text-4xl"
               >
                 {room.roomCode}
               </span>
@@ -205,7 +211,7 @@ export function LobbyView({
                 type="button"
                 onClick={copyRoomCode}
                 aria-label="نسخ رابط الغرفة"
-                className="flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 transition-colors hover:bg-slate-700"
+                className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#D4A359]/35 bg-[#121620] px-3 text-xs font-extrabold text-[#F3D79B] transition-colors hover:border-[#D4A359] hover:bg-[#191E2C]"
               >
                 {copied ? (
                   <>
@@ -214,7 +220,7 @@ export function LobbyView({
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4" />
+                    <Copy className="h-4 w-4 text-[#D4A359]" />
                     <span>نسخ الرابط</span>
                   </>
                 )}
@@ -271,7 +277,7 @@ export function LobbyView({
                 return (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-3.5 py-2.5"
+                    className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#07080B]/90 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
                   >
                     <div className="flex items-center gap-2.5">
                       <span
@@ -282,11 +288,17 @@ export function LobbyView({
                               ? 'اتصال ضعيف'
                               : 'منقطع مؤقتاً'
                         }
-                        className="text-xs"
-                      >
-                        {connState === 'ONLINE' ? '🟢' : connState === 'WEAK' ? '🟡' : '⚪'}
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          connState === 'ONLINE'
+                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(47,168,122,0.55)]'
+                            : connState === 'WEAK'
+                              ? 'bg-amber-400'
+                              : 'bg-slate-500'
+                        }`}
+                      />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-[#121620] text-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                        {p.avatar}
                       </span>
-                      <span className="text-xl">{p.avatar}</span>
                       <span className="font-bold text-slate-100">
                         {p.name}
                         {p.id === room.myPlayerId && (
@@ -296,7 +308,7 @@ export function LobbyView({
                     </div>
                     <div className="flex items-center gap-2 text-xs">
                       {p.isHost && (
-                        <span className="flex items-center gap-1 font-bold text-amber-400">
+                        <span className="flex items-center gap-1 rounded-lg border border-[#D4A359]/35 bg-[#D4A359]/12 px-2 py-0.5 font-bold text-[#E9C686]">
                           <Crown className="h-3.5 w-3.5" />
                           المضيف
                         </span>
@@ -315,12 +327,14 @@ export function LobbyView({
           </div>
 
           {/* Session Cup Standings & Host Toggle */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Trophy className="h-5 w-5 text-amber-400" />
+          <div className="overflow-hidden rounded-3xl border border-[#D4A359]/35 bg-[#0E1117]/95 shadow-[inset_0_1px_0_rgba(212,163,89,0.2)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4A359]/20 bg-gradient-to-l from-[#D4A359]/20 via-[#D4A359]/8 to-transparent p-5">
+              <div className="flex items-center gap-2.5">
+                <span className="foil-shimmer inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#D4A359]/50 bg-[#07080B] text-[#E9C686] shadow-[inset_0_1px_0_rgba(212,163,89,0.3)]">
+                  <Trophy className="h-5 w-5" />
+                </span>
                 <div>
-                  <h2 className="text-sm font-extrabold text-white">كأس السهرة 🏆</h2>
+                  <h2 className="text-sm font-extrabold text-[#F3D79B]">كأس السهرة 🏆</h2>
                   <p className="text-[11px] text-slate-400">
                     {(room.sessionCupGamesPlayed ?? 0) > 0
                       ? `مجموع نقاط ${toArabicDigits(room.sessionCupGamesPlayed ?? 0)} ألعاب في الجلسة`
@@ -350,21 +364,31 @@ export function LobbyView({
                 .sort((a, b) => (totals[b.id] ?? 0) - (totals[a.id] ?? 0))
                 .slice(0, 5);
               return (
-                <div className="mt-3 space-y-2 border-t border-slate-800 pt-3">
+                <div className="space-y-2 p-5 pt-4">
                   <ul className="space-y-1.5">
                     {cupRanked.map((p, idx) => (
                       <li
                         key={p.id}
-                        className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-1.5 text-xs"
+                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs ${
+                          idx === 0
+                            ? 'border border-[#D4A359]/35 bg-[#D4A359]/10'
+                            : 'border border-white/5 bg-[#07080B]/80'
+                        }`}
                       >
                         <span className="flex items-center gap-2 font-bold text-slate-200">
-                          <span className="text-amber-400 tabular-nums">
+                          <span
+                            className={`tabular-nums ${
+                              idx === 0
+                                ? 'foil-shimmer inline-flex items-center rounded-md border border-[#D4A359]/45 bg-[#07080B] px-1.5 py-0.5 text-[#E9C686]'
+                                : 'text-amber-400'
+                            }`}
+                          >
                             {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`}
                           </span>
                           <span>{p.avatar}</span>
                           <span className="truncate">{p.name}</span>
                         </span>
-                        <span className="font-extrabold text-amber-300 tabular-nums">
+                        <span className="font-extrabold text-[#E9C686] tabular-nums">
                           {toArabicDigits(totals[p.id] ?? 0)}
                         </span>
                       </li>
@@ -809,21 +833,31 @@ export function LobbyView({
                       return (
                         <div
                           key={game.id}
-                          className={`flex flex-col justify-between rounded-2xl border p-5 text-right transition-all ${
+                          className={`majlis-card ${LOBBY_ACCENT_CLASS[game.categoryGroup]} flex flex-col justify-between rounded-2xl p-5 text-right ${
                             isSpotlighted
-                              ? 'border-amber-400 bg-slate-900 ring-2 ring-amber-400/60'
+                              ? 'ring-2 ring-[#D4A359]/80'
                               : disabled
-                                ? 'border-slate-800/80 bg-slate-900/50 opacity-75'
-                                : 'border-slate-800 bg-slate-900 hover:border-amber-500/50'
+                                ? 'opacity-75'
+                                : ''
                           }`}
                         >
+                          {/* Corner filigree micro-dots */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute bottom-2 left-2 h-1 w-1 rounded-full bg-[#D4A359]/35"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute bottom-2 right-2 h-1 w-1 rounded-full bg-[#D4A359]/35"
+                          />
+
                           <div>
                             <div className="mb-3 flex items-center justify-between gap-2">
-                              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/12 bg-[#07080B] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                                 {GAME_ICONS[game.id]}
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-400 tabular-nums">
+                                <span className="rounded-lg border border-white/10 bg-[#07080B]/85 px-2.5 py-0.5 text-[11px] font-bold text-slate-300 tabular-nums">
                                   {game.minPlayers}–{game.maxPlayers} لاعبين
                                 </span>
                                 {onPreviewGame && catalogEntry && (
