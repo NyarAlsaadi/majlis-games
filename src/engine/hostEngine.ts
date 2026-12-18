@@ -7,9 +7,12 @@ import {
   type CategoriesStopClientState,
   type ChessClockClientState,
   type ChessClockTeam,
+  type CodenamesBoardSize,
   type CodenamesCardColor,
   type CodenamesClientState,
   type CodenamesClueLogEntry,
+  type CodenamesDifficultySetting,
+  type CodenamesEffectiveDifficulty,
   type CodenamesTeam,
   type ConnectionState,
   type ConvincingLieClientState,
@@ -75,6 +78,7 @@ import {
   generateCourtCase,
   generateCrimeSceneSetup,
   generateSafeCrackPuzzle,
+  getCodenamesTurnTimers,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
   isDuplicateLie,
@@ -84,6 +88,7 @@ import {
   normalizeArabicText,
   pickBalancedRolePlayer,
   redistributeSafeCrackClues,
+  resolveCodenamesDifficulty,
   saveRoleAssignment,
   scoreConvincingLieFunniest,
   scoreConvincingLieRound,
@@ -305,6 +310,14 @@ interface TimeBombServerState {
 interface CodenamesServerState {
   gameId: 'codenames';
   phase: 'setup' | 'clue' | 'guess' | 'round_result';
+  boardSize: CodenamesBoardSize;
+  difficultySetting: CodenamesDifficultySetting;
+  effectiveDifficulty: CodenamesEffectiveDifficulty;
+  timerEnabled: boolean;
+  turnDurationSeconds: number;
+  preSetupPlayedIds?: string[];
+  matchCounterIncremented?: boolean;
+  timeoutStampLabel?: string;
   teams: Record<string, CodenamesTeam>;
   redSpymasterId: string;
   blueSpymasterId: string;
@@ -457,6 +470,12 @@ export interface RoomInternal {
   phaseEndsAt: number | null;
   phaseTotalSeconds: number;
   phaseToken: number;
+  timerPaused?: boolean;
+  pausedRemainingSeconds?: number;
+  codenamesMatchesPlayed?: number;
+  codenamesBoardSize?: CodenamesBoardSize;
+  codenamesDifficultySetting?: CodenamesDifficultySetting;
+  codenamesTimerEnabled?: boolean;
   allDoneFlash?: boolean;
   pendingSeatReclaims?: PendingSeatReclaim[];
   sessionCupEnabled?: boolean;
@@ -530,6 +549,8 @@ export class HostGameEngine {
   private duelAdvanceTimer?: ReturnType<typeof setTimeout>;
   private duelGraceTimer?: ReturnType<typeof setTimeout>;
   private currentPhaseExpireCb?: () => void;
+  private pausedRemainingMs?: number;
+  private pausedExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
   private phaseSkippedPlayerIds = new Set<string>();
@@ -579,7 +600,13 @@ export class HostGameEngine {
         sessionCupWinCounts: params.existingRoom.sessionCupWinCounts ?? {},
         sessionCupGameHistory: Array.isArray(params.existingRoom.sessionCupGameHistory)
           ? params.existingRoom.sessionCupGameHistory
-          : []
+          : [],
+        codenamesMatchesPlayed: params.existingRoom.codenamesMatchesPlayed ?? 0,
+        codenamesBoardSize: params.existingRoom.codenamesBoardSize ?? '5x5',
+        codenamesDifficultySetting: params.existingRoom.codenamesDifficultySetting ?? 'AUTO',
+        codenamesTimerEnabled: params.existingRoom.codenamesTimerEnabled ?? true,
+        timerPaused: false,
+        pausedRemainingSeconds: undefined
       };
       for (const p of this.room.players) {
         if (p.id === this.room.hostId) {
@@ -636,6 +663,11 @@ export class HostGameEngine {
         sessionCupTotals: {},
         sessionCupWinCounts: {},
         sessionCupGameHistory: [],
+        codenamesMatchesPlayed: 0,
+        codenamesBoardSize: '5x5',
+        codenamesDifficultySetting: 'AUTO',
+        codenamesTimerEnabled: true,
+        timerPaused: false,
         lastActivityAt: Date.now()
       };
     }
@@ -690,6 +722,10 @@ export class HostGameEngine {
   private enterTimerlessPhase(preserveNotice = false): void {
     this.clearTimer();
     this.phaseSkippedPlayerIds.clear();
+    this.room.timerPaused = false;
+    this.room.pausedRemainingSeconds = undefined;
+    this.pausedRemainingMs = undefined;
+    this.pausedExpireCb = undefined;
     if (!preserveNotice) {
       this.room.systemNotice = null;
     }
@@ -701,6 +737,10 @@ export class HostGameEngine {
   private schedulePhaseTimer(seconds: number, onExpire: () => void, preserveNotice = false): void {
     this.clearTimer();
     this.phaseSkippedPlayerIds.clear();
+    this.room.timerPaused = false;
+    this.room.pausedRemainingSeconds = undefined;
+    this.pausedRemainingMs = undefined;
+    this.pausedExpireCb = undefined;
     if (!preserveNotice) {
       this.room.systemNotice = null;
     }
@@ -1581,12 +1621,63 @@ export class HostGameEngine {
       return;
     }
 
+    if (event === 'host:toggle_pause_timer') {
+      if (!isHost || this.room.status !== 'playing' || !gs) return;
+      const now = Date.now();
+      if (!this.room.timerPaused) {
+        if (this.room.phaseEndsAt === null || !this.currentPhaseExpireCb) return;
+        const remainingMs = Math.max(1000, this.room.phaseEndsAt - now);
+        this.pausedRemainingMs = remainingMs;
+        this.pausedExpireCb = this.currentPhaseExpireCb;
+        this.clearTimer();
+        this.room.phaseToken += 1;
+        this.room.phaseEndsAt = null;
+        this.room.timerPaused = true;
+        this.room.pausedRemainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+        this.room.systemNotice = '⏸️ تم إيقاف المؤقت مؤقتاً من الهوست';
+        this.touch();
+        this.broadcastRoom();
+      } else {
+        const remainingMs = this.pausedRemainingMs ?? 15000;
+        const expireCb = this.pausedExpireCb;
+        const prevTotal = this.room.phaseTotalSeconds;
+        this.room.timerPaused = false;
+        this.room.pausedRemainingSeconds = undefined;
+        this.pausedRemainingMs = undefined;
+        this.pausedExpireCb = undefined;
+        if (expireCb) {
+          const nextSec = Math.max(1, Math.ceil(remainingMs / 1000));
+          this.schedulePhaseTimer(nextSec, expireCb, true);
+          this.room.phaseTotalSeconds = Math.max(prevTotal, nextSec);
+          this.room.phaseEndsAt = now + remainingMs;
+          if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
+            gs.fuseEndsAt = this.room.phaseEndsAt;
+          }
+        }
+        this.room.systemNotice = '▶️ تم استئناف المؤقت';
+        this.touch();
+        this.broadcastRoom();
+      }
+      return;
+    }
+
     if (event === 'host:adjust_timer') {
       if (!isHost || this.room.status !== 'playing' || !gs) return;
       const rawDelta = Math.round(Number(payload?.deltaSeconds) || 0);
       if (!rawDelta) return;
       const deltaSeconds = Math.max(-60, Math.min(60, rawDelta));
       const now = Date.now();
+
+      if (this.room.timerPaused && this.pausedRemainingMs !== undefined) {
+        this.pausedRemainingMs = Math.max(
+          3000,
+          Math.min(180000, this.pausedRemainingMs + deltaSeconds * 1000)
+        );
+        this.room.pausedRemainingSeconds = Math.max(1, Math.ceil(this.pausedRemainingMs / 1000));
+        this.touch();
+        this.broadcastRoom();
+        return;
+      }
 
       if (this.room.phaseEndsAt !== null && this.currentPhaseExpireCb) {
         const expireCb = this.currentPhaseExpireCb;
@@ -2634,6 +2725,88 @@ export class HostGameEngine {
     }
 
     // === CODENAMES ===
+    if (event === 'codenames:set_config') {
+      if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
+      const nextBoardSize: CodenamesBoardSize =
+        payload?.boardSize === '5x6'
+          ? '5x6'
+          : payload?.boardSize === '5x5'
+            ? '5x5'
+            : gs.boardSize;
+      const rawDiff = payload?.difficultySetting;
+      const nextDifficultySetting: CodenamesDifficultySetting =
+        rawDiff === 'AUTO' || rawDiff === 'EASY' || rawDiff === 'MEDIUM' || rawDiff === 'HARD'
+          ? rawDiff
+          : gs.difficultySetting;
+      const nextTimerEnabled =
+        typeof payload?.timerEnabled === 'boolean' ? payload.timerEnabled : gs.timerEnabled;
+
+      const nextEffective = resolveCodenamesDifficulty(
+        nextDifficultySetting,
+        this.room.codenamesMatchesPlayed ?? 0
+      );
+      const needsBoardRegen =
+        nextBoardSize !== gs.boardSize || nextEffective !== gs.effectiveDifficulty;
+
+      this.room.codenamesBoardSize = nextBoardSize;
+      this.room.codenamesDifficultySetting = nextDifficultySetting;
+      this.room.codenamesTimerEnabled = nextTimerEnabled;
+
+      gs.boardSize = nextBoardSize;
+      gs.difficultySetting = nextDifficultySetting;
+      gs.effectiveDifficulty = nextEffective;
+      gs.timerEnabled = nextTimerEnabled;
+      const { spymasterSec } = getCodenamesTurnTimers(nextEffective);
+      gs.turnDurationSeconds = nextTimerEnabled ? spymasterSec : 0;
+
+      if (needsBoardRegen) {
+        const baseSeen = gs.preSetupPlayedIds ?? this.room.playedHistory.codenames;
+        const boardRes = generateCodenamesBoard(
+          getCodenamesWords(),
+          baseSeen,
+          gs.startingTeam,
+          Math.random,
+          { boardSize: nextBoardSize, difficulty: nextEffective }
+        );
+        gs.board = boardRes.tiles;
+        this.room.playedHistory.codenames = boardRes.nextUsedIds;
+        this.transport.onHistorySync(this.room.playedHistory);
+      }
+
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'codenames:reset_difficulty_counter') {
+      if (!isHost) return;
+      this.room.codenamesMatchesPlayed = 0;
+      if (gs && gs.gameId === 'codenames' && gs.phase === 'setup') {
+        const nextEffective = resolveCodenamesDifficulty(gs.difficultySetting, 0);
+        const changed = nextEffective !== gs.effectiveDifficulty;
+        gs.effectiveDifficulty = nextEffective;
+        const { spymasterSec } = getCodenamesTurnTimers(nextEffective);
+        gs.turnDurationSeconds = gs.timerEnabled ? spymasterSec : 0;
+        if (changed) {
+          const baseSeen = gs.preSetupPlayedIds ?? this.room.playedHistory.codenames;
+          const boardRes = generateCodenamesBoard(
+            getCodenamesWords(),
+            baseSeen,
+            gs.startingTeam,
+            Math.random,
+            { boardSize: gs.boardSize, difficulty: nextEffective }
+          );
+          gs.board = boardRes.tiles;
+          this.room.playedHistory.codenames = boardRes.nextUsedIds;
+          this.transport.onHistorySync(this.room.playedHistory);
+        }
+      }
+      this.room.systemNotice = '🔄 تم إعادة عدّاد صعوبة فك الشفرة إلى البداية (سهل)';
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
     if (event === 'codenames:shuffle_teams') {
       if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
       const activeIds = this.getConnectedPlayers().map((p) => p.id);
@@ -2666,6 +2839,10 @@ export class HostGameEngine {
 
     if (event === 'codenames:start_round') {
       if (!isHost || !gs || gs.gameId !== 'codenames' || gs.phase !== 'setup') return;
+      if (!gs.matchCounterIncremented) {
+        gs.matchCounterIncremented = true;
+        this.room.codenamesMatchesPlayed = (this.room.codenamesMatchesPlayed ?? 0) + 1;
+      }
       this.beginCodenamesCluePhase();
       return;
     }
@@ -2679,17 +2856,20 @@ export class HostGameEngine {
         Number(payload?.number ?? 0),
         gs.board
       );
-      if (!check.ok || !check.word || !check.number) {
+      if (!check.ok || !check.word || check.number === undefined) {
         cb?.({ ok: false, error: check.error || 'تلميح غير صالح' });
         return;
       }
+      // Clear Spymaster timer immediately so it cannot double-fire during transition
+      this.enterTimerlessPhase(true);
+      gs.timeoutStampLabel = undefined;
       gs.activeClue = { word: check.word, number: check.number, authorName: player.name };
       gs.clueHistory = [
         { team: gs.activeTeam, word: check.word, number: check.number, authorName: player.name },
         ...(gs.clueHistory ?? [])
       ].slice(0, 30);
       gs.guessesMadeThisTurn = 0;
-      gs.guessesAllowedThisTurn = check.number + 1;
+      gs.guessesAllowedThisTurn = check.number === 0 ? 30 : check.number + 1;
       gs.turnNotice = undefined;
       cb?.({ ok: true });
       this.touch();
@@ -2724,6 +2904,7 @@ export class HostGameEngine {
       const tile = gs.board[idx];
       if (!tile || tile.revealed) return;
 
+      gs.timeoutStampLabel = undefined;
       tile.revealed = true;
       tile.selectedByIds = [];
       gs.guessesMadeThisTurn += 1;
@@ -2756,7 +2937,7 @@ export class HostGameEngine {
       }
 
       if (tile.color === 'neutral') {
-        this.switchCodenamesTurn('كلمة محايدة! انتقل الدور للفريق الآخر');
+        this.switchCodenamesTurn('بطاقة محايدة! انتقل الدور للفريق الآخر');
         return;
       }
 
@@ -2781,6 +2962,7 @@ export class HostGameEngine {
         cb?.({ ok: false, error: 'اكشف بطاقة واحدة على الأقل قبل إنهاء الدور' });
         return;
       }
+      gs.timeoutStampLabel = undefined;
       cb?.({ ok: true });
       this.switchCodenamesTurn('تم إنهاء الدور، الآن دور الفريق الآخر');
       return;
@@ -3621,6 +3803,15 @@ export class HostGameEngine {
       return {
         gameId: 'codenames',
         phase: gs.phase,
+        boardSize: gs.boardSize,
+        difficultySetting: gs.difficultySetting,
+        effectiveDifficulty: gs.effectiveDifficulty,
+        codenamesMatchesPlayed: this.room.codenamesMatchesPlayed ?? 0,
+        timerEnabled: gs.timerEnabled,
+        turnDurationSeconds: gs.turnDurationSeconds,
+        timerPaused: Boolean(this.room.timerPaused),
+        pausedRemainingSeconds: this.room.pausedRemainingSeconds,
+        timeoutStampLabel: gs.timeoutStampLabel,
         teams: gs.teams,
         myTeam,
         redSpymasterId: gs.redSpymasterId,
@@ -3638,6 +3829,7 @@ export class HostGameEngine {
         })),
         redRemaining: gs.board.filter((t) => t.color === 'red' && !t.revealed).length,
         blueRemaining: gs.board.filter((t) => t.color === 'blue' && !t.revealed).length,
+        neutralRemaining: gs.board.filter((t) => t.color === 'neutral' && !t.revealed).length,
         activeClue: gs.activeClue,
         clueHistory: gs.clueHistory ?? [],
         guessesMadeThisTurn: gs.guessesMadeThisTurn,
@@ -4014,6 +4206,8 @@ export class HostGameEngine {
       currentRound: this.room.currentRound,
       phaseEndsAt: this.room.phaseEndsAt,
       phaseTotalSeconds: this.room.phaseTotalSeconds,
+      timerPaused: Boolean(this.room.timerPaused),
+      pausedRemainingSeconds: this.room.pausedRemainingSeconds,
       players: this.room.players.map((p) => ({
         id: p.id,
         name: p.name,
@@ -4745,19 +4939,39 @@ export class HostGameEngine {
             : 'blue');
       }
       const startingTeam: CodenamesTeam = this.room.currentRound % 2 === 1 ? 'red' : 'blue';
+      const boardSize: CodenamesBoardSize =
+        prevGs?.boardSize ?? this.room.codenamesBoardSize ?? '5x5';
+      const difficultySetting: CodenamesDifficultySetting =
+        prevGs?.difficultySetting ?? this.room.codenamesDifficultySetting ?? 'AUTO';
+      const timerEnabled: boolean =
+        prevGs?.timerEnabled ?? this.room.codenamesTimerEnabled ?? true;
+
+      const matchesPlayedSoFar = this.room.codenamesMatchesPlayed ?? 0;
+      const effectiveDifficulty = resolveCodenamesDifficulty(difficultySetting, matchesPlayedSoFar);
+      const { spymasterSec } = getCodenamesTurnTimers(effectiveDifficulty);
+      const preSetupPlayedIds = [...this.room.playedHistory.codenames];
+
       const boardRes = generateCodenamesBoard(
         getCodenamesWords(),
         this.room.playedHistory.codenames,
         startingTeam,
         Math.random,
-        prevBoardWordIds
+        { boardSize, difficulty: effectiveDifficulty, excludeWordIds: prevBoardWordIds }
       );
       this.room.playedHistory.codenames = boardRes.nextUsedIds;
       this.transport.onHistorySync(this.room.playedHistory);
 
+      const isSetupPhase = this.room.currentRound === 1;
       const cnState: CodenamesServerState = {
         gameId: 'codenames',
-        phase: this.room.currentRound === 1 ? 'setup' : 'clue',
+        phase: isSetupPhase ? 'setup' : 'clue',
+        boardSize,
+        difficultySetting,
+        effectiveDifficulty,
+        timerEnabled,
+        turnDurationSeconds: timerEnabled ? spymasterSec : 0,
+        preSetupPlayedIds,
+        matchCounterIncremented: !isSetupPhase,
         teams,
         redSpymasterId: '',
         blueSpymasterId: '',
@@ -4771,10 +4985,13 @@ export class HostGameEngine {
         guessesMadeThisTurn: 0,
         guessesAllowedThisTurn: 0
       };
+      if (!isSetupPhase) {
+        this.room.codenamesMatchesPlayed = matchesPlayedSoFar + 1;
+      }
       this.assignCodenamesSpymasters(cnState, playerIds, prevSpymasterIds);
       this.room.gameState = cnState;
 
-      if (this.room.currentRound === 1) {
+      if (isSetupPhase) {
         this.enterTimerlessPhase(preserveNotice);
         this.broadcastRoom();
       } else {
@@ -5651,8 +5868,56 @@ export class HostGameEngine {
     gs.guessesMadeThisTurn = 0;
     gs.guessesAllowedThisTurn = 0;
     for (const t of gs.board) t.selectedByIds = [];
-    this.enterTimerlessPhase(preserveNotice);
+
+    const { spymasterSec } = getCodenamesTurnTimers(gs.effectiveDifficulty);
+    if (gs.timerEnabled) {
+      gs.turnDurationSeconds = spymasterSec;
+      this.schedulePhaseTimer(
+        spymasterSec,
+        () => this.handleCodenamesSpymasterExpired(),
+        preserveNotice
+      );
+    } else {
+      gs.turnDurationSeconds = 0;
+      this.enterTimerlessPhase(preserveNotice);
+    }
     this.broadcastRoom();
+  }
+
+  private beginCodenamesGuessPhase(preserveNotice = false): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames') return;
+    gs.phase = 'guess';
+    gs.timeoutStampLabel = undefined;
+    const { guesserSec } = getCodenamesTurnTimers(gs.effectiveDifficulty);
+    if (gs.timerEnabled) {
+      gs.turnDurationSeconds = guesserSec;
+      this.schedulePhaseTimer(
+        guesserSec,
+        () => this.handleCodenamesGuessExpired(),
+        preserveNotice
+      );
+    } else {
+      gs.turnDurationSeconds = 0;
+      this.enterTimerlessPhase(preserveNotice);
+    }
+    this.broadcastRoom();
+  }
+
+  private handleCodenamesSpymasterExpired(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'clue' || gs.activeClue) return;
+    gs.activeTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+    gs.timeoutStampLabel = 'انتهى الوقت!';
+    gs.turnNotice = '⏱️ انتهى وقت القائد! انتقل الدور لقائد الفريق الآخر.';
+    this.beginCodenamesCluePhase(true);
+  }
+
+  private handleCodenamesGuessExpired(): void {
+    const gs = this.room.gameState;
+    if (!gs || gs.gameId !== 'codenames' || gs.phase !== 'guess') return;
+    gs.timeoutStampLabel = 'انتهى وقت التخمين!';
+    this.switchCodenamesTurn('⏱️ انتهى وقت التخمين! انتقل الدور للفريق الآخر.');
   }
 
   private handleCodenamesClueTimeout(): void {
@@ -5660,12 +5925,11 @@ export class HostGameEngine {
     if (!gs || gs.gameId !== 'codenames') return;
     if (!gs.activeClue) {
       gs.activeTeam = gs.activeTeam === 'red' ? 'blue' : 'red';
+      gs.timeoutStampLabel = undefined;
       gs.turnNotice = 'تم تخطي الدور، انتقل الدور للفريق الآخر!';
       this.beginCodenamesCluePhase(true);
     } else {
-      gs.phase = 'guess';
-      this.enterTimerlessPhase();
-      this.broadcastRoom();
+      this.beginCodenamesGuessPhase();
     }
   }
 
@@ -5684,6 +5948,7 @@ export class HostGameEngine {
   ): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'codenames') return;
+    gs.timeoutStampLabel = undefined;
     const pointsEarned: Record<string, number> = {};
     const bonus = reason === 'bomb' ? 100 : 80;
     for (const p of this.room.players) {

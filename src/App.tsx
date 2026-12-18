@@ -1283,6 +1283,8 @@ export default function App() {
               endsAt={room.phaseEndsAt}
               totalSeconds={room.phaseTotalSeconds}
               label={phaseTitle}
+              timerPaused={room.timerPaused}
+              pausedRemainingSeconds={room.pausedRemainingSeconds}
             />
           )}
 
@@ -1421,6 +1423,12 @@ export default function App() {
               <CodenamesGame
                 room={room}
                 state={room.gameState}
+                onSetConfig={(config) =>
+                  peerClientRef.current?.emit('codenames:set_config', config)
+                }
+                onResetDifficultyCounter={() =>
+                  peerClientRef.current?.emit('codenames:reset_difficulty_counter')
+                }
                 onShuffleTeams={() => peerClientRef.current?.emit('codenames:shuffle_teams')}
                 onSwapSpymasters={() => peerClientRef.current?.emit('codenames:swap_spymasters')}
                 onStartRound={() => peerClientRef.current?.emit('codenames:start_round')}
@@ -1568,6 +1576,9 @@ export default function App() {
           onSkipPhase={() => peerClientRef.current?.emit('host:skip_phase')}
           onAdjustTimer={(deltaSeconds) =>
             peerClientRef.current?.emit('host:adjust_timer', { deltaSeconds })
+          }
+          onTogglePauseTimer={() =>
+            peerClientRef.current?.emit('host:toggle_pause_timer')
           }
           onStartPhotosNow={() => peerClientRef.current?.emit('host:start_photos_now')}
           onKickPlayer={(targetPlayerId) =>

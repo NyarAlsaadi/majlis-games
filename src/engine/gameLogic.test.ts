@@ -26,7 +26,9 @@ import {
   generateCourtCase,
   generateCrimeSceneSetup,
   generateSafeCrackPuzzle,
+  getCodenamesTurnTimers,
   getCourtTeamSize,
+  resolveCodenamesDifficulty,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
   isDuplicateLie,
@@ -1468,5 +1470,209 @@ test('viewScrollMemory saves and restores filters, scrollY, and lastGameId per o
   assert.equal(lobbyMem.lobbyCatalogScrollTop, 340);
   assert.equal(lobbyMem.lastGameId, 'crime_scene');
 });
+
+test('Codenames 30-board topology benchmarks (5x5 & 5x6) enforce neutral counts and semantic difficulty scaling', (t) => {
+  resetGameHistory('codenames_words');
+  t.after(() => resetGameHistory('codenames_words'));
+
+  assert.ok(CODENAMES_WORDS.length >= 260, `Expected >=260 familiar Arabic words, got ${CODENAMES_WORDS.length}`);
+  const domainSet = new Set(CODENAMES_WORDS.flatMap((w) => w.tags));
+  assert.ok(domainSet.size >= 16, `Expected >=16 semantic domains, got ${domainSet.size}`);
+
+  const measure30 = (
+    boardSize: '5x5' | '5x6',
+    difficulty: 'EASY' | 'MEDIUM' | 'HARD',
+    seedBase: number
+  ) => {
+    let seed = seedBase;
+    const seededRng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    let sameSum = 0;
+    let crossSum = 0;
+    let neutralOverlapSum = 0;
+    let assassinOverlapHits = 0;
+    let polySum = 0;
+
+    const expectedTotal = boardSize === '5x6' ? 30 : 25;
+    const expectedNeutral = boardSize === '5x6' ? 12 : 7;
+
+    for (let i = 0; i < 30; i++) {
+      const board = generateCodenamesBoard(
+        CODENAMES_WORDS,
+        [],
+        i % 2 === 0 ? 'red' : 'blue',
+        seededRng,
+        { boardSize, difficulty }
+      );
+      assert.equal(board.tiles.length, expectedTotal);
+      assert.equal(board.tiles.filter((x) => x.color === 'neutral').length, expectedNeutral);
+      assert.equal(board.tiles.filter((x) => x.color === 'bomb').length, 1);
+
+      const starting = i % 2 === 0 ? 'red' : 'blue';
+      const other = starting === 'red' ? 'blue' : 'red';
+      assert.equal(board.tiles.filter((x) => x.color === starting).length, 9);
+      assert.equal(board.tiles.filter((x) => x.color === other).length, 8);
+
+      sameSum += board.metrics.sameTeamTagPairs;
+      crossSum += board.metrics.crossTeamTagPairs;
+      neutralOverlapSum += board.metrics.teamNeutralTagPairs;
+      if (board.metrics.assassinTeamOverlapCount >= 1) assassinOverlapHits += 1;
+      polySum += board.metrics.polysemousCount;
+    }
+
+    return {
+      avgSame: sameSum / 30,
+      avgCross: crossSum / 30,
+      avgNeutralOverlap: neutralOverlapSum / 30,
+      assassinOverlapRate: assassinOverlapHits / 30,
+      avgPoly: polySum / 30
+    };
+  };
+
+  for (const size of ['5x5', '5x6'] as const) {
+    const easy = measure30(size, 'EASY', 101);
+    const medium = measure30(size, 'MEDIUM', 202);
+    const hard = measure30(size, 'HARD', 303);
+
+    assert.ok(
+      easy.avgSame > medium.avgSame,
+      `[${size}] Expected EASY avgSame (${easy.avgSame.toFixed(2)}) > MEDIUM (${medium.avgSame.toFixed(2)})`
+    );
+    assert.ok(
+      hard.avgCross > easy.avgCross,
+      `[${size}] Expected HARD avgCross (${hard.avgCross.toFixed(2)}) > EASY (${easy.avgCross.toFixed(2)})`
+    );
+    assert.ok(
+      hard.avgPoly > easy.avgPoly,
+      `[${size}] Expected HARD avgPoly (${hard.avgPoly.toFixed(2)}) > EASY (${easy.avgPoly.toFixed(2)})`
+    );
+    assert.ok(
+      hard.assassinOverlapRate >= 0.85,
+      `[${size}] Expected HARD assassin semantic decoy rate >=0.85, got ${hard.assassinOverlapRate.toFixed(2)}`
+    );
+    assert.ok(
+      easy.assassinOverlapRate <= 0.35,
+      `[${size}] Expected EASY assassin semantic decoy rate <=0.35, got ${easy.assassinOverlapRate.toFixed(2)}`
+    );
+  }
+});
+
+test('Codenames progressive difficulty, forbidden Arabic normalization clues, N+1, and scaled/paused timers work end-to-end', async (t) => {
+  resetGameHistory('codenames_words');
+  t.after(() => resetGameHistory('codenames_words'));
+
+  assert.equal(resolveCodenamesDifficulty('AUTO', 0), 'EASY');
+  assert.equal(resolveCodenamesDifficulty('AUTO', 1), 'MEDIUM');
+  assert.equal(resolveCodenamesDifficulty('AUTO', 2), 'MEDIUM');
+  assert.equal(resolveCodenamesDifficulty('AUTO', 3), 'HARD');
+  assert.deepEqual(getCodenamesTurnTimers('EASY'), { spymasterSec: 90, guesserSec: 60 });
+  assert.deepEqual(getCodenamesTurnTimers('MEDIUM'), { spymasterSec: 75, guesserSec: 50 });
+  assert.deepEqual(getCodenamesTurnTimers('HARD'), { spymasterSec: 60, guesserSec: 40 });
+
+  // Forbidden clue normalization check: ignores الـ, diacritics, أ إ آ, ة/ه, ى/ي
+  const mockBoard = [
+    { word: 'الصحراء', revealed: false },
+    { word: 'مقهى', revealed: false },
+    { word: 'شجرة', revealed: false },
+    { word: 'أسد', revealed: true }
+  ];
+  assert.equal(validateCodenamesClue('صحراء', 2, mockBoard).ok, false);
+  assert.equal(validateCodenamesClue('مقهي', 2, mockBoard).ok, false);
+  assert.equal(validateCodenamesClue('شجره', 2, mockBoard).ok, false);
+  assert.equal(validateCodenamesClue('إسد', 2, mockBoard).ok, true, 'Revealed tiles must be allowed');
+  assert.equal(validateCodenamesClue('تلميح', 0, mockBoard).number, 0, 'Count 0 (∞) must be valid');
+
+  const engine = new HostGameEngine(
+    { roomCode: 'CDN3', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
+    { sendToPlayer: () => {}, onHistorySync: () => {} }
+  );
+  t.after(() => engine.destroy());
+
+  const hostId = engine.getRoom().hostId;
+  for (let i = 1; i <= 4; i++) {
+    engine.handleJoin(`p${i}`, `لاعب ${i}`, '🦊');
+  }
+  engine.handleAction(hostId, 'game:start', { gameId: 'codenames' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+
+  // Verify 5x6 config setup
+  engine.handleAction(hostId, 'codenames:set_config', {
+    boardSize: '5x6',
+    difficultySetting: 'AUTO',
+    timerEnabled: true
+  });
+  let gs = engine.getRoom().gameState;
+  assert.equal(gs?.gameId, 'codenames');
+  if (gs?.gameId !== 'codenames') return;
+  assert.equal(gs.board.length, 30);
+  assert.equal(gs.board.filter((x) => x.color === 'neutral').length, 12);
+  assert.equal(gs.effectiveDifficulty, 'EASY');
+
+  // Start Match 1 -> Spymaster gets 90s timer
+  engine.handleAction(hostId, 'codenames:start_round', {});
+  assert.equal(engine.getRoom().phaseTotalSeconds, 90);
+  assert.equal(engine.getRoom().codenamesMatchesPlayed, 1);
+
+  // Pause & Resume timer cleanly
+  const spy = gs.activeTeam === 'red' ? gs.redSpymasterId : gs.blueSpymasterId;
+  engine.handleAction(hostId, 'host:toggle_pause_timer', {});
+  assert.equal(engine.getRoom().timerPaused, true);
+  assert.equal(engine.getRoom().phaseEndsAt, null);
+  assert.ok((engine.getRoom().pausedRemainingSeconds ?? 0) >= 85);
+  engine.handleAction(hostId, 'host:toggle_pause_timer', {});
+  assert.equal(engine.getRoom().timerPaused, false);
+  assert.ok(engine.getRoom().phaseEndsAt !== null);
+
+  // Forbidden clue matching an unrevealed board tile is blocked
+  const firstUnrevealed = gs.board.find((x) => !x.revealed)!;
+  let blockedMsg = '';
+  engine.handleAction(spy, 'codenames:submit_clue', { word: firstUnrevealed.word, number: 2 }, (res) => {
+    assert.equal(res.ok, false);
+    blockedMsg = res.error ?? '';
+  });
+  assert.equal(blockedMsg, 'هذا التلميح يطابق كلمة ظاهرة على اللوحة — اختر تلميحاً آخر');
+
+  // Valid clue of 2 grants 2 + 1 = 3 guesses + 60s Guesser timer in EASY
+  engine.handleAction(spy, 'codenames:submit_clue', { word: 'سحابة', number: 2 }, (res) => {
+    assert.equal(res.ok, true);
+  });
+  assert.equal(gs.phase, 'guess');
+  assert.equal(gs.guessesAllowedThisTurn, 3);
+  assert.equal(engine.getRoom().phaseTotalSeconds, 60);
+
+  // Confirm 1 correct guess -> end_turn works immediately after 1st guess
+  const curState = gs;
+  const activeColor = curState.activeTeam;
+  const ownTile = curState.board.find((t) => t.color === activeColor && !t.revealed)!;
+  const operative = engine
+    .getRoom()
+    .players.find((p) => curState.teams[p.id] === activeColor && p.id !== spy)!;
+  engine.handleAction(operative.id, 'codenames:confirm_reveal', { index: ownTile.index });
+  assert.equal(curState.guessesMadeThisTurn, 1);
+
+  const prevTeam = curState.activeTeam;
+  engine.handleAction(operative.id, 'codenames:end_turn', {}, (res) => {
+    assert.equal(res.ok, true);
+  });
+  assert.notEqual(curState.activeTeam, prevTeam);
+  assert.equal(curState.phase, 'clue');
+
+  // Re-enter game cleanly and check progressive difficulty escalates on Match 2 (MEDIUM 75/50s) and resets to EASY
+  engine.handleAction(hostId, 'game:start', { gameId: 'codenames' });
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  gs = engine.getRoom().gameState;
+  assert.equal(gs?.gameId, 'codenames');
+  if (gs?.gameId !== 'codenames') return;
+  assert.equal(gs.effectiveDifficulty, 'MEDIUM');
+  engine.handleAction(hostId, 'codenames:start_round', {});
+  assert.equal(engine.getRoom().phaseTotalSeconds, 75);
+
+  engine.handleAction(hostId, 'codenames:reset_difficulty_counter', {});
+  assert.equal(engine.getRoom().codenamesMatchesPlayed, 0);
+});
+
 
 

@@ -716,6 +716,9 @@ export interface TimeBombClientState {
 
 export type CodenamesTeam = 'red' | 'blue';
 export type CodenamesCardColor = 'red' | 'blue' | 'neutral' | 'bomb';
+export type CodenamesBoardSize = '5x5' | '5x6';
+export type CodenamesDifficultySetting = 'AUTO' | 'EASY' | 'MEDIUM' | 'HARD';
+export type CodenamesEffectiveDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 
 export interface CodenamesBoardTileView {
   index: number;
@@ -735,6 +738,15 @@ export interface CodenamesClueLogEntry {
 export interface CodenamesClientState {
   gameId: 'codenames';
   phase: 'setup' | 'clue' | 'guess' | 'round_result';
+  boardSize: CodenamesBoardSize;
+  difficultySetting: CodenamesDifficultySetting;
+  effectiveDifficulty: CodenamesEffectiveDifficulty;
+  codenamesMatchesPlayed: number;
+  timerEnabled: boolean;
+  turnDurationSeconds: number;
+  timerPaused: boolean;
+  pausedRemainingSeconds?: number;
+  timeoutStampLabel?: string;
   teams: Record<string, CodenamesTeam>;
   myTeam: CodenamesTeam;
   redSpymasterId: string;
@@ -746,6 +758,7 @@ export interface CodenamesClientState {
   board: CodenamesBoardTileView[];
   redRemaining: number;
   blueRemaining: number;
+  neutralRemaining: number;
   activeClue?: { word: string; number: number; authorName: string };
   clueHistory?: CodenamesClueLogEntry[];
   guessesMadeThisTurn: number;
@@ -983,6 +996,8 @@ export interface RoomClientSnapshot {
   currentRound: number;
   phaseEndsAt: number | null;
   phaseTotalSeconds: number;
+  timerPaused?: boolean;
+  pausedRemainingSeconds?: number;
   players: PlayerPublic[];
   readyPlayerIds?: string[];
   selectedGameCategories?: string[];

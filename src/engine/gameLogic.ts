@@ -26,7 +26,10 @@ import {
 import { drawDistinctRoles, type RoleRotationStore } from '../utils/roleRotation.ts';
 import type {
   CategoriesReviewCellView,
+  CodenamesBoardSize,
   CodenamesCardColor,
+  CodenamesDifficultySetting,
+  CodenamesEffectiveDifficulty,
   CodenamesTeam,
   CourtExhibitItem,
   CourtSide,
@@ -884,11 +887,141 @@ type CodenamesPoolEntry = {
   word: string;
   tags?: string[];
   bridge?: boolean;
+  polysemous?: boolean;
 };
+
+export interface GenerateCodenamesBoardOptions {
+  boardSize?: CodenamesBoardSize;
+  difficulty?: CodenamesEffectiveDifficulty;
+  excludeWordIds?: readonly string[];
+}
+
+export interface CodenamesTopologyMetrics {
+  sameTeamTagPairs: number;
+  crossTeamTagPairs: number;
+  teamNeutralTagPairs: number;
+  assassinTeamOverlapCount: number;
+  polysemousCount: number;
+}
+
+export function resolveCodenamesDifficulty(
+  setting: CodenamesDifficultySetting,
+  codenamesMatchesPlayed: number
+): CodenamesEffectiveDifficulty {
+  if (setting !== 'AUTO') return setting;
+  const matchNumber = Math.max(1, Math.floor(codenamesMatchesPlayed) + 1);
+  if (matchNumber === 1) return 'EASY';
+  if (matchNumber <= 3) return 'MEDIUM';
+  return 'HARD';
+}
+
+export function getCodenamesTurnTimers(
+  difficulty: CodenamesEffectiveDifficulty
+): { spymasterSec: number; guesserSec: number } {
+  if (difficulty === 'EASY') return { spymasterSec: 90, guesserSec: 60 };
+  if (difficulty === 'HARD') return { spymasterSec: 60, guesserSec: 40 };
+  return { spymasterSec: 75, guesserSec: 50 };
+}
+
+function isPolysemousEntry(entry: CodenamesPoolEntry): boolean {
+  return Boolean(entry.polysemous ?? entry.bridge);
+}
+
+function sharesAnyTag(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (!a || !b || a.length === 0 || b.length === 0) return false;
+  for (const tag of a) {
+    if (b.includes(tag)) return true;
+  }
+  return false;
+}
+
+export function analyzeCodenamesBoardTopology(
+  tiles: ReadonlyArray<{ color: CodenamesCardColor; tags?: readonly string[]; bridge?: boolean; polysemous?: boolean }>
+): CodenamesTopologyMetrics {
+  let sameTeamTagPairs = 0;
+  let crossTeamTagPairs = 0;
+  let teamNeutralTagPairs = 0;
+  let assassinTeamOverlapCount = 0;
+  let polysemousCount = 0;
+
+  let bombIdx = -1;
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i].polysemous || tiles[i].bridge) polysemousCount += 1;
+    if (tiles[i].color === 'bomb') bombIdx = i;
+  }
+
+  for (let i = 0; i < tiles.length; i++) {
+    const a = tiles[i];
+    if (bombIdx >= 0 && (a.color === 'red' || a.color === 'blue')) {
+      if (sharesAnyTag(a.tags, tiles[bombIdx].tags)) {
+        assassinTeamOverlapCount += 1;
+      }
+    }
+    for (let j = i + 1; j < tiles.length; j++) {
+      const b = tiles[j];
+      if (!sharesAnyTag(a.tags, b.tags)) continue;
+      if ((a.color === 'red' && b.color === 'red') || (a.color === 'blue' && b.color === 'blue')) {
+        sameTeamTagPairs += 1;
+      } else if ((a.color === 'red' && b.color === 'blue') || (a.color === 'blue' && b.color === 'red')) {
+        crossTeamTagPairs += 1;
+      } else if (
+        ((a.color === 'red' || a.color === 'blue') && b.color === 'neutral') ||
+        ((b.color === 'red' || b.color === 'blue') && a.color === 'neutral')
+      ) {
+        teamNeutralTagPairs += 1;
+      }
+    }
+  }
+
+  return {
+    sameTeamTagPairs,
+    crossTeamTagPairs,
+    teamNeutralTagPairs,
+    assassinTeamOverlapCount,
+    polysemousCount
+  };
+}
+
+function scoreCodenamesTopology(
+  metrics: CodenamesTopologyMetrics,
+  difficulty: CodenamesEffectiveDifficulty
+): number {
+  if (difficulty === 'EASY') {
+    return (
+      metrics.sameTeamTagPairs * 15 -
+      metrics.crossTeamTagPairs * 18 -
+      metrics.teamNeutralTagPairs * 10 -
+      metrics.assassinTeamOverlapCount * 55
+    );
+  }
+  if (difficulty === 'HARD') {
+    const bombBonus =
+      metrics.assassinTeamOverlapCount >= 2
+        ? 65
+        : metrics.assassinTeamOverlapCount === 1
+          ? 25
+          : -85;
+    return (
+      metrics.crossTeamTagPairs * 14 +
+      metrics.teamNeutralTagPairs * 8 +
+      bombBonus -
+      metrics.sameTeamTagPairs * 2
+    );
+  }
+  // MEDIUM: balanced clusters + moderate overlap + minimal assassin trap
+  return (
+    metrics.sameTeamTagPairs * 6 +
+    Math.min(metrics.crossTeamTagPairs, 6) * 4 -
+    Math.max(0, metrics.crossTeamTagPairs - 7) * 6 +
+    Math.min(metrics.teamNeutralTagPairs, 6) * 2 -
+    metrics.assassinTeamOverlapCount * 14
+  );
+}
 
 function pickSmartAssociativeWords<T extends CodenamesPoolEntry>(
   candidates: readonly T[],
   needed: number,
+  difficulty: CodenamesEffectiveDifficulty,
   randomFn: () => number
 ): T[] {
   if (needed <= 0 || candidates.length === 0) return [];
@@ -907,67 +1040,293 @@ function pickSmartAssociativeWords<T extends CodenamesPoolEntry>(
     }
   };
 
-  // 1. ~10 polysemous / bridge words
-  const bridgeQuota = Math.min(10, Math.round((needed * 10) / 25));
+  // Scale polysemous / dual-meaning ratio by difficulty while keeping everyday clarity
+  const bridgeRatio = difficulty === 'EASY' ? 0.16 : difficulty === 'HARD' ? 0.48 : 0.36;
+  const bridgeQuota = Math.max(2, Math.round(needed * bridgeRatio));
+
   const bridgePool = fisherYatesShuffle(
-    candidates.filter((c) => Boolean(c.bridge)),
+    candidates.filter((c) => isPolysemousEntry(c)),
     randomFn
   );
-  for (const b of bridgePool) {
-    if (selected.length >= bridgeQuota) break;
-    addEntry(b);
-  }
-
-  // 2. ~10 semantically neighboring words forming subtle overlapping pairs/clusters
-  const neighborTarget = Math.min(needed, selected.length + Math.round((needed * 10) / 25));
   const nonBridgePool = fisherYatesShuffle(
-    candidates.filter((c) => !selectedIds.has(c.id)),
+    candidates.filter((c) => !isPolysemousEntry(c)),
     randomFn
   );
 
-  // Seed tags from bridge words + other tags present in remaining pool
-  const availableTagSet = new Set<string>();
-  for (const entry of nonBridgePool) {
-    for (const tag of entry.tags ?? []) availableTagSet.add(tag);
+  // Build available domain clusters
+  const domainGroups = new Map<string, T[]>();
+  for (const entry of [...nonBridgePool, ...bridgePool]) {
+    for (const tag of entry.tags ?? []) {
+      const list = domainGroups.get(tag) ?? [];
+      list.push(entry);
+      domainGroups.set(tag, list);
+    }
   }
-  const activeTags = Array.from(tagCounts.keys()).filter((t) => availableTagSet.has(t));
-  const extraTags = fisherYatesShuffle(
-    Array.from(availableTagSet).filter((t) => !tagCounts.has(t)),
-    randomFn
-  );
-  const clusterTags = [...fisherYatesShuffle(activeTags, randomFn), ...extraTags];
+  const shuffledTags = fisherYatesShuffle(Array.from(domainGroups.keys()), randomFn);
 
-  for (const tag of clusterTags) {
-    if (selected.length >= neighborTarget) break;
-    const tagMatches = nonBridgePool.filter(
-      (c) => !selectedIds.has(c.id) && (c.tags ?? []).includes(tag)
+  if (difficulty === 'EASY') {
+    // Easy: 3-4 distinct clean clusters of 3 non-bridge words first + low bridge quota
+    const clusterTarget = Math.min(needed - bridgeQuota, Math.round(needed * 0.56));
+    for (const tag of shuffledTags) {
+      if (selected.length >= clusterTarget) break;
+      const matches = nonBridgePool.filter(
+        (c) => !selectedIds.has(c.id) && (c.tags ?? []).includes(tag)
+      );
+      if (matches.length < 2) continue;
+      const sliceLen = Math.min(3, clusterTarget - selected.length, matches.length);
+      for (let i = 0; i < sliceLen; i++) addEntry(matches[i]);
+    }
+    for (const b of bridgePool) {
+      if (selected.length >= clusterTarget + bridgeQuota) break;
+      addEntry(b);
+    }
+  } else {
+    // Medium & Hard: seed polysemous bridge words first, then pull neighbor clusters sharing their domains
+    for (const b of bridgePool) {
+      if (selected.length >= bridgeQuota) break;
+      addEntry(b);
+    }
+
+    const neighborTarget = Math.min(
+      needed,
+      selected.length + Math.round(needed * (difficulty === 'HARD' ? 0.42 : 0.4))
     );
-    if (tagMatches.length === 0) continue;
-    const clusterSlice = Math.min(2, neighborTarget - selected.length, tagMatches.length);
-    for (let i = 0; i < clusterSlice; i++) {
-      addEntry(tagMatches[i]);
+    const activeTags = fisherYatesShuffle(
+      Array.from(tagCounts.keys()),
+      randomFn
+    );
+    const clusterTags = [
+      ...activeTags,
+      ...shuffledTags.filter((t) => !tagCounts.has(t))
+    ];
+    const perTagMax = difficulty === 'HARD' ? 3 : 2;
+
+    for (const tag of clusterTags) {
+      if (selected.length >= neighborTarget) break;
+      const tagMatches = nonBridgePool.filter(
+        (c) => !selectedIds.has(c.id) && (c.tags ?? []).includes(tag)
+      );
+      if (tagMatches.length === 0) continue;
+      const sliceLen = Math.min(perTagMax, neighborTarget - selected.length, tagMatches.length);
+      for (let i = 0; i < sliceLen; i++) addEntry(tagMatches[i]);
     }
   }
 
-  // 3. ~5 distinct anchor words (prefer tags not over-represented yet for clean board balance)
-  const remainingForAnchors = fisherYatesShuffle(
+  // Fill remaining slots balancing unused domains (for Easy) or rich cross-links (for Hard)
+  const remainingPool = fisherYatesShuffle(
     candidates.filter((c) => !selectedIds.has(c.id)),
     randomFn
   ).sort((a, b) => {
     const score = (item: T) => {
       const tags = item.tags ?? [];
       if (tags.length === 0) return 0;
-      return Math.min(...tags.map((t) => tagCounts.get(t) ?? 0));
+      const sum = tags.reduce((acc, t) => acc + (tagCounts.get(t) ?? 0), 0);
+      return difficulty === 'HARD' ? -sum : sum;
     };
     return score(a) - score(b);
   });
 
-  for (const anchor of remainingForAnchors) {
+  for (const item of remainingPool) {
     if (selected.length >= needed) break;
-    addEntry(anchor);
+    addEntry(item);
   }
 
   return fisherYatesShuffle(selected, randomFn);
+}
+
+function assignSemanticColors<T extends CodenamesPoolEntry>(
+  picked: readonly T[],
+  startingTeam: CodenamesTeam,
+  otherTeam: CodenamesTeam,
+  neutralCount: number,
+  difficulty: CodenamesEffectiveDifficulty,
+  randomFn: () => number
+): CodenamesCardColor[] {
+  const total = picked.length;
+  const baseColors: CodenamesCardColor[] = [
+    ...new Array<CodenamesCardColor>(9).fill(startingTeam),
+    ...new Array<CodenamesCardColor>(8).fill(otherTeam),
+    ...new Array<CodenamesCardColor>(neutralCount).fill('neutral'),
+    'bomb' as CodenamesCardColor
+  ].slice(0, total);
+
+  // Build candidate assignments: random shuffles + 2 deterministic/guided semantic layouts
+  const candidates: CodenamesCardColor[][] = [];
+  for (let k = 0; k < 22; k++) {
+    candidates.push(fisherYatesShuffle(baseColors, randomFn));
+  }
+
+  // Neighbor degree count per word on board
+  const overlapDegrees = picked.map((entry, idx) => {
+    let deg = 0;
+    for (let j = 0; j < picked.length; j++) {
+      if (j !== idx && sharesAnyTag(entry.tags, picked[j].tags)) deg += 1;
+    }
+    return { idx, deg };
+  });
+
+  // Guided candidate A (tailored to EASY vs HARD)
+  const guided = new Array<CodenamesCardColor>(total);
+  const assigned = new Set<number>();
+
+  if (difficulty === 'EASY') {
+    // Bomb on lowest-overlap card
+    const sortedAsc = [...overlapDegrees].sort((a, b) => a.deg - b.deg);
+    const bombPick = sortedAsc[0]?.idx ?? 0;
+    guided[bombPick] = 'bomb';
+    assigned.add(bombPick);
+
+    let sRem = 9;
+    let oRem = 8;
+    let nRem = neutralCount;
+
+    // Place any card sharing a tag with the bomb onto white/neutral first so EASY avoids assassin traps
+    for (let i = 0; i < total && nRem > 0; i++) {
+      if (assigned.has(i)) continue;
+      if (sharesAnyTag(picked[i].tags, picked[bombPick].tags)) {
+        guided[i] = 'neutral';
+        assigned.add(i);
+        nRem -= 1;
+      }
+    }
+
+    // Group largest tag clusters into startingTeam then otherTeam
+    const tagMembers = new Map<string, number[]>();
+    picked.forEach((p, idx) => {
+      if (assigned.has(idx)) return;
+      for (const t of p.tags ?? []) {
+        const arr = tagMembers.get(t) ?? [];
+        arr.push(idx);
+        tagMembers.set(t, arr);
+      }
+    });
+    const clusters = Array.from(tagMembers.values()).sort((a, b) => b.length - a.length);
+    for (const grp of clusters) {
+      const free = grp.filter((i) => !assigned.has(i));
+      if (free.length < 2) continue;
+      if (sRem >= free.length) {
+        for (const i of free) {
+          guided[i] = startingTeam;
+          assigned.add(i);
+          sRem -= 1;
+        }
+      } else if (oRem >= free.length) {
+        for (const i of free) {
+          guided[i] = otherTeam;
+          assigned.add(i);
+          oRem -= 1;
+        }
+      }
+    }
+    const leftovers = fisherYatesShuffle<CodenamesCardColor>(
+      [
+        ...new Array<CodenamesCardColor>(sRem).fill(startingTeam),
+        ...new Array<CodenamesCardColor>(oRem).fill(otherTeam),
+        ...new Array<CodenamesCardColor>(nRem).fill('neutral')
+      ],
+      randomFn
+    );
+    let lPtr = 0;
+    for (let i = 0; i < total; i++) {
+      if (!assigned.has(i)) guided[i] = leftovers[lPtr++] ?? 'neutral';
+    }
+    candidates.push(guided);
+  } else if (difficulty === 'HARD') {
+    // Bomb on high-overlap card so it forms a real semantic decoy with team cards
+    const sortedDesc = [...overlapDegrees].sort((a, b) => b.deg - a.deg);
+    const bombPick = sortedDesc[0]?.idx ?? 0;
+    guided[bombPick] = 'bomb';
+    assigned.add(bombPick);
+
+    // Braid bomb's semantic neighbors across startingTeam, otherTeam, and neutral
+    const bombNeighbors = picked
+      .map((p, idx) => ({ idx, shares: idx !== bombPick && sharesAnyTag(p.tags, picked[bombPick].tags) }))
+      .filter((x) => x.shares)
+      .map((x) => x.idx);
+
+    let sRem = 9;
+    let oRem = 8;
+    let nRem = neutralCount;
+    const roundRobinPool: CodenamesCardColor[] = [startingTeam, otherTeam, startingTeam, otherTeam, 'neutral'];
+    let rr = 0;
+    for (const nIdx of bombNeighbors) {
+      if (assigned.has(nIdx)) continue;
+      const desired = roundRobinPool[rr++ % roundRobinPool.length];
+      if (desired === startingTeam && sRem > 0) {
+        guided[nIdx] = startingTeam;
+        sRem -= 1;
+        assigned.add(nIdx);
+      } else if (desired === otherTeam && oRem > 0) {
+        guided[nIdx] = otherTeam;
+        oRem -= 1;
+        assigned.add(nIdx);
+      } else if (nRem > 0) {
+        guided[nIdx] = 'neutral';
+        nRem -= 1;
+        assigned.add(nIdx);
+      }
+    }
+
+    // Also braid remaining shared-tag groups round-robin across teams & white cards
+    const remainingByDegree = sortedDesc.map((x) => x.idx).filter((i) => !assigned.has(i));
+    for (const idx of remainingByDegree) {
+      const slotOrder: CodenamesCardColor[] = [otherTeam, startingTeam, 'neutral'];
+      let pickedColor: CodenamesCardColor | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const c = slotOrder[(rr + attempt) % 3];
+        if (c === startingTeam && sRem > 0) {
+          pickedColor = c;
+          sRem -= 1;
+          break;
+        }
+        if (c === otherTeam && oRem > 0) {
+          pickedColor = c;
+          oRem -= 1;
+          break;
+        }
+        if (c === 'neutral' && nRem > 0) {
+          pickedColor = c;
+          nRem -= 1;
+          break;
+        }
+      }
+      rr += 1;
+      if (!pickedColor) {
+        if (sRem > 0) {
+          pickedColor = startingTeam;
+          sRem -= 1;
+        } else if (oRem > 0) {
+          pickedColor = otherTeam;
+          oRem -= 1;
+        } else {
+          pickedColor = 'neutral';
+          nRem = Math.max(0, nRem - 1);
+        }
+      }
+      guided[idx] = pickedColor;
+      assigned.add(idx);
+    }
+    candidates.push(guided);
+  }
+
+  let bestColors = candidates[0];
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    const metrics = analyzeCodenamesBoardTopology(
+      picked.map((entry, idx) => ({
+        color: cand[idx],
+        tags: entry.tags,
+        bridge: entry.bridge,
+        polysemous: entry.polysemous
+      }))
+    );
+    const sc = scoreCodenamesTopology(metrics, difficulty);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestColors = cand;
+    }
+  }
+  return bestColors;
 }
 
 export function generateCodenamesBoard(
@@ -975,7 +1334,7 @@ export function generateCodenamesBoard(
   seenIds: string[] = [],
   startingTeam: CodenamesTeam = 'red',
   randomFn: () => number = Math.random,
-  excludeWordIds: readonly string[] = []
+  excludeWordIdsOrOptions: readonly string[] | GenerateCodenamesBoardOptions = []
 ): {
   tiles: Array<{
     index: number;
@@ -987,7 +1346,18 @@ export function generateCodenamesBoard(
   }>;
   nextUsedIds: string[];
   resetPool: boolean;
+  metrics: CodenamesTopologyMetrics;
 } {
+  const options: GenerateCodenamesBoardOptions = Array.isArray(excludeWordIdsOrOptions)
+    ? { excludeWordIds: excludeWordIdsOrOptions }
+    : (excludeWordIdsOrOptions as GenerateCodenamesBoardOptions);
+  const boardSize: CodenamesBoardSize = options.boardSize === '5x6' ? '5x6' : '5x5';
+  const difficulty: CodenamesEffectiveDifficulty = options.difficulty ?? 'MEDIUM';
+  const excludeWordIds = options.excludeWordIds ?? [];
+
+  const totalCards = boardSize === '5x6' ? 30 : 25;
+  const neutralCount = boardSize === '5x6' ? 12 : 7;
+
   const isCustomRng = randomFn !== Math.random;
   const persistedIds = isCustomRng ? [] : readPersistedBag(CODENAMES_BAG_KEY);
   const effectiveUsedIds: string[] = [];
@@ -1005,8 +1375,8 @@ export function generateCodenamesBoard(
   let picked: CodenamesPoolEntry[] = [];
   let resetPool = false;
 
-  if (unseenPrimary.length >= 25) {
-    picked = pickSmartAssociativeWords(unseenPrimary, 25, randomFn);
+  if (unseenPrimary.length >= totalCards) {
+    picked = pickSmartAssociativeWords(unseenPrimary, totalCards, difficulty, randomFn);
   } else {
     resetPool = true;
     const pickedIds = new Set<string>();
@@ -1016,7 +1386,7 @@ export function generateCodenamesBoard(
       pickedIds.add(item.id);
     }
 
-    const needed = 25 - picked.length;
+    const needed = totalCards - picked.length;
     if (needed > 0) {
       const nonCarryoverRest = wordsPool.filter(
         (w) => !pickedIds.has(w.id) && !excludeSet.has(w.id)
@@ -1032,20 +1402,22 @@ export function generateCodenamesBoard(
         (w) => w.id,
         randomFn
       );
-      // Prefer smart associative fill from older 80% before dipping into the tail 20%
-      const safeCount = Math.max(needed, resetQueue.length - Math.max(1, Math.floor(resetQueue.length * 0.2)));
+      const safeCount = Math.max(
+        needed,
+        resetQueue.length - Math.max(1, Math.floor(resetQueue.length * 0.2))
+      );
       const prioritizedSlice = resetQueue.slice(0, safeCount);
-      const extraPicked = pickSmartAssociativeWords(prioritizedSlice, needed, randomFn);
+      const extraPicked = pickSmartAssociativeWords(prioritizedSlice, needed, difficulty, randomFn);
       for (const item of extraPicked) {
-        if (picked.length >= 25) break;
+        if (picked.length >= totalCards) break;
         if (!pickedIds.has(item.id)) {
           picked.push(item);
           pickedIds.add(item.id);
         }
       }
-      if (picked.length < 25) {
+      if (picked.length < totalCards) {
         for (const item of resetQueue) {
-          if (picked.length >= 25) break;
+          if (picked.length >= totalCards) break;
           if (!pickedIds.has(item.id)) {
             picked.push(item);
             pickedIds.add(item.id);
@@ -1065,19 +1437,35 @@ export function generateCodenamesBoard(
   }
 
   const otherTeam: CodenamesTeam = startingTeam === 'red' ? 'blue' : 'red';
-  const colors: CodenamesCardColor[] = [
-    ...Array<CodenamesCardColor>(9).fill(startingTeam),
-    ...Array<CodenamesCardColor>(8).fill(otherTeam),
-    ...Array<CodenamesCardColor>(7).fill('neutral'),
-    'bomb'
-  ];
-  const shuffledColors = fisherYatesShuffle(colors, randomFn);
+  const assignedColors = assignSemanticColors(
+    picked,
+    startingTeam,
+    otherTeam,
+    neutralCount,
+    difficulty,
+    randomFn
+  );
 
-  const tiles = picked.map((item, idx) => ({
+  // Pair each word with its algorithmically assigned color, then shuffle visual grid order
+  const paired = fisherYatesShuffle(
+    picked.map((item, idx) => ({ item, color: assignedColors[idx] })),
+    randomFn
+  );
+
+  const metrics = analyzeCodenamesBoardTopology(
+    paired.map(({ item, color }) => ({
+      color,
+      tags: item.tags,
+      bridge: item.bridge,
+      polysemous: item.polysemous
+    }))
+  );
+
+  const tiles = paired.map(({ item, color }, idx) => ({
     index: idx,
     wordId: item.id,
     word: item.word,
-    color: shuffledColors[idx],
+    color,
     revealed: false,
     selectedByIds: [] as string[]
   }));
@@ -1085,7 +1473,8 @@ export function generateCodenamesBoard(
   return {
     tiles,
     nextUsedIds,
-    resetPool
+    resetPool,
+    metrics
   };
 }
 
@@ -1106,26 +1495,27 @@ export function validateCodenamesClue(
   }
 
   const clueNumber = Math.floor(Number(rawNumber));
-  if (!Number.isFinite(clueNumber) || clueNumber < 1 || clueNumber > 5) {
-    return { ok: false, error: 'اختر عدداً صحيحاً من ١ إلى ٥ كلمات' };
+  if (!Number.isFinite(clueNumber) || clueNumber < 0 || clueNumber > 9) {
+    return { ok: false, error: 'اختر عدداً صحيحاً من ٠ (∞) إلى ٩ كلمات' };
   }
 
-  const normClue = normalizeArabicText(trimmed);
-  const stripAl = (s: string) => s.replace(/^ال/, '').trim();
-  const baseClue = stripAl(normClue);
+  const normClue = normalizeArabicWord(trimmed, { stripAl: false });
+  const baseClue = normalizeArabicWord(trimmed, { stripAl: true });
 
   for (const tile of boardWords) {
     if (tile.revealed) continue;
-    const normTile = normalizeArabicText(tile.word);
-    const baseTile = stripAl(normTile);
+    const normTile = normalizeArabicWord(tile.word, { stripAl: false });
+    const baseTile = normalizeArabicWord(tile.word, { stripAl: true });
     if (
       normClue === normTile ||
       baseClue === baseTile ||
-      (baseClue.length >= 3 && baseTile.length >= 3 && (baseTile.includes(baseClue) || baseClue.includes(baseTile)))
+      (baseClue.length >= 3 &&
+        baseTile.length >= 3 &&
+        (baseTile.includes(baseClue) || baseClue.includes(baseTile)))
     ) {
       return {
         ok: false,
-        error: `التلميح ممنوع لأنه يطابق أو يشابه كلمة "${tile.word}" غير المكشوفة!`
+        error: 'هذا التلميح يطابق كلمة ظاهرة على اللوحة — اختر تلميحاً آخر'
       };
     }
   }

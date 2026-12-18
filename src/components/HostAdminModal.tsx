@@ -4,6 +4,7 @@ import {
   Crown,
   FastForward,
   Home,
+  Pause,
   Play,
   RefreshCw,
   RotateCcw,
@@ -22,6 +23,7 @@ interface HostAdminModalProps {
   onClose: () => void;
   onSkipPhase: () => void;
   onAdjustTimer: (deltaSeconds: number) => void;
+  onTogglePauseTimer?: () => void;
   onStartPhotosNow?: () => void;
   onKickPlayer: (targetId: string) => void;
   onTransferHost?: (targetId: string) => void;
@@ -63,6 +65,7 @@ export function HostAdminModal({
   onClose,
   onSkipPhase,
   onAdjustTimer,
+  onTogglePauseTimer,
   onStartPhotosNow,
   onKickPlayer,
   onTransferHost,
@@ -104,7 +107,8 @@ export function HostAdminModal({
     gs.totalUploadedPhotos > 0 &&
     Boolean(onStartPhotosNow);
 
-  const isTimedPhase = room.status === 'playing' && room.phaseEndsAt !== null;
+  const isTimedPhase =
+    room.status === 'playing' && (room.phaseEndsAt !== null || Boolean(room.timerPaused));
 
   const isDiscussionPhase =
     room.status === 'playing' &&
@@ -214,9 +218,16 @@ export function HostAdminModal({
 
           {isTimedPhase && (
             <div className="rounded-2xl border border-slate-800 bg-slate-950 p-3.5">
-              <div className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold text-amber-400">
-                <Clock className="h-4 w-4" />
-                <span>⏱️ التحكم بالوقت الحالي</span>
+              <div className="mb-2.5 flex items-center justify-between gap-2 text-xs font-extrabold text-amber-400">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="h-4 w-4" />
+                  <span>⏱️ التحكم بالوقت الحالي</span>
+                </div>
+                {room.timerPaused && room.pausedRemainingSeconds !== undefined && (
+                  <span className="text-[11px] font-bold text-amber-200 tabular-nums">
+                    متوقف ({room.pausedRemainingSeconds} ث)
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-4 gap-2">
                 {TIMER_DELTAS.map(({ delta, label }) => (
@@ -234,6 +245,30 @@ export function HostAdminModal({
                   </button>
                 ))}
               </div>
+              {onTogglePauseTimer && (
+                <button
+                  type="button"
+                  onClick={onTogglePauseTimer}
+                  data-testid="host-toggle-pause-timer-btn"
+                  className={`mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                    room.timerPaused
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  }`}
+                >
+                  {room.timerPaused ? (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>استئناف المؤقت ▶️</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      <span>إيقاف المؤقت مؤقتاً ⏸️</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
 
