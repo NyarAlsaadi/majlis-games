@@ -95,6 +95,22 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
 
 export type SudokuDifficulty = 'easy' | 'medium' | 'hard';
 
+export type DuelPacingMode = 'INDEPENDENT' | 'BUZZ_RACE' | 'SYNC_ROUND';
+
+export const DUEL_PACING_SUPPORTED_GAMES: readonly SoloGameId[] = [
+  'guess_place',
+  'millionaire',
+  'fact_or_rumor'
+];
+
+export function isDuelPacingSupported(gameId: SoloGameId): boolean {
+  return (
+    gameId === 'guess_place' ||
+    gameId === 'millionaire' ||
+    gameId === 'fact_or_rumor'
+  );
+}
+
 export interface DuelProgressUpdate {
   stageLabel: string;
   score: number;
@@ -104,12 +120,72 @@ export interface DuelProgressUpdate {
   tieValue?: number;
   elapsedMs?: number;
   detailText?: string;
+  gaveUp?: boolean;
+  solved?: boolean;
+  attempts?: number;
+  mistakes?: number;
+  filledCells?: number;
+}
+
+export interface DuelSubmissionPayload {
+  roundSeq: number;
+  playerId: string;
+  answer?: string | number | boolean | null;
+  isCorrect: boolean;
+  isPass: boolean;
+  elapsedMs: number;
+  scoreDelta?: number;
+  clueIndex?: number;
+}
+
+export interface DuelPlayerRoundSubmission {
+  isCorrect: boolean;
+  isPass: boolean;
+  scoreDelta: number;
+  elapsedMs: number;
+}
+
+export interface DuelRoundResolvedPayload {
+  roundSeq: number;
+  winnerPlayerId: string | null;
+  winnerName?: string | null;
+  correctAnswer: string;
+  correctIndex?: number;
+  correctBool?: boolean;
+  fact?: string;
+  reason: 'buzzed' | 'both_resolved' | 'timeout' | 'both_passed';
+  scores: Record<string, number>;
+  elapsedTotals: Record<string, number>;
+  submissions: Record<string, DuelPlayerRoundSubmission>;
+  nextAdvanceAt: number;
+}
+
+export interface DuelSyncSnapshot {
+  duelMode: DuelPacingMode;
+  roundSeq: number;
+  totalQuestions: number;
+  phase: 'active' | 'round_resolved' | 'grace_countdown' | 'finished';
+  roundStartedAt: number;
+  roundEndsAt: number | null;
+  serverNow: number;
+  submittedPlayerIds: string[];
+  passedPlayerIds: string[];
+  lockedWrongPlayerIds: string[];
+  resolved: DuelRoundResolvedPayload | null;
+  graceTriggeredById?: string;
+  graceTriggeredByName?: string;
+  graceStartedAt?: number | null;
+  graceEndsAt?: number | null;
+  scores: Record<string, number>;
+  elapsedTotals: Record<string, number>;
+  correctCounts: Record<string, number>;
 }
 
 export interface LobbyDuelState {
   duelId: string;
   gameId: SoloGameId;
   matchSeed: number;
+  duelMode?: DuelPacingMode;
   difficulty?: SudokuDifficulty;
   selectedCategories?: string[];
   totalRounds?: number | null;
@@ -123,6 +199,7 @@ export interface LobbyDuelState {
   startedAt?: number;
   challengerProgress: DuelProgressUpdate;
   opponentProgress: DuelProgressUpdate;
+  syncState?: DuelSyncSnapshot;
   winnerId?: string | 'draw';
   winReason?: 'normal' | 'forfeit' | 'draw';
 }

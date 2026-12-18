@@ -11,7 +11,9 @@ import {
   X
 } from 'lucide-react';
 import {
+  isDuelPacingSupported,
   SOLO_GAMES_META,
+  type DuelPacingMode,
   type SoloGameId,
   type SoloStatsMap,
   type SudokuDifficulty
@@ -41,6 +43,7 @@ import {
   type StoredRoundPreference
 } from '../../utils/roundConfig';
 import { DuelArenaShell } from './DuelArenaShell';
+import { DuelModeSelector } from './DuelModeSelector';
 import { LazySoloGameRenderer } from './LazySoloGameRenderer';
 
 const SUDOKU_LEVELS: Array<{ id: SudokuDifficulty; label: string }> = [
@@ -122,6 +125,7 @@ export function SoloSuiteOverlay({
   const [duelTab, setDuelTab] = useState<'create' | 'join'>(
     initialView === 'duel_join' || initialDuelCode ? 'join' : 'create'
   );
+  const [duelMode, setDuelMode] = useState<DuelPacingMode>('INDEPENDENT');
   const [playerName, setPlayerName] = useState(initialName.trim() || 'لاعب المجلس');
   const [playerAvatar, setPlayerAvatar] = useState(initialAvatar || '🦁');
   const [joinCode, setJoinCode] = useState(normalizeDuelDigits(initialDuelCode));
@@ -201,6 +205,7 @@ export function SoloSuiteOverlay({
     duelClientRef.current?.destroy();
     const client = new DuelPeerClient({
       gameId,
+      duelMode: isDuelPacingSupported(gameId) ? duelMode : 'INDEPENDENT',
       difficulty,
       selectedCategories,
       totalRounds: isRoundConfigSupportedForSolo(gameId)
@@ -263,12 +268,14 @@ export function SoloSuiteOverlay({
     return (
       <DuelArenaShell
         gameId={duelState.gameId}
+        duelMode={duelState.duelMode}
         matchSeed={duelState.matchSeed}
         difficulty={duelState.difficulty}
         selectedCategories={duelState.selectedCategories}
         totalRounds={duelState.totalRounds}
         startedAt={duelState.startedAt}
         status={duelState.phase}
+        myPlayerId={duelState.myPlayerId}
         myName={duelState.myName}
         myAvatar={duelState.myAvatar}
         myProgress={duelState.myProgress}
@@ -276,6 +283,8 @@ export function SoloSuiteOverlay({
         opponentAvatar={duelState.opponentAvatar || '🦅'}
         opponentConnected={duelState.opponentConnected}
         opponentProgress={duelState.opponentProgress}
+        syncState={duelState.syncState}
+        clockOffsetMs={duelState.clockOffsetMs}
         winner={duelState.winner}
         winReason={duelState.winReason}
         rematchRequestedByMe={duelState.rematchRequestedByMe}
@@ -283,6 +292,9 @@ export function SoloSuiteOverlay({
         muted={muted}
         onToggleMute={onToggleMute}
         onProgress={(progress) => duelClientRef.current?.reportProgress(progress)}
+        onDuelSubmit={(payload) => duelClientRef.current?.submitDuelAction(payload)}
+        onDuelAdvanceRound={(roundSeq) => duelClientRef.current?.requestAdvanceRound(roundSeq)}
+        onFinishGraceNow={() => duelClientRef.current?.forceFinishGraceNow()}
         onRequestRematch={() => duelClientRef.current?.requestRematch()}
         onExit={handleExitDuel}
       />
@@ -816,6 +828,10 @@ export function SoloSuiteOverlay({
                         saveRoundPreference(gameId, nextPref);
                       }}
                     />
+                  )}
+
+                  {isDuelPacingSupported(gameId) && (
+                    <DuelModeSelector value={duelMode} onChange={setDuelMode} />
                   )}
 
                   {duelState?.phase === 'error' && duelState.errorMessage && (

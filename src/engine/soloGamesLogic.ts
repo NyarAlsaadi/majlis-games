@@ -699,22 +699,60 @@ export function resolveDuelWinner(
     const oWon = Boolean(opponent.won);
     if (cWon && !oWon) return { winnerId: challengerId, reason: 'normal' };
     if (oWon && !cWon) return { winnerId: opponentId, reason: 'normal' };
+
     if (!cWon && !oWon) {
-      // Both failed: compare progress score if distinct, else draw
-      if (challenger.score > opponent.score) return { winnerId: challengerId, reason: 'normal' };
-      if (opponent.score > challenger.score) return { winnerId: opponentId, reason: 'normal' };
+      // Sudoku: highest valid filled cells wins if both unfinished/surrendered
+      if (gameId === 'sudoku') {
+        const cCells = challenger.filledCells ?? challenger.score;
+        const oCells = opponent.filledCells ?? opponent.score;
+        if (cCells > oCells) return { winnerId: challengerId, reason: 'normal' };
+        if (oCells > cCells) return { winnerId: opponentId, reason: 'normal' };
+      } else {
+        if (challenger.score > opponent.score) return { winnerId: challengerId, reason: 'normal' };
+        if (opponent.score > challenger.score) return { winnerId: opponentId, reason: 'normal' };
+      }
       return { winnerId: 'draw', reason: 'draw' };
     }
-    // Both solved! Compare tieValue (e.g. -attempts for Wordle, or -elapsedMs), then elapsedMs
-    const cTie = challenger.tieValue ?? 0;
-    const oTie = opponent.tieValue ?? 0;
-    if (cTie > oTie) return { winnerId: challengerId, reason: 'normal' };
-    if (oTie > cTie) return { winnerId: opponentId, reason: 'normal' };
+
+    if (gameId === 'wordle') {
+      // Fewest Attempts -> Fastest Solve Time
+      const cAttempts =
+        typeof challenger.attempts === 'number'
+          ? challenger.attempts
+          : challenger.tieValue !== undefined
+            ? Math.abs(challenger.tieValue)
+            : Number.MAX_SAFE_INTEGER;
+      const oAttempts =
+        typeof opponent.attempts === 'number'
+          ? opponent.attempts
+          : opponent.tieValue !== undefined
+            ? Math.abs(opponent.tieValue)
+            : Number.MAX_SAFE_INTEGER;
+      if (cAttempts < oAttempts) return { winnerId: challengerId, reason: 'normal' };
+      if (oAttempts < cAttempts) return { winnerId: opponentId, reason: 'normal' };
+    } else {
+      // Sudoku: Fewest Mistakes -> Fastest Solve Time
+      const cMistakes = challenger.mistakes ?? 0;
+      const oMistakes = opponent.mistakes ?? 0;
+      if (cMistakes < oMistakes) return { winnerId: challengerId, reason: 'normal' };
+      if (oMistakes < cMistakes) return { winnerId: opponentId, reason: 'normal' };
+    }
+
     const cTime = challenger.elapsedMs ?? Number.MAX_SAFE_INTEGER;
     const oTime = opponent.elapsedMs ?? Number.MAX_SAFE_INTEGER;
     if (cTime < oTime) return { winnerId: challengerId, reason: 'normal' };
     if (oTime < cTime) return { winnerId: opponentId, reason: 'normal' };
     return { winnerId: 'draw', reason: 'draw' };
+  }
+
+  // Reflex / Memory games: 2-tap confirmed 1v1 forfeit yields clean defeat
+  if (gameId === 'chimp_test' || gameId === 'simon_says' || gameId === 'stroop') {
+    if (challenger.gaveUp && !opponent.gaveUp) {
+      return { winnerId: opponentId, reason: 'forfeit' };
+    }
+    if (opponent.gaveUp && !challenger.gaveUp) {
+      return { winnerId: challengerId, reason: 'forfeit' };
+    }
   }
 
   // Score-based games (Chimp, Simon, Stroop, Millionaire, GuessPlace, FactOrRumor)

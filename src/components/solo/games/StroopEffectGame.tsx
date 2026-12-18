@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, RotateCcw, Timer } from 'lucide-react';
+import { Flag, Flame, RotateCcw, Timer } from 'lucide-react';
 import {
   generateStroopDeck,
   STROOP_COLORS,
@@ -34,6 +34,15 @@ export function StroopEffectGame({
   const [secondsLeft, setSecondsLeft] = useState(STROOP_DUEL_DURATION_SEC);
   const [cooldown, setCooldown] = useState(false);
   const [finished, setFinished] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+
+  const duelStartedAtRef = useRef(duelStartedAt);
+  duelStartedAtRef.current = duelStartedAt;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  const onSoloCompleteRef = useRef(onSoloComplete);
+  onSoloCompleteRef.current = onSoloComplete;
 
   const scoreRef = useRef(0);
   const bestStreakRef = useRef(0);
@@ -51,36 +60,56 @@ export function StroopEffectGame({
     setSecondsLeft(STROOP_DUEL_DURATION_SEC);
     setCooldown(false);
     setFinished(false);
+    setGaveUp(false);
+    setConfirmGiveUp(false);
     scoreRef.current = 0;
     bestStreakRef.current = 0;
     correctRef.current = 0;
-    startRef.current = duelStartedAt || Date.now();
+    startRef.current = duelStartedAtRef.current || Date.now();
     reportedRef.current = false;
     return () => {
       if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
     };
-  }, [duelStartedAt, matchSeed]);
+  }, [matchSeed]);
 
-  const finishSprint = useCallback(() => {
-    setFinished(true);
-    const finalScore = scoreRef.current;
-    const finalBestStreak = bestStreakRef.current;
-    const finalCorrect = correctRef.current;
-    if (mode === 'solo' && !reportedRef.current) {
-      reportedRef.current = true;
-      onSoloComplete?.(finalScore, finalBestStreak);
-    } else if (mode === 'duel' && !reportedRef.current) {
-      reportedRef.current = true;
-      onProgress?.({
-        stageLabel: `${finalCorrect} إجابة صحيحة`,
-        score: finalScore,
-        finished: true,
-        tieValue: finalBestStreak,
-        detailText: `أعلى سلسلة: ${finalBestStreak}`
-      });
-    }
-  }, [mode, onProgress, onSoloComplete]);
+  useEffect(() => {
+    if (!confirmGiveUp) return;
+    const t = setTimeout(() => setConfirmGiveUp(false), 4500);
+    return () => clearTimeout(t);
+  }, [confirmGiveUp]);
 
+  const finishSprint = useCallback(
+    (didGiveUp = false) => {
+      if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+      setCooldown(false);
+      setConfirmGiveUp(false);
+      setGaveUp(didGiveUp);
+      setFinished(true);
+      const finalScore = scoreRef.current;
+      const finalBestStreak = bestStreakRef.current;
+      const finalCorrect = correctRef.current;
+      if (mode === 'solo' && !reportedRef.current) {
+        reportedRef.current = true;
+        onSoloCompleteRef.current?.(finalScore, finalBestStreak);
+      } else if (mode === 'duel' && !reportedRef.current) {
+        reportedRef.current = true;
+        onProgressRef.current?.({
+          stageLabel: didGiveUp ? 'انسحب 🏳️' : `${finalCorrect} إجابة صحيحة`,
+          score: finalScore,
+          finished: true,
+          won: false,
+          gaveUp: didGiveUp,
+          tieValue: finalBestStreak,
+          detailText: didGiveUp
+            ? `انسحب برصيد ${finalScore}`
+            : `أعلى سلسلة: ${finalBestStreak}`
+        });
+      }
+    },
+    [mode]
+  );
+
+  // Stable countdown timer that never resets on parent re-renders
   useEffect(() => {
     if (finished) return;
     const timer = setInterval(() => {
@@ -89,11 +118,21 @@ export function StroopEffectGame({
       setSecondsLeft(left);
       if (left <= 0) {
         clearInterval(timer);
-        finishSprint();
+        finishSprint(false);
       }
     }, 200);
     return () => clearInterval(timer);
   }, [finishSprint, finished]);
+
+  const handleGiveUpOrEnd = () => {
+    if (finished) return;
+    if (mode === 'duel' && !confirmGiveUp) {
+      setConfirmGiveUp(true);
+      return;
+    }
+    soundFX.playBuzzer();
+    finishSprint(mode === 'duel');
+  };
 
   const currentCard = deck[cardIdx % deck.length];
 
@@ -118,7 +157,7 @@ export function StroopEffectGame({
       soundFX.playTick();
 
       if (mode === 'duel') {
-        onProgress?.({
+        onProgressRef.current?.({
           stageLabel: `${nextCorrect} صحيحة`,
           score: nextScore,
           finished: false,
@@ -134,7 +173,7 @@ export function StroopEffectGame({
       soundFX.playBuzzer();
 
       if (mode === 'duel') {
-        onProgress?.({
+        onProgressRef.current?.({
           stageLabel: `${correctRef.current} صحيحة`,
           score: nextScore,
           finished: false,
@@ -150,7 +189,7 @@ export function StroopEffectGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-3.5">
       <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
         <span className="flex items-center gap-1.5 tabular-nums">
           <span>النقاط:</span>
@@ -178,7 +217,7 @@ export function StroopEffectGame({
 
       {/* Stroop Stimulus Card */}
       <div
-        className={`flex min-h-[164px] w-full flex-col items-center justify-center rounded-2xl border-2 bg-slate-900/90 p-6 transition-colors ${
+        className={`flex min-h-[152px] w-full flex-col items-center justify-center rounded-2xl border-2 bg-slate-900/90 p-5 transition-colors ${
           cooldown ? 'border-rose-500 animate-shake' : 'border-slate-800'
         }`}
       >
@@ -198,17 +237,39 @@ export function StroopEffectGame({
             type="button"
             disabled={finished || cooldown}
             onClick={() => handleColorPick(color.id)}
-            className={`flex min-h-[60px] items-center justify-center whitespace-nowrap rounded-2xl border-2 text-lg font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${color.buttonClass}`}
+            className={`flex min-h-[58px] items-center justify-center whitespace-nowrap rounded-2xl border-2 text-lg font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${color.buttonClass}`}
           >
             {color.label}
           </button>
         ))}
       </div>
 
-      {finished && (
+      {!finished ? (
+        <button
+          type="button"
+          onClick={handleGiveUpOrEnd}
+          data-testid="stroop-giveup-btn"
+          className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-4 text-xs font-extrabold transition-colors ${
+            confirmGiveUp
+              ? 'border-rose-400 bg-rose-500 text-white'
+              : 'border-slate-700 bg-slate-900/80 text-rose-300/90 hover:border-rose-500/60 hover:text-rose-200'
+          }`}
+        >
+          <Flag className="h-3.5 w-3.5" />
+          <span>
+            {mode === 'duel'
+              ? confirmGiveUp
+                ? 'اضغط للتأكيد والانسحاب'
+                : 'انسحاب 🏳️'
+              : 'إنهاء وعرض النتيجة'}
+          </span>
+        </button>
+      ) : (
         <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-rose-300">
-            انتهى التحدي! جمعت {score} نقطة ({correctCount} إجابة صحيحة)
+            {gaveUp
+              ? `انسحبت برصيد ${score} نقطة (${correctCount} إجابة صحيحة)`
+              : `انتهى التحدي! جمعت ${score} نقطة (${correctCount} إجابة صحيحة)`}
           </p>
           <p className="mt-1 text-xs text-slate-400 tabular-nums">أطول سلسلة متواصلة: {bestStreak}</p>
           {mode === 'solo' && onRestartSolo && (

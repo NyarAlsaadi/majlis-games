@@ -1065,12 +1065,14 @@ export default function App() {
           return (
             <DuelArenaShell
               gameId={duel.gameId}
+              duelMode={duel.duelMode ?? 'INDEPENDENT'}
               matchSeed={duel.matchSeed}
               difficulty={duel.difficulty || 'medium'}
               selectedCategories={duel.selectedCategories}
               totalRounds={duel.totalRounds}
               startedAt={duel.startedAt ?? null}
               status={duel.status === 'finished' ? 'finished' : 'active'}
+              myPlayerId={room.myPlayerId}
               myName={iAmChallenger ? duel.challengerName : duel.opponentName}
               myAvatar={iAmChallenger ? duel.challengerAvatar : duel.opponentAvatar}
               myProgress={myProg}
@@ -1078,12 +1080,25 @@ export default function App() {
               opponentAvatar={iAmChallenger ? duel.opponentAvatar : duel.challengerAvatar}
               opponentConnected={oppPlayer?.connected ?? false}
               opponentProgress={oppProg}
+              syncState={duel.syncState ?? null}
+              clockOffsetMs={
+                duel.syncState ? duel.syncState.serverNow - Date.now() : 0
+              }
               winner={winner}
               winReason={duel.winReason ?? null}
               muted={muted}
               onToggleMute={handleToggleMute}
               onProgress={(progress) =>
                 peerClientRef.current?.emit('duel:progress', { progress })
+              }
+              onDuelSubmit={(payload) =>
+                peerClientRef.current?.emit('duel:submit', payload)
+              }
+              onDuelAdvanceRound={(roundSeq) =>
+                peerClientRef.current?.emit('duel:advance', { roundSeq })
+              }
+              onFinishGraceNow={() =>
+                peerClientRef.current?.emit('duel:grace_finish')
               }
               onRequestRematch={() => peerClientRef.current?.emit('duel:rematch')}
               onExit={() => peerClientRef.current?.emit('duel:close')}
@@ -1113,13 +1128,21 @@ export default function App() {
               peerClientRef.current?.emit('room:set_photographer_mode', { mode })
             }
             onStartGame={handleStartGame}
-            onCreateDuel={(gameId, opponentId, difficulty, selectedCategories, totalRounds) => {
+            onCreateDuel={(
+              gameId,
+              opponentId,
+              difficulty,
+              selectedCategories,
+              totalRounds,
+              duelMode
+            ) => {
               void emitPromise('duel:create', {
                 gameId,
                 opponentId,
                 difficulty,
                 selectedCategories,
-                totalRounds
+                totalRounds,
+                duelMode
               }).then((res) => {
                 if (!res?.ok && res?.error) setError(res.error);
               });

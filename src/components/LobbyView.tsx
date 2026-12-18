@@ -34,7 +34,9 @@ import {
   type RoomClientSnapshot
 } from '../shared/types';
 import {
+  isDuelPacingSupported,
   SOLO_GAMES_META,
+  type DuelPacingMode,
   type SoloGameId,
   type SudokuDifficulty
 } from '../shared/soloTypes';
@@ -55,6 +57,7 @@ import {
   type StoredRoundPreference
 } from '../utils/roundConfig';
 import { DeveloperCredit } from './DeveloperCredit';
+import { DuelModeSelector, getDuelModeMeta } from './solo/DuelModeSelector';
 
 export type LobbyFilterTab = 'all' | LobbyCategoryGroup;
 
@@ -74,7 +77,8 @@ interface LobbyViewProps {
     opponentId: string,
     difficulty: SudokuDifficulty,
     selectedCategories?: string[],
-    totalRounds?: number | null
+    totalRounds?: number | null,
+    duelMode?: DuelPacingMode
   ) => void;
   onAcceptDuel: () => void;
   onDeclineDuel: () => void;
@@ -176,6 +180,7 @@ export function LobbyView({
   };
   const [duelDrawerOpen, setDuelDrawerOpen] = useState(false);
   const [duelGameId, setDuelGameId] = useState<SoloGameId>('wordle');
+  const [duelMode, setDuelMode] = useState<DuelPacingMode>('INDEPENDENT');
   const [duelOpponentId, setDuelOpponentId] = useState('');
   const [duelDifficulty, setDuelDifficulty] = useState<SudokuDifficulty>('medium');
   const [duelCategories, setDuelCategories] = useState<string[]>([]);
@@ -493,7 +498,11 @@ export function LobbyView({
                       ⚔️ يتحداك {activeDuel.challengerAvatar} {activeDuel.challengerName} في لعبة{' '}
                       <span className="text-sky-300">{duelMeta?.title}</span>!
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-300">{duelMeta?.duelSummary}</p>
+                    <p className="mt-0.5 text-xs text-slate-300">
+                      {isDuelPacingSupported(activeDuel.gameId)
+                        ? `نظام المواجهة: ${getDuelModeMeta(activeDuel.duelMode).title}`
+                        : duelMeta?.duelSummary}
+                    </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -732,6 +741,10 @@ export function LobbyView({
                         />
                       )}
 
+                      {isDuelPacingSupported(duelGameId) && (
+                        <DuelModeSelector value={duelMode} onChange={setDuelMode} />
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -745,7 +758,8 @@ export function LobbyView({
                             targetId,
                             duelDifficulty,
                             duelCategories.length > 0 ? duelCategories : undefined,
-                            resolvedDuelRounds
+                            resolvedDuelRounds,
+                            isDuelPacingSupported(duelGameId) ? duelMode : 'INDEPENDENT'
                           );
                           setDuelDrawerOpen(false);
                         }}

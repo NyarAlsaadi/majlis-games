@@ -99,14 +99,29 @@ import {
   validateCodenamesClue
 } from './gameLogic.ts';
 import {
+  isDuelPacingSupported,
   SOLO_GAMES_META,
+  type DuelPacingMode,
   type DuelProgressUpdate,
+  type DuelSubmissionPayload,
   type LobbyDuelState,
   type SoloGameId,
   type SudokuDifficulty
 } from '../shared/soloTypes.ts';
 import { generateMatchSeed } from '../utils/seededRandom.ts';
 import { resolveDuelWinner } from './soloGamesLogic.ts';
+import {
+  advanceToNextDuelRound,
+  checkDuelRoundTimeout,
+  createDuelEngineRuntimeState,
+  type DuelEngineRuntimeState,
+  processDuelSubmission,
+  ROUND_RESULT_HOLD_MS,
+  SUDOKU_GRACE_MS,
+  toDuelSyncSnapshot,
+  triggerPuzzleGraceCountdown,
+  WORDLE_GRACE_MS
+} from './duelSyncEngine.ts';
 import { normalizeDigits, parseNormalizedNumber } from '../utils/digits.ts';
 import {
   CHESS_CLOCK_PACKS,
@@ -510,6 +525,10 @@ export class HostGameEngine {
   private flashTimer?: ReturnType<typeof setTimeout>;
   private duelDisconnectTimer?: ReturnType<typeof setTimeout>;
   private duelDisconnectedPlayerId?: string;
+  private duelSyncRuntime: DuelEngineRuntimeState | null = null;
+  private duelRoundTimer?: ReturnType<typeof setTimeout>;
+  private duelAdvanceTimer?: ReturnType<typeof setTimeout>;
+  private duelGraceTimer?: ReturnType<typeof setTimeout>;
   private currentPhaseExpireCb?: () => void;
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
@@ -624,6 +643,8 @@ export class HostGameEngine {
 
   public destroy(): void {
     this.clearTimer();
+    this.clearDuelDisconnectTimer();
+    this.clearLobbyDuelSyncTimers();
   }
 
   public getRoom(): RoomInternal {
@@ -1161,6 +1182,11 @@ export class HostGameEngine {
       }
       const rawDiff = payload?.difficulty as SudokuDifficulty | undefined;
       const difficulty: SudokuDifficulty = rawDiff === 'easy' || rawDiff === 'hard' ? rawDiff : 'medium';
+      const rawMode = payload?.duelMode as DuelPacingMode | undefined;
+      const duelMode: DuelPacingMode =
+        isDuelPacingSupported(gameId) && (rawMode === 'BUZZ_RACE' || rawMode === 'SYNC_ROUND')
+          ? rawMode
+          : 'INDEPENDENT';
       const selectedCategories = Array.isArray(payload?.selectedCategories)
         ? payload.selectedCategories
             .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
@@ -1174,9 +1200,12 @@ export class HostGameEngine {
             : undefined;
 
       this.clearDuelDisconnectTimer();
+      this.clearLobbyDuelSyncTimers();
+      this.duelSyncRuntime = null;
       this.room.activeDuel = {
         duelId: genId(),
         gameId,
+        duelMode,
         matchSeed: generateMatchSeed(),
         difficulty,
         selectedCategories: selectedCategories && selectedCategories.length > 0 ? selectedCategories : undefined,
@@ -1201,13 +1230,15 @@ export class HostGameEngine {
       const duel = this.room.activeDuel;
       if (!duel || duel.status !== 'pending' || duel.opponentId !== playerId) return;
       this.clearDuelDisconnectTimer();
+      const now = Date.now();
       duel.status = 'active';
-      duel.startedAt = Date.now();
+      duel.startedAt = now;
       duel.matchSeed = generateMatchSeed();
       duel.challengerProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
       duel.opponentProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
       duel.winnerId = undefined;
       duel.winReason = undefined;
+      this.initLobbyDuelSync(duel, now);
       this.touch();
       this.broadcastRoom();
       cb?.({ ok: true });
@@ -1219,9 +1250,66 @@ export class HostGameEngine {
       if (!duel) return;
       if (duel.challengerId !== playerId && duel.opponentId !== playerId && !isHost) return;
       this.clearDuelDisconnectTimer();
+      this.clearLobbyDuelSyncTimers();
+      this.duelSyncRuntime = null;
       this.room.activeDuel = null;
       this.touch();
       this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:submit') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'active' || !this.duelSyncRuntime) return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId) return;
+      const now = Date.now();
+      const raw = payload as Partial<DuelSubmissionPayload>;
+      const submission: DuelSubmissionPayload = {
+        roundSeq: typeof raw.roundSeq === 'number' ? raw.roundSeq : -1,
+        playerId,
+        answer: raw.answer,
+        isCorrect: Boolean(raw.isCorrect),
+        isPass: Boolean(raw.isPass),
+        elapsedMs: typeof raw.elapsedMs === 'number' ? raw.elapsedMs : 500,
+        scoreDelta: typeof raw.scoreDelta === 'number' ? raw.scoreDelta : undefined,
+        clueIndex: typeof raw.clueIndex === 'number' ? raw.clueIndex : undefined
+      };
+      const { nextState, didResolveRound, ignoredReason } = processDuelSubmission(
+        this.duelSyncRuntime,
+        submission,
+        now
+      );
+      if (ignoredReason) return;
+      this.duelSyncRuntime = nextState;
+      this.syncLobbyDuelScoresFromRuntime(duel, nextState, now);
+      if (didResolveRound) {
+        if (this.duelRoundTimer) {
+          clearTimeout(this.duelRoundTimer);
+          this.duelRoundTimer = undefined;
+        }
+        this.scheduleLobbyDuelAdvance();
+      }
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
+    if (event === 'duel:advance') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'active' || !this.duelSyncRuntime) return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
+      const reqSeq = typeof payload?.roundSeq === 'number' ? payload.roundSeq : this.duelSyncRuntime.roundSeq;
+      if (this.duelSyncRuntime.roundSeq === reqSeq && this.duelSyncRuntime.phase === 'round_resolved') {
+        this.executeLobbyDuelAdvance();
+      }
+      return;
+    }
+
+    if (event === 'duel:grace_finish') {
+      const duel = this.room.activeDuel;
+      if (!duel || duel.status !== 'active') return;
+      if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
+      this.forceFinishLobbyDuelGrace();
       return;
     }
 
@@ -1239,7 +1327,12 @@ export class HostGameEngine {
         won: typeof rawProg.won === 'boolean' ? rawProg.won : undefined,
         tieValue: typeof rawProg.tieValue === 'number' ? rawProg.tieValue : undefined,
         elapsedMs: typeof rawProg.elapsedMs === 'number' ? rawProg.elapsedMs : undefined,
-        detailText: typeof rawProg.detailText === 'string' ? rawProg.detailText.slice(0, 80) : undefined
+        detailText: typeof rawProg.detailText === 'string' ? rawProg.detailText.slice(0, 80) : undefined,
+        gaveUp: typeof rawProg.gaveUp === 'boolean' ? rawProg.gaveUp : undefined,
+        solved: typeof rawProg.solved === 'boolean' ? rawProg.solved : undefined,
+        attempts: typeof rawProg.attempts === 'number' ? rawProg.attempts : undefined,
+        mistakes: typeof rawProg.mistakes === 'number' ? rawProg.mistakes : undefined,
+        filledCells: typeof rawProg.filledCells === 'number' ? rawProg.filledCells : undefined
       };
 
       if (playerId === duel.challengerId) {
@@ -1248,7 +1341,17 @@ export class HostGameEngine {
         duel.opponentProgress = cleanProg;
       }
 
+      if (
+        (duel.gameId === 'wordle' || duel.gameId === 'sudoku') &&
+        cleanProg.finished &&
+        cleanProg.won &&
+        !(duel.challengerProgress.finished && duel.opponentProgress.finished)
+      ) {
+        this.maybeStartLobbyDuelGrace(duel, playerId);
+      }
+
       if (duel.challengerProgress.finished && duel.opponentProgress.finished) {
+        this.clearLobbyDuelSyncTimers();
         const res = resolveDuelWinner(
           duel.gameId,
           duel.challengerId,
@@ -1259,6 +1362,10 @@ export class HostGameEngine {
         duel.status = 'finished';
         duel.winnerId = res.winnerId;
         duel.winReason = res.reason;
+        if (this.duelSyncRuntime) {
+          this.duelSyncRuntime = { ...this.duelSyncRuntime, phase: 'finished' };
+          duel.syncState = toDuelSyncSnapshot(this.duelSyncRuntime, Date.now());
+        }
       }
       this.touch();
       this.broadcastRoom();
@@ -1270,13 +1377,15 @@ export class HostGameEngine {
       if (!duel || duel.status !== 'finished') return;
       if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
       this.clearDuelDisconnectTimer();
+      const now = Date.now();
       duel.status = 'active';
       duel.matchSeed = generateMatchSeed();
-      duel.startedAt = Date.now();
+      duel.startedAt = now;
       duel.challengerProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
       duel.opponentProgress = { stageLabel: 'جاري اللعب', score: 0, finished: false };
       duel.winnerId = undefined;
       duel.winReason = undefined;
+      this.initLobbyDuelSync(duel, now);
       this.touch();
       this.broadcastRoom();
       return;
@@ -1287,6 +1396,8 @@ export class HostGameEngine {
       if (!duel) return;
       if (playerId !== duel.challengerId && playerId !== duel.opponentId && !isHost) return;
       this.clearDuelDisconnectTimer();
+      this.clearLobbyDuelSyncTimers();
+      this.duelSyncRuntime = null;
       if (duel.status === 'active' && !isHost) {
         this.forfeitLobbyDuelParticipant(playerId);
       } else {
@@ -3920,7 +4031,16 @@ export class HostGameEngine {
         ? this.room.selectedGameCategories?.[this.room.selectedGameId]
         : undefined,
       gameState: this.buildClientGameState(viewerId),
-      activeDuel: this.room.activeDuel ?? null,
+      activeDuel: this.room.activeDuel
+        ? {
+            ...this.room.activeDuel,
+            syncState: this.duelSyncRuntime
+              ? toDuelSyncSnapshot(this.duelSyncRuntime, Date.now())
+              : this.room.activeDuel.syncState
+                ? { ...this.room.activeDuel.syncState, serverNow: Date.now() }
+                : undefined
+          }
+        : null,
       submissionProgress,
       hideSubmissionProgress,
       allDoneFlash: Boolean(this.room.allDoneFlash),
@@ -3946,11 +4066,218 @@ export class HostGameEngine {
     this.duelDisconnectedPlayerId = undefined;
   }
 
+  private clearLobbyDuelSyncTimers(): void {
+    if (this.duelRoundTimer) {
+      clearTimeout(this.duelRoundTimer);
+      this.duelRoundTimer = undefined;
+    }
+    if (this.duelAdvanceTimer) {
+      clearTimeout(this.duelAdvanceTimer);
+      this.duelAdvanceTimer = undefined;
+    }
+    if (this.duelGraceTimer) {
+      clearTimeout(this.duelGraceTimer);
+      this.duelGraceTimer = undefined;
+    }
+  }
+
+  private initLobbyDuelSync(duel: LobbyDuelState, now: number): void {
+    this.clearLobbyDuelSyncTimers();
+    this.duelSyncRuntime = createDuelEngineRuntimeState({
+      gameId: duel.gameId,
+      duelMode: duel.duelMode ?? 'INDEPENDENT',
+      matchSeed: duel.matchSeed,
+      playerIds: [duel.challengerId, duel.opponentId],
+      playerNames: {
+        [duel.challengerId]: duel.challengerName,
+        [duel.opponentId]: duel.opponentName
+      },
+      selectedCategories: duel.selectedCategories,
+      totalRounds: duel.totalRounds,
+      startedAt: now
+    });
+    duel.syncState = toDuelSyncSnapshot(this.duelSyncRuntime, now);
+    this.scheduleLobbyDuelRoundTimeout();
+  }
+
+  private scheduleLobbyDuelRoundTimeout(): void {
+    if (this.duelRoundTimer) {
+      clearTimeout(this.duelRoundTimer);
+      this.duelRoundTimer = undefined;
+    }
+    const rt = this.duelSyncRuntime;
+    const duel = this.room.activeDuel;
+    if (!rt || !duel || duel.status !== 'active' || rt.duelMode === 'INDEPENDENT' || rt.phase !== 'active' || !rt.roundEndsAt) {
+      return;
+    }
+    const waitMs = Math.max(50, rt.roundEndsAt - Date.now() + 30);
+    this.duelRoundTimer = setTimeout(() => {
+      const currentDuel = this.room.activeDuel;
+      if (!currentDuel || currentDuel.status !== 'active' || !this.duelSyncRuntime) return;
+      const now = Date.now();
+      const { nextState, didResolveRound } = checkDuelRoundTimeout(this.duelSyncRuntime, now);
+      if (!didResolveRound) return;
+      this.duelSyncRuntime = nextState;
+      this.syncLobbyDuelScoresFromRuntime(currentDuel, nextState, now);
+      this.scheduleLobbyDuelAdvance();
+      this.touch();
+      this.broadcastRoom();
+    }, waitMs);
+  }
+
+  private scheduleLobbyDuelAdvance(): void {
+    if (this.duelAdvanceTimer) {
+      clearTimeout(this.duelAdvanceTimer);
+      this.duelAdvanceTimer = undefined;
+    }
+    const rt = this.duelSyncRuntime;
+    if (!rt || rt.phase !== 'round_resolved' || !rt.resolved) return;
+    const waitMs = Math.max(120, rt.resolved.nextAdvanceAt - Date.now());
+    this.duelAdvanceTimer = setTimeout(() => {
+      this.executeLobbyDuelAdvance();
+    }, waitMs);
+  }
+
+  private executeLobbyDuelAdvance(): void {
+    const duel = this.room.activeDuel;
+    if (!duel || duel.status !== 'active' || !this.duelSyncRuntime) return;
+    if (this.duelSyncRuntime.phase !== 'round_resolved') return;
+    if (this.duelAdvanceTimer) {
+      clearTimeout(this.duelAdvanceTimer);
+      this.duelAdvanceTimer = undefined;
+    }
+    const now = Date.now();
+    const { nextState, didFinishMatch } = advanceToNextDuelRound(this.duelSyncRuntime, now);
+    this.duelSyncRuntime = nextState;
+    if (didFinishMatch) {
+      const cScore = nextState.scores[duel.challengerId] ?? 0;
+      const oScore = nextState.scores[duel.opponentId] ?? 0;
+      const cCorrect = nextState.correctCounts[duel.challengerId] ?? 0;
+      const oCorrect = nextState.correctCounts[duel.opponentId] ?? 0;
+      duel.challengerProgress = {
+        stageLabel: `أنهى (${cCorrect}/${nextState.totalQuestions})`,
+        score: cScore,
+        finished: true,
+        tieValue: cCorrect,
+        elapsedMs: nextState.elapsedTotals[duel.challengerId] ?? 0,
+        detailText: `${cCorrect}/${nextState.totalQuestions} صحيحة (${cScore} نقطة)`
+      };
+      duel.opponentProgress = {
+        stageLabel: `أنهى (${oCorrect}/${nextState.totalQuestions})`,
+        score: oScore,
+        finished: true,
+        tieValue: oCorrect,
+        elapsedMs: nextState.elapsedTotals[duel.opponentId] ?? 0,
+        detailText: `${oCorrect}/${nextState.totalQuestions} صحيحة (${oScore} نقطة)`
+      };
+      const res = resolveDuelWinner(
+        duel.gameId,
+        duel.challengerId,
+        duel.challengerProgress,
+        duel.opponentId,
+        duel.opponentProgress
+      );
+      duel.status = 'finished';
+      duel.winnerId = res.winnerId;
+      duel.winReason = res.reason;
+      duel.syncState = toDuelSyncSnapshot(nextState, now);
+      this.clearLobbyDuelSyncTimers();
+    } else {
+      this.syncLobbyDuelScoresFromRuntime(duel, nextState, now);
+      this.scheduleLobbyDuelRoundTimeout();
+    }
+    this.touch();
+    this.broadcastRoom();
+  }
+
+  private syncLobbyDuelScoresFromRuntime(
+    duel: LobbyDuelState,
+    rt: DuelEngineRuntimeState,
+    now: number
+  ): void {
+    const qLabel = `سؤال ${Math.min(rt.roundSeq + 1, rt.totalQuestions)}/${rt.totalQuestions}`;
+    duel.challengerProgress = {
+      ...duel.challengerProgress,
+      stageLabel: qLabel,
+      score: rt.scores[duel.challengerId] ?? 0,
+      tieValue: rt.correctCounts[duel.challengerId] ?? 0,
+      elapsedMs: rt.elapsedTotals[duel.challengerId] ?? 0
+    };
+    duel.opponentProgress = {
+      ...duel.opponentProgress,
+      stageLabel: qLabel,
+      score: rt.scores[duel.opponentId] ?? 0,
+      tieValue: rt.correctCounts[duel.opponentId] ?? 0,
+      elapsedMs: rt.elapsedTotals[duel.opponentId] ?? 0
+    };
+    duel.syncState = toDuelSyncSnapshot(rt, now);
+  }
+
+  private maybeStartLobbyDuelGrace(duel: LobbyDuelState, triggeredById: string): void {
+    if (!this.duelSyncRuntime) return;
+    const now = Date.now();
+    const { nextState, triggered } = triggerPuzzleGraceCountdown(
+      this.duelSyncRuntime,
+      triggeredById,
+      now
+    );
+    if (!triggered) return;
+    this.duelSyncRuntime = nextState;
+    duel.syncState = toDuelSyncSnapshot(nextState, now);
+    const graceMs = duel.gameId === 'wordle' ? WORDLE_GRACE_MS : SUDOKU_GRACE_MS;
+    if (this.duelGraceTimer) clearTimeout(this.duelGraceTimer);
+    this.duelGraceTimer = setTimeout(() => {
+      this.forceFinishLobbyDuelGrace();
+    }, graceMs + 150);
+  }
+
+  private forceFinishLobbyDuelGrace(): void {
+    const duel = this.room.activeDuel;
+    if (!duel || duel.status !== 'active') return;
+    this.clearLobbyDuelSyncTimers();
+    if (!duel.challengerProgress.finished) {
+      duel.challengerProgress = {
+        ...duel.challengerProgress,
+        finished: true,
+        won: false,
+        stageLabel: 'انتهى وقت الفرصة ⏱️',
+        detailText: 'انتهى وقت الفرصة الإضافي'
+      };
+    }
+    if (!duel.opponentProgress.finished) {
+      duel.opponentProgress = {
+        ...duel.opponentProgress,
+        finished: true,
+        won: false,
+        stageLabel: 'انتهى وقت الفرصة ⏱️',
+        detailText: 'انتهى وقت الفرصة الإضافي'
+      };
+    }
+    const res = resolveDuelWinner(
+      duel.gameId,
+      duel.challengerId,
+      duel.challengerProgress,
+      duel.opponentId,
+      duel.opponentProgress
+    );
+    duel.status = 'finished';
+    duel.winnerId = res.winnerId;
+    duel.winReason = res.reason;
+    if (this.duelSyncRuntime) {
+      this.duelSyncRuntime = { ...this.duelSyncRuntime, phase: 'finished' };
+      duel.syncState = toDuelSyncSnapshot(this.duelSyncRuntime, Date.now());
+    }
+    this.touch();
+    this.broadcastRoom();
+  }
+
   private forfeitLobbyDuelParticipant(leaverId: string): void {
     const duel = this.room.activeDuel;
     if (!duel) return;
     this.clearDuelDisconnectTimer();
+    this.clearLobbyDuelSyncTimers();
     if (duel.status === 'pending') {
+      this.duelSyncRuntime = null;
       this.room.activeDuel = null;
       return;
     }

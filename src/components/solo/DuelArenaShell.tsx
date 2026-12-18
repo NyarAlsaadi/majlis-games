@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { AlertTriangle, HelpCircle, RotateCw, Swords, Trophy, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, HelpCircle, RotateCw, Swords, Timer, Trophy, X } from 'lucide-react';
 import {
   SOLO_GAMES_META,
+  type DuelPacingMode,
   type DuelProgressUpdate,
+  type DuelSubmissionPayload,
+  type DuelSyncSnapshot,
   type SoloGameId,
   type SudokuDifficulty
 } from '../../shared/soloTypes';
@@ -17,14 +20,22 @@ const SUDOKU_DIFF_LABELS: Record<SudokuDifficulty, string> = {
   hard: 'صعب'
 };
 
+const DUEL_MODE_SHORT_BADGE: Record<DuelPacingMode, string> = {
+  INDEPENDENT: 'سباق حر',
+  BUZZ_RACE: 'الجرس ⚡',
+  SYNC_ROUND: 'مؤقت موحّد ⏱️'
+};
+
 interface DuelArenaShellProps {
   gameId: SoloGameId;
+  duelMode?: DuelPacingMode;
   matchSeed: number;
   difficulty?: SudokuDifficulty;
   selectedCategories?: string[];
   totalRounds?: number | null;
   startedAt: number | null;
   status: 'active' | 'finished';
+  myPlayerId?: string;
   myName: string;
   myAvatar: string;
   myProgress: DuelProgressUpdate;
@@ -32,6 +43,8 @@ interface DuelArenaShellProps {
   opponentAvatar: string;
   opponentConnected: boolean;
   opponentProgress: DuelProgressUpdate;
+  syncState?: DuelSyncSnapshot | null;
+  clockOffsetMs?: number;
   winner: 'me' | 'opponent' | 'draw' | null;
   winReason: 'normal' | 'forfeit' | 'draw' | null;
   rematchRequestedByMe?: boolean;
@@ -39,18 +52,23 @@ interface DuelArenaShellProps {
   muted?: boolean;
   onToggleMute?: () => void;
   onProgress: (update: DuelProgressUpdate) => void;
+  onDuelSubmit?: (payload: Omit<DuelSubmissionPayload, 'playerId'>) => void;
+  onDuelAdvanceRound?: (roundSeq: number) => void;
+  onFinishGraceNow?: () => void;
   onRequestRematch: () => void;
   onExit: () => void;
 }
 
 export function DuelArenaShell({
   gameId,
+  duelMode = 'INDEPENDENT',
   matchSeed,
   difficulty = 'medium',
   selectedCategories,
   totalRounds,
   startedAt,
   status,
+  myPlayerId,
   myName,
   myAvatar,
   myProgress,
@@ -58,6 +76,8 @@ export function DuelArenaShell({
   opponentAvatar,
   opponentConnected,
   opponentProgress,
+  syncState = null,
+  clockOffsetMs = 0,
   winner,
   winReason,
   rematchRequestedByMe = false,
@@ -65,13 +85,32 @@ export function DuelArenaShell({
   muted = false,
   onToggleMute,
   onProgress,
+  onDuelSubmit,
+  onDuelAdvanceRound,
+  onFinishGraceNow,
   onRequestRematch,
   onExit
 }: DuelArenaShellProps) {
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [graceSecondsLeft, setGraceSecondsLeft] = useState<number | null>(null);
   useWakeLock(status === 'active');
   const meta = SOLO_GAMES_META.find((g) => g.id === gameId);
   const theme = getSoloStageTheme(gameId);
+
+  const graceEndsAt = syncState?.graceEndsAt ?? null;
+  useEffect(() => {
+    if (status !== 'active' || !graceEndsAt) {
+      setGraceSecondsLeft(null);
+      return;
+    }
+    const update = () => {
+      const left = Math.max(0, Math.ceil((graceEndsAt - (Date.now() + clockOffsetMs)) / 1000));
+      setGraceSecondsLeft(left);
+    };
+    update();
+    const id = setInterval(update, 250);
+    return () => clearInterval(id);
+  }, [clockOffsetMs, graceEndsAt, status]);
 
   const verdictHeading =
     winReason === 'forfeit' && winner === 'me'
@@ -81,6 +120,12 @@ export function DuelArenaShell({
         : winner === 'opponent'
           ? `فاز ${opponentName}!`
           : 'تعادل متكافئ 🤝';
+
+  const graceActive =
+    status === 'active' &&
+    (gameId === 'wordle' || gameId === 'sudoku') &&
+    Boolean(graceEndsAt) &&
+    graceSecondsLeft !== null;
 
   return (
     <div
@@ -95,6 +140,7 @@ export function DuelArenaShell({
             <h1 className="truncate text-sm font-extrabold text-white sm:text-base">
               {meta?.title}
               {gameId === 'sudoku' ? ` · ${SUDOKU_DIFF_LABELS[difficulty]}` : ''}
+              {duelMode !== 'INDEPENDENT' ? ` · ${DUEL_MODE_SHORT_BADGE[duelMode]}` : ''}
             </h1>
             <span className="hidden whitespace-nowrap text-xs font-bold text-slate-400 tabular-nums sm:inline">
               · {myProgress.score.toLocaleString('en-US')} × {opponentProgress.score.toLocaleString('en-US')}
@@ -135,7 +181,7 @@ export function DuelArenaShell({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col gap-2.5 overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-4">
         {/* Clean Live Comparison Strip */}
         <div className="grid shrink-0 grid-cols-2 gap-2.5">
           <div className="flex items-center justify-between rounded-2xl border border-amber-500/30 bg-slate-900/90 px-3 py-2">
@@ -168,6 +214,36 @@ export function DuelArenaShell({
             </span>
           </div>
         </div>
+
+        {/* Wordle 30s / Sudoku 60s Finish Grace Window Banner */}
+        {graceActive && (
+          <div
+            role="status"
+            data-testid="duel-grace-banner"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2 text-xs font-extrabold text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <Timer className="h-4 w-4 shrink-0 text-amber-300" />
+              <span className="tabular-nums">
+                {myProgress.finished
+                  ? `أتممت دورك! متبقٍ ${graceSecondsLeft} ث لإكمال ${opponentName}`
+                  : gameId === 'wordle'
+                    ? `الفرصة الأخيرة! حلّها ${opponentName} — معك ${graceSecondsLeft} ثانية لتكمل`
+                    : `الفرصة الأخيرة! ختمها ${opponentName} — معك ${graceSecondsLeft} ثانية تُكمل`}
+              </span>
+            </div>
+            {!myProgress.finished && onFinishGraceNow && (
+              <button
+                type="button"
+                onClick={onFinishGraceNow}
+                data-testid="duel-grace-finish-now-btn"
+                className="min-h-[30px] shrink-0 whitespace-nowrap rounded-lg border border-amber-400/60 bg-slate-950/90 px-2.5 text-[11px] font-extrabold text-amber-200 hover:bg-amber-500 hover:text-slate-950"
+              >
+                عرض النتيجة الآن
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Disconnect Grace Countdown Warning */}
         {!opponentConnected && status === 'active' && (
@@ -231,8 +307,8 @@ export function DuelArenaShell({
           </div>
         )}
 
-        {/* Waiting Notice when I finished first */}
-        {status === 'active' && myProgress.finished && (
+        {/* Waiting Notice when I finished first (hidden if graceActive banner already explains it) */}
+        {status === 'active' && myProgress.finished && !graceActive && (
           <div className="shrink-0 rounded-2xl border border-sky-500/40 bg-sky-500/15 px-4 py-2.5 text-center text-xs font-extrabold text-sky-200">
             أتممت دورك! بانتظار إكمال خصمك لحسم النتيجة النهائية...
           </div>
@@ -242,7 +318,7 @@ export function DuelArenaShell({
         {status === 'active' && (
           <div className="flex flex-1 min-h-0 flex-col justify-between">
             <LazySoloGameRenderer
-              key={`${gameId}-${matchSeed}-${difficulty}-${totalRounds ?? 'def'}-${(selectedCategories ?? []).join(',')}`}
+              key={`${gameId}-${duelMode}-${matchSeed}-${difficulty}-${totalRounds ?? 'def'}-${(selectedCategories ?? []).join(',')}`}
               gameId={gameId}
               mode="duel"
               matchSeed={matchSeed}
@@ -250,6 +326,13 @@ export function DuelArenaShell({
               selectedCategories={selectedCategories}
               totalRounds={totalRounds}
               duelStartedAt={startedAt}
+              duelMode={duelMode}
+              myPlayerId={myPlayerId}
+              duelSyncState={syncState}
+              clockOffsetMs={clockOffsetMs}
+              duelRivalFinished={opponentProgress.finished}
+              onDuelSubmit={onDuelSubmit}
+              onDuelAdvanceRound={onDuelAdvanceRound}
               onProgress={onProgress}
             />
           </div>

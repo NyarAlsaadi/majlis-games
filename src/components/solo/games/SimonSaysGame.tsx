@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw, Volume2 } from 'lucide-react';
+import { Flag, RotateCcw, Volume2 } from 'lucide-react';
 import {
   generateSimonSequence,
   getSimonTempoMs,
@@ -29,6 +29,13 @@ export function SimonSaysGame({
   const [isPlayingSeq, setIsPlayingSeq] = useState(true);
   const [bestCleared, setBestCleared] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  const onSoloCompleteRef = useRef(onSoloComplete);
+  onSoloCompleteRef.current = onSoloComplete;
 
   const playbackTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const reportedRef = useRef(false);
@@ -73,31 +80,71 @@ export function SimonSaysGame({
     setStepIndex(0);
     setBestCleared(0);
     setFinished(false);
+    setGaveUp(false);
+    setConfirmGiveUp(false);
     reportedRef.current = false;
     playSequence(1);
     return () => clearPlaybackTimers();
   }, [clearPlaybackTimers, matchSeed, playSequence]);
 
+  useEffect(() => {
+    if (!confirmGiveUp) return;
+    const t = setTimeout(() => setConfirmGiveUp(false), 4500);
+    return () => clearTimeout(t);
+  }, [confirmGiveUp]);
+
+  const handleGiveUpOrEnd = () => {
+    if (finished) return;
+    if (mode === 'duel' && !confirmGiveUp) {
+      setConfirmGiveUp(true);
+      return;
+    }
+    clearPlaybackTimers();
+    setActivePad(null);
+    setIsPlayingSeq(false);
+    setConfirmGiveUp(false);
+    setGaveUp(mode === 'duel');
+    setFinished(true);
+    soundFX.playBuzzer();
+    if (mode === 'solo' && !reportedRef.current) {
+      reportedRef.current = true;
+      onSoloCompleteRef.current?.(bestCleared, bestCleared);
+    } else if (mode === 'duel' && !reportedRef.current) {
+      reportedRef.current = true;
+      onProgressRef.current?.({
+        stageLabel: 'انسحب 🏳️',
+        score: bestCleared,
+        finished: true,
+        won: false,
+        gaveUp: true,
+        detailText: `انسحب عند سلسلة ${bestCleared}`
+      });
+    }
+  };
+
   const handlePadTap = (padId: number) => {
     if (isPlayingSeq || finished) return;
     setActivePad(padId);
     soundFX.playSimonTone(SIMON_PADS[padId].freq, 220);
-    setTimeout(() => setActivePad((p) => (p === padId ? null : p)), 180);
+    const tTap = setTimeout(() => setActivePad((p) => (p === padId ? null : p)), 180);
+    playbackTimersRef.current.push(tTap);
 
     const expected = sequence[stepIndex];
     if (padId !== expected) {
+      clearPlaybackTimers();
       soundFX.playBuzzer();
       setFinished(true);
       if (mode === 'solo' && !reportedRef.current) {
         reportedRef.current = true;
-        onSoloComplete?.(bestCleared, bestCleared);
+        onSoloCompleteRef.current?.(bestCleared, bestCleared);
       } else if (mode === 'duel' && !reportedRef.current) {
         reportedRef.current = true;
-        onProgress?.({
+        onProgressRef.current?.({
           stageLabel: `سلسلة ${bestCleared}`,
           score: bestCleared,
           finished: true,
           won: false,
+          gaveUp: false,
           detailText: `أتم تسلسلاً من ${bestCleared} إشارات`
         });
       }
@@ -109,24 +156,26 @@ export function SimonSaysGame({
       const nextBest = round;
       setBestCleared(nextBest);
       if (mode === 'duel') {
-        onProgress?.({
+        onProgressRef.current?.({
           stageLabel: `أتمّ ${nextBest}`,
           score: nextBest,
           finished: false
         });
       }
       if (round >= MAX_SEQUENCE_BUFFER) {
+        clearPlaybackTimers();
         setFinished(true);
         if (mode === 'solo' && !reportedRef.current) {
           reportedRef.current = true;
-          onSoloComplete?.(nextBest, nextBest);
+          onSoloCompleteRef.current?.(nextBest, nextBest);
         } else if (mode === 'duel' && !reportedRef.current) {
           reportedRef.current = true;
-          onProgress?.({
+          onProgressRef.current?.({
             stageLabel: `أتمّ ${nextBest}`,
             score: nextBest,
             finished: true,
-            won: true
+            won: true,
+            gaveUp: false
           });
         }
         return;
@@ -140,12 +189,14 @@ export function SimonSaysGame({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-3.5">
       <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
         <span className="tabular-nums">
           الجولة الحالية: <strong className="text-cyan-400">{round}</strong>
         </span>
-        <span className="tabular-nums">أطول سلسلة: <strong className="text-slate-200">{bestCleared}</strong></span>
+        <span className="tabular-nums">
+          أطول سلسلة: <strong className="text-slate-200">{bestCleared}</strong>
+        </span>
       </div>
 
       <div
@@ -160,7 +211,9 @@ export function SimonSaysGame({
         <Volume2 className="h-4 w-4 shrink-0" />
         <span>
           {finished
-            ? 'انتهى التسلسل عند أول خطأ'
+            ? gaveUp
+              ? 'تم تسجيل الانسحاب'
+              : 'انتهى التسلسل عند أول خطأ'
             : isPlayingSeq
               ? 'شاهد واستمع للتسلسل... (الإدخال مقفل)'
               : `دورك الآن! كرر الإشارات (${stepIndex}/${round})`}
@@ -168,7 +221,7 @@ export function SimonSaysGame({
       </div>
 
       {/* 4 Glowing Simon Pads */}
-      <div className="grid w-full max-w-[320px] grid-cols-2 gap-3 select-none">
+      <div className="grid w-full max-w-[310px] grid-cols-2 gap-3 select-none">
         {SIMON_PADS.map((pad) => {
           const isLit = activePad === pad.id;
           return (
@@ -189,7 +242,27 @@ export function SimonSaysGame({
         })}
       </div>
 
-      {finished && (
+      {!finished ? (
+        <button
+          type="button"
+          onClick={handleGiveUpOrEnd}
+          data-testid="simon-giveup-btn"
+          className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-4 text-xs font-extrabold transition-colors ${
+            confirmGiveUp
+              ? 'border-rose-400 bg-rose-500 text-white'
+              : 'border-slate-700 bg-slate-900/80 text-rose-300/90 hover:border-rose-500/60 hover:text-rose-200'
+          }`}
+        >
+          <Flag className="h-3.5 w-3.5" />
+          <span>
+            {mode === 'duel'
+              ? confirmGiveUp
+                ? 'اضغط للتأكيد والانسحاب'
+                : 'انسحاب 🏳️'
+              : 'إنهاء وعرض النتيجة'}
+          </span>
+        </button>
+      ) : (
         <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-cyan-300">
             سجلت سلسلة من {bestCleared} إشارات متتالية!

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Flag, Lock, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import {
   autoClearPencilNotes,
   generateSudokuPuzzle,
@@ -52,6 +52,7 @@ export function SudokuGame({
   matchSeed,
   difficulty: propDifficulty = 'medium',
   duelStartedAt,
+  duelRivalFinished = false,
   onProgress,
   onSoloComplete,
   onRestartSolo
@@ -103,6 +104,14 @@ export function SudokuGame({
   const [gaveUp, setGaveUp] = useState(false);
   const [confirmSurrender, setConfirmSurrender] = useState(false);
   const [playerSolvedBeforeSurrender, setPlayerSolvedBeforeSurrender] = useState<Set<number> | null>(null);
+
+  const duelStartedAtRef = useRef(duelStartedAt);
+  duelStartedAtRef.current = duelStartedAt;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  const onSoloCompleteRef = useRef(onSoloComplete);
+  onSoloCompleteRef.current = onSoloComplete;
+
   const startTimeRef = useRef<number>(
     duelStartedAt || Date.now() - initialSetup.elapsedMs
   );
@@ -118,9 +127,19 @@ export function SudokuGame({
     setGaveUp(false);
     setConfirmSurrender(false);
     setPlayerSolvedBeforeSurrender(null);
-    startTimeRef.current = duelStartedAt || Date.now() - initialSetup.elapsedMs;
+    startTimeRef.current = duelStartedAtRef.current || Date.now() - initialSetup.elapsedMs;
     reportedRef.current = false;
-  }, [initialSetup, duelStartedAt]);
+  }, [initialSetup]);
+
+  const canRevealSolution = mode === 'solo' || duelRivalFinished;
+
+  // Reveal full solution automatically when rival finishes in 1v1 after surrender
+  useEffect(() => {
+    if (gaveUp && canRevealSolution) {
+      setBoard([...generated.solution]);
+      setNotes(Array.from({ length: 81 }, () => []));
+    }
+  }, [canRevealSolution, gaveUp, generated.solution]);
 
   // Persist Solo Sudoku state cleanly whenever board/notes/mistakes change or every 4s
   const persistAutosave = useCallback(
@@ -149,7 +168,7 @@ export function SudokuGame({
 
   useEffect(() => {
     if (!confirmSurrender) return;
-    const t = setTimeout(() => setConfirmSurrender(false), 5000);
+    const t = setTimeout(() => setConfirmSurrender(false), 4500);
     return () => clearTimeout(t);
   }, [confirmSurrender]);
 
@@ -182,8 +201,13 @@ export function SudokuGame({
     });
     const currentSolved = solvedIndices.size;
     setPlayerSolvedBeforeSurrender(solvedIndices);
-    setBoard([...generated.solution]);
-    setNotes(Array.from({ length: 81 }, () => []));
+
+    // Anti-leak in 1v1: do NOT paint solution onto the board until rival also finishes
+    if (canRevealSolution) {
+      setBoard([...generated.solution]);
+      setNotes(Array.from({ length: 81 }, () => []));
+    }
+
     setSelectedCell(null);
     setConfirmSurrender(false);
     setGaveUp(true);
@@ -194,20 +218,33 @@ export function SudokuGame({
     const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
     if (mode === 'solo' && !reportedRef.current) {
       reportedRef.current = true;
-      onSoloComplete?.(0, 0);
+      onSoloCompleteRef.current?.(0, 0);
     } else if (mode === 'duel' && !reportedRef.current) {
       reportedRef.current = true;
-      onProgress?.({
+      onProgressRef.current?.({
         stageLabel: 'استسلم 🏳️',
         score: currentSolved,
         finished: true,
         won: false,
+        solved: false,
+        mistakes,
+        filledCells: currentSolved,
+        gaveUp: true,
         tieValue: -9999999,
         elapsedMs,
-        detailText: 'استسلم وكشف الحل'
+        detailText: 'استسلم في الجولة'
       });
     }
-  }, [board, confirmSurrender, generated.puzzle, generated.solution, mode, onProgress, onSoloComplete, status]);
+  }, [
+    board,
+    canRevealSolution,
+    confirmSurrender,
+    generated.puzzle,
+    generated.solution,
+    mistakes,
+    mode,
+    status
+  ]);
 
   const relatedCells = useMemo(
     () => (selectedCell !== null ? getRelatedSudokuIndices(selectedCell) : new Set<number>()),
@@ -258,22 +295,36 @@ export function SudokuGame({
         if (nextMistakes >= SUDOKU_MAX_MISTAKES) {
           setStatus('lost');
           if (mode === 'solo') clearSudokuAutosave();
+          const elapsedMs = Math.max(100, Date.now() - startTimeRef.current);
           if (mode === 'solo' && !reportedRef.current) {
             reportedRef.current = true;
-            onSoloComplete?.(solvedCount * 10, 0);
+            onSoloCompleteRef.current?.(solvedCount * 10, 0);
           } else if (mode === 'duel' && !reportedRef.current) {
             reportedRef.current = true;
-            onProgress?.({
+            onProgressRef.current?.({
               stageLabel: '٣ أخطاء ❌',
               score: solvedCount,
               finished: true,
               won: false,
+              solved: false,
+              mistakes: nextMistakes,
+              filledCells: solvedCount,
+              gaveUp: false,
               tieValue: -9999999,
-              elapsedMs: Date.now() - startTimeRef.current
+              elapsedMs
             });
           }
         } else {
           persistAutosave(board, notes, nextMistakes);
+          if (mode === 'duel') {
+            onProgressRef.current?.({
+              stageLabel: `${solvedCount}/${totalMissing}`,
+              score: solvedCount,
+              finished: false,
+              mistakes: nextMistakes,
+              filledCells: solvedCount
+            });
+          }
         }
         return;
       }
@@ -298,14 +349,18 @@ export function SudokuGame({
         const soloScore = Math.max(100, 1000 - mistakes * 120 - Math.floor(elapsedMs / 1000));
         if (mode === 'solo' && !reportedRef.current) {
           reportedRef.current = true;
-          onSoloComplete?.(soloScore, 1);
+          onSoloCompleteRef.current?.(soloScore, 1);
         } else if (mode === 'duel' && !reportedRef.current) {
           reportedRef.current = true;
-          onProgress?.({
+          onProgressRef.current?.({
             stageLabel: 'اكتملت ✓',
             score: totalMissing,
             finished: true,
             won: true,
+            solved: true,
+            mistakes,
+            filledCells: totalMissing,
+            gaveUp: false,
             tieValue: -elapsedMs,
             elapsedMs,
             detailText: `حل الشبكة خلال ${Math.round(elapsedMs / 1000)} ث`
@@ -314,10 +369,12 @@ export function SudokuGame({
       } else {
         persistAutosave(nextBoard, nextNotes, mistakes);
         if (mode === 'duel') {
-          onProgress?.({
+          onProgressRef.current?.({
             stageLabel: `${nextSolved}/${totalMissing}`,
             score: nextSolved,
-            finished: false
+            finished: false,
+            mistakes,
+            filledCells: nextSolved
           });
         }
       }
@@ -328,8 +385,6 @@ export function SudokuGame({
       mistakes,
       mode,
       notes,
-      onProgress,
-      onSoloComplete,
       pencilMode,
       persistAutosave,
       pushHistory,
@@ -392,7 +447,7 @@ export function SudokuGame({
   }, [handleDigitInput, handleErase, status]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-between gap-2.5">
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-between gap-2">
       {/* Status Bar */}
       <div className="flex w-full items-center justify-between gap-2 text-xs font-bold text-slate-400">
         <span className="whitespace-nowrap tabular-nums">
@@ -406,33 +461,25 @@ export function SudokuGame({
             {solvedCount} / {totalMissing}
           </strong>
         </span>
-        {status === 'playing' && (
-          <button
-            type="button"
-            onClick={handleSurrender}
-            data-testid="sudoku-surrender-btn"
-            className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
-              confirmSurrender
-                ? 'border-rose-400 bg-rose-500 text-white'
-                : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-rose-500/60 hover:text-rose-200'
-            }`}
-          >
-            {confirmSurrender ? 'تأكيد الاستسلام؟' : 'استسلام 🏳️'}
-          </button>
+        {mode === 'duel' && status !== 'playing' && !canRevealSolution && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300">
+            <Lock className="h-3 w-3" />
+            <span>الحل محجوب</span>
+          </span>
         )}
       </div>
 
       {/* 9x9 Grid (LTR for canonical Sudoku numbers) */}
       <div
         dir="ltr"
-        className="grid w-full max-w-[335px] sm:max-w-[360px] grid-cols-9 overflow-hidden rounded-2xl border-2 border-slate-500 bg-slate-950 select-none"
+        className="grid w-full max-w-[325px] sm:max-w-[355px] grid-cols-9 overflow-hidden rounded-2xl border-2 border-slate-500 bg-slate-950 select-none"
       >
         {board.map((val, idx) => {
           const r = Math.floor(idx / 9);
           const c = idx % 9;
           const isGiven = generated.puzzle[idx] !== 0;
           const isSurrenderedReveal =
-            gaveUp && !isGiven && !playerSolvedBeforeSurrender?.has(idx);
+            gaveUp && canRevealSolution && !isGiven && !playerSolvedBeforeSurrender?.has(idx);
           const isSelected = selectedCell === idx;
           const isRelated = relatedCells.has(idx);
           const isSameNum = selectedValue > 0 && val === selectedValue;
@@ -464,7 +511,7 @@ export function SudokuGame({
               key={idx}
               type="button"
               onClick={() => status === 'playing' && setSelectedCell(idx)}
-              className={`relative flex aspect-square items-center justify-center text-lg transition-colors focus:outline-none ${borderClasses} ${bgClass} ${textClass}`}
+              className={`relative flex aspect-square items-center justify-center text-base transition-colors focus:outline-none sm:text-lg ${borderClasses} ${bgClass} ${textClass}`}
             >
               {val !== 0 ? (
                 <span className="tabular-nums">{val}</span>
@@ -486,20 +533,22 @@ export function SudokuGame({
       {status !== 'playing' ? (
         <div
           data-testid="sudoku-end-card"
-          className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-center"
+          className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 text-center"
         >
-          <p className={`text-base font-extrabold ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
+          <p className={`text-sm font-extrabold sm:text-base ${status === 'won' ? 'text-emerald-400' : 'text-rose-400'}`}>
             {status === 'won'
               ? 'عبقري! اكتملت شبكة السودوكو بالكامل!'
-              : gaveUp
-                ? 'استسلمت — تم كشف الحل الكامل للشبكة أعلاه'
-                : 'تجاوزت الحد الأقصى (٣ أخطاء) في هذه الشبكة'}
+              : !canRevealSolution
+                ? 'تم تسجيل استسلامك — سيُكشف الحل فور انتهاء خصمك 🔒'
+                : gaveUp
+                  ? 'استسلمت — تم كشف الحل الكامل للشبكة أعلاه'
+                  : 'تجاوزت الحد الأقصى (٣ أخطاء) في هذه الشبكة'}
           </p>
           {mode === 'solo' && onRestartSolo && (
             <button
               type="button"
               onClick={handleClearAndRestart}
-              className="mt-3 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400"
+              className="mt-3 inline-flex min-h-[46px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400"
             >
               <RotateCcw className="h-4 w-4" />
               <span>شبكة جديدة</span>
@@ -507,28 +556,28 @@ export function SudokuGame({
           )}
         </div>
       ) : (
-        <div className="w-full space-y-2">
+        <div className="w-full space-y-1.5">
           {/* Clean Tools Row */}
-          <div className={`mx-auto grid w-full max-w-sm gap-2 ${mode === 'solo' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <div className={`mx-auto grid w-full max-w-sm gap-1.5 ${mode === 'solo' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <button
               type="button"
               onClick={() => setPencilMode((p) => !p)}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-extrabold transition-colors ${
+              className={`flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-extrabold transition-colors ${
                 pencilMode
                   ? 'border-sky-400 bg-sky-500/25 text-sky-200'
                   : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <Pencil className="h-4 w-4" />
+              <Pencil className="h-3.5 w-3.5" />
               <span>ملاحظات {pencilMode ? '✓' : ''}</span>
             </button>
             <button
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              className="flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 text-xs font-extrabold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
             >
-              <Undo2 className="h-4 w-4" />
+              <Undo2 className="h-3.5 w-3.5" />
               <span>تراجع</span>
             </button>
             {mode === 'solo' && (
@@ -536,12 +585,37 @@ export function SudokuGame({
                 type="button"
                 onClick={handleClearAndRestart}
                 data-testid="sudoku-reset-new-btn"
-                className="flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-[11px] font-extrabold text-slate-300 hover:border-amber-400 hover:text-amber-300"
+                className="flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-900/90 px-2 text-[11px] font-extrabold text-slate-300 hover:border-amber-400 hover:text-amber-300"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>مسح والبدء من جديد</span>
+                <span>جديدة</span>
               </button>
             )}
+          </div>
+
+          {/* Always-Reachable 2-Tap Surrender / Reveal Strip Above Keypad */}
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={handleSurrender}
+              data-testid="sudoku-surrender-btn"
+              className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 text-xs font-extrabold transition-colors ${
+                confirmSurrender
+                  ? 'border-rose-400 bg-rose-500 text-white'
+                  : 'border-slate-700 bg-slate-900/80 text-rose-300/90 hover:border-rose-500/60 hover:text-rose-200'
+              }`}
+            >
+              <Flag className="h-3.5 w-3.5" />
+              <span>
+                {confirmSurrender
+                  ? mode === 'duel'
+                    ? 'اضغط للتأكيد والاستسلام'
+                    : 'اضغط للتأكيد وكشف الحل'
+                  : mode === 'duel'
+                    ? 'استسلم في الشبكة 🏳️'
+                    : 'استسلم واكشف الحل 🏳️'}
+              </span>
+            </button>
           </div>
 
           {/* Authentic iOS 3x4 Numeric Keypad */}

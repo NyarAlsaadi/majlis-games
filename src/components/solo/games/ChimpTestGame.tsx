@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Heart, RotateCcw } from 'lucide-react';
+import { Eye, Flag, Heart, RotateCcw } from 'lucide-react';
 import {
   CHIMP_MAX_LEVEL,
   CHIMP_MIN_LEVEL,
@@ -27,7 +27,21 @@ export function ChimpTestGame({
   const [nextExpected, setNextExpected] = useState(1);
   const [clearedValues, setClearedValues] = useState<number[]>([]);
   const [feedback, setFeedback] = useState<'idle' | 'hit' | 'miss' | 'finished'>('idle');
+  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+  const onSoloCompleteRef = useRef(onSoloComplete);
+  onSoloCompleteRef.current = onSoloComplete;
+
   const reportedRef = useRef(false);
+  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
+  const clearScheduledTimers = useCallback(() => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  }, []);
 
   const tiles = useMemo(() => {
     const levelSeed = (matchSeed ^ (level * 7919 + roundNonce * 104729)) >>> 0;
@@ -41,6 +55,7 @@ export function ChimpTestGame({
   }, [tiles]);
 
   useEffect(() => {
+    clearScheduledTimers();
     setLevel(CHIMP_MIN_LEVEL);
     setRoundNonce(0);
     setLives(initialLives);
@@ -49,8 +64,17 @@ export function ChimpTestGame({
     setNextExpected(1);
     setClearedValues([]);
     setFeedback('idle');
+    setConfirmGiveUp(false);
+    setGaveUp(false);
     reportedRef.current = false;
-  }, [initialLives, matchSeed]);
+    return () => clearScheduledTimers();
+  }, [clearScheduledTimers, initialLives, matchSeed]);
+
+  useEffect(() => {
+    if (!confirmGiveUp) return;
+    const t = setTimeout(() => setConfirmGiveUp(false), 4500);
+    return () => clearTimeout(t);
+  }, [confirmGiveUp]);
 
   // Anti-cheat 3.0s hard visibility cap on current round
   useEffect(() => {
@@ -62,24 +86,38 @@ export function ChimpTestGame({
   }, [feedback, level, numbersHidden, roundNonce]);
 
   const finalizeGame = useCallback(
-    (finalBest: number, finalLives: number) => {
+    (finalBest: number, finalLives: number, didGiveUp = false) => {
+      clearScheduledTimers();
       setFeedback('finished');
+      setConfirmGiveUp(false);
+      setGaveUp(didGiveUp);
       if (mode === 'solo' && !reportedRef.current) {
         reportedRef.current = true;
-        onSoloComplete?.(finalBest, finalBest);
+        onSoloCompleteRef.current?.(finalBest, finalBest);
       } else if (mode === 'duel' && !reportedRef.current) {
         reportedRef.current = true;
-        onProgress?.({
-          stageLabel: `المستوى ${finalBest}`,
+        onProgressRef.current?.({
+          stageLabel: didGiveUp ? 'انسحب 🏳️' : `المستوى ${finalBest}`,
           score: finalBest,
           finished: true,
-          won: finalBest >= CHIMP_MAX_LEVEL,
+          won: !didGiveUp && finalBest >= CHIMP_MAX_LEVEL,
+          gaveUp: didGiveUp,
           tieValue: finalLives
         });
       }
     },
-    [mode, onProgress, onSoloComplete]
+    [clearScheduledTimers, mode]
   );
+
+  const handleGiveUpOrEnd = () => {
+    if (feedback === 'finished') return;
+    if (mode === 'duel' && !confirmGiveUp) {
+      setConfirmGiveUp(true);
+      return;
+    }
+    soundFX.playBuzzer();
+    finalizeGame(bestCleared, 0, mode === 'duel');
+  };
 
   const handleCellTap = (cellIdx: number) => {
     if (feedback !== 'idle') return;
@@ -100,7 +138,7 @@ export function ChimpTestGame({
         soundFX.playSuccess();
 
         if (mode === 'duel') {
-          onProgress?.({
+          onProgressRef.current?.({
             stageLabel: `أتمّ ${level} أرقام`,
             score: nextBest,
             finished: false,
@@ -109,11 +147,11 @@ export function ChimpTestGame({
         }
 
         if (level >= CHIMP_MAX_LEVEL) {
-          finalizeGame(nextBest, lives);
+          finalizeGame(nextBest, lives, false);
           return;
         }
         setFeedback('hit');
-        setTimeout(() => {
+        const t = setTimeout(() => {
           setLevel((lv) => lv + 1);
           setRoundNonce((n) => n + 1);
           setNextExpected(1);
@@ -121,6 +159,7 @@ export function ChimpTestGame({
           setNumbersHidden(false);
           setFeedback('idle');
         }, 650);
+        timersRef.current.push(t);
       } else {
         setNextExpected(val + 1);
       }
@@ -132,22 +171,23 @@ export function ChimpTestGame({
       soundFX.playBuzzer();
 
       if (nextLives <= 0) {
-        finalizeGame(bestCleared, 0);
+        finalizeGame(bestCleared, 0, false);
       } else {
         setFeedback('miss');
-        setTimeout(() => {
+        const t = setTimeout(() => {
           setRoundNonce((n) => n + 1);
           setNextExpected(1);
           setClearedValues([]);
           setNumbersHidden(false);
           setFeedback('idle');
         }, 900);
+        timersRef.current.push(t);
       }
     }
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-4">
+    <div className="mx-auto flex w-full max-w-md flex-1 min-h-0 flex-col items-center justify-center gap-3.5">
       <div className="flex w-full items-center justify-between text-xs font-bold text-slate-400">
         <span className="tabular-nums">
           المستوى: <strong className="text-violet-400">{level} أرقام</strong> · أفضل: {bestCleared}
@@ -197,12 +237,34 @@ export function ChimpTestGame({
         })}
       </div>
 
-      {feedback === 'finished' && (
+      {feedback !== 'finished' ? (
+        <button
+          type="button"
+          onClick={handleGiveUpOrEnd}
+          data-testid="chimp-giveup-btn"
+          className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-4 text-xs font-extrabold transition-colors ${
+            confirmGiveUp
+              ? 'border-rose-400 bg-rose-500 text-white'
+              : 'border-slate-700 bg-slate-900/80 text-rose-300/90 hover:border-rose-500/60 hover:text-rose-200'
+          }`}
+        >
+          <Flag className="h-3.5 w-3.5" />
+          <span>
+            {mode === 'duel'
+              ? confirmGiveUp
+                ? 'اضغط للتأكيد والانسحاب'
+                : 'انسحاب 🏳️'
+              : 'إنهاء وعرض النتيجة'}
+          </span>
+        </button>
+      ) : (
         <div className="w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center">
           <p className="text-base font-extrabold text-violet-300">
-            {bestCleared >= CHIMP_MAX_LEVEL
-              ? 'ذاكرة خارقة! أكملت أعلى مستوى (١٢ رقماً)!'
-              : `أحسنت! أعلى مستوى اجتزته: ${bestCleared} أرقام`}
+            {gaveUp
+              ? `انسحبت — أعلى مستوى اجتزته: ${bestCleared} أرقام`
+              : bestCleared >= CHIMP_MAX_LEVEL
+                ? 'ذاكرة خارقة! أكملت أعلى مستوى (١٢ رقماً)!'
+                : `أحسنت! أعلى مستوى اجتزته: ${bestCleared} أرقام`}
           </p>
           {mode === 'solo' && onRestartSolo && (
             <button

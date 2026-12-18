@@ -405,3 +405,318 @@ test('Daily Wordle produces identical deterministic targets per dateKey and spoi
   assert.ok(share.includes('🟩🟩🟩🟩🟩'));
   assert.ok(!share.includes(w1));
 });
+
+test('Stroop deck never renders matching inkColorId and wordColorId', () => {
+  const deck = generateStroopDeck(220, mulberry32(9911));
+  assert.equal(deck.length, 220);
+  for (const card of deck) {
+    assert.notEqual(card.inkColorId, card.wordColorId);
+  }
+});
+
+test('duelSyncEngine handles Host-first and Guest-first flows across BUZZ_RACE, SYNC_ROUND, clues, timeouts, and duplicate/stale guards', async () => {
+  const {
+    advanceToNextDuelRound,
+    checkDuelRoundTimeout,
+    computeGuessPlaceClockClue,
+    createDuelEngineRuntimeState,
+    GUESS_PLACE_CLUE_INTERVAL_MS,
+    processDuelSubmission
+  } = await import('./duelSyncEngine');
+
+  // Progressive GuessPlace clock clues: 0s=1(100), 9s=2(80), 18s=3(60), 27s=4(40), 36s=5(20)
+  const t0 = 1_000_000;
+  assert.deepEqual(computeGuessPlaceClockClue(t0, t0), { unlockedHints: 1, pointsAvailable: 100 });
+  assert.deepEqual(computeGuessPlaceClockClue(t0, t0 + GUESS_PLACE_CLUE_INTERVAL_MS), {
+    unlockedHints: 2,
+    pointsAvailable: 80
+  });
+  assert.deepEqual(computeGuessPlaceClockClue(t0, t0 + GUESS_PLACE_CLUE_INTERVAL_MS * 4), {
+    unlockedHints: 5,
+    pointsAvailable: 20
+  });
+
+  // BUZZ_RACE: Host wrong/pass locks ONLY Host, Guest steals round!
+  let buzz = createDuelEngineRuntimeState({
+    gameId: 'guess_place',
+    duelMode: 'BUZZ_RACE',
+    matchSeed: 4242,
+    playerIds: ['host1', 'guest1'],
+    playerNames: { host1: 'نواف', guest1: 'سعد' },
+    totalRounds: 3,
+    startedAt: t0
+  });
+  assert.equal(buzz.phase, 'active');
+  assert.equal(buzz.roundSeq, 0);
+
+  // Host submits wrong answer -> only Host locked, round remains active
+  const rHostWrong = processDuelSubmission(
+    buzz,
+    { playerId: 'host1', roundSeq: 0, answer: 'خطأ', isCorrect: false, isPass: false, elapsedMs: 3000 },
+    t0 + 3000
+  );
+  assert.equal(rHostWrong.didResolveRound, false);
+  buzz = rHostWrong.nextState;
+  assert.equal(buzz.phase, 'active');
+  assert.deepEqual(buzz.lockedWrongPlayerIds, ['host1']);
+  assert.equal(buzz.resolved, null);
+
+  // Host rapid double-submit -> ignored idempotently
+  const rHostDup = processDuelSubmission(
+    buzz,
+    { playerId: 'host1', roundSeq: 0, answer: 'ثانية', isCorrect: true, isPass: false, elapsedMs: 3500 },
+    t0 + 3500
+  );
+  assert.equal(rHostDup.ignoredReason, 'duplicate_submission');
+
+  // Guest steals round on 2nd clue tier (+80 pts)
+  const rGuestSteal = processDuelSubmission(
+    buzz,
+    {
+      playerId: 'guest1',
+      roundSeq: 0,
+      answer: buzz.questionMetaList[0].correctAnswer,
+      isCorrect: true,
+      isPass: false,
+      elapsedMs: 10_000
+    },
+    t0 + 10_000
+  );
+  assert.equal(rGuestSteal.didResolveRound, true);
+  buzz = rGuestSteal.nextState;
+  assert.equal(buzz.phase, 'round_resolved');
+  assert.equal(buzz.resolved?.winnerPlayerId, 'guest1');
+  assert.equal(buzz.scores.guest1, 80);
+  assert.equal(buzz.scores.host1, 0);
+
+  // Stale roundSeq ignored
+  const rStale = processDuelSubmission(
+    buzz,
+    { playerId: 'host1', roundSeq: 99, answer: 'x', isCorrect: true, isPass: false, elapsedMs: 100 },
+    t0 + 11_000
+  );
+  assert.ok(rStale.ignoredReason);
+
+  // Advance to round 1 & test timeout resolution
+  const adv1 = advanceToNextDuelRound(buzz, t0 + 13_000);
+  assert.equal(adv1.didFinishMatch, false);
+  buzz = adv1.nextState;
+  assert.equal(buzz.roundSeq, 1);
+  assert.equal(buzz.phase, 'active');
+
+  const toRes = checkDuelRoundTimeout(buzz, (buzz.roundEndsAt ?? t0) + 100);
+  assert.equal(toRes.didResolveRound, true);
+  assert.equal(toRes.nextState.resolved?.reason, 'timeout');
+
+  // SYNC_ROUND in Fact or Rumor: Host-first waits for Guest before resolving & revealing
+  let syncState = createDuelEngineRuntimeState({
+    gameId: 'fact_or_rumor',
+    duelMode: 'SYNC_ROUND',
+    matchSeed: 7777,
+    playerIds: ['host1', 'guest1'],
+    playerNames: { host1: 'نواف', guest1: 'سعد' },
+    totalRounds: 2,
+    startedAt: t0
+  });
+  const q0Bool = Boolean(syncState.questionMetaList[0].correctBool);
+  const sHost = processDuelSubmission(
+    syncState,
+    { playerId: 'host1', roundSeq: 0, answer: q0Bool, isCorrect: true, isPass: false, elapsedMs: 1800 },
+    t0 + 1800
+  );
+  assert.equal(sHost.didResolveRound, false);
+  syncState = sHost.nextState;
+  assert.equal(syncState.phase, 'active');
+  assert.equal(syncState.resolved, null);
+
+  // Guest passes -> now both resolved, Host wins round & answer revealed
+  const sGuestPass = processDuelSubmission(
+    syncState,
+    { playerId: 'guest1', roundSeq: 0, answer: null, isCorrect: false, isPass: true, elapsedMs: 2500 },
+    t0 + 2500
+  );
+  assert.equal(sGuestPass.didResolveRound, true);
+  assert.equal(sGuestPass.nextState.phase, 'round_resolved');
+  assert.equal(sGuestPass.nextState.resolved?.winnerPlayerId, 'host1');
+  assert.equal(sGuestPass.nextState.resolved?.submissions.guest1.isPass, true);
+});
+
+test('HostGameEngine coordinates dual-client BUZZ_RACE (Host-first & Guest-first), Wordle 30s grace, Sudoku 60s grace, and atomic rematch', async () => {
+  const { HostGameEngine } = await import('./hostEngine');
+  const engine = new HostGameEngine(
+    {
+      roomCode: 'SYNC',
+      hostId: 'h1',
+      hostPeerId: 'peer-h1',
+      hostName: 'الهوست',
+      hostAvatar: '🦁',
+      flashDelayMs: 0
+    },
+    {
+      sendToPlayer: () => {},
+      onHistorySync: () => {}
+    }
+  );
+  const joinRes = engine.handleJoin('peer-g1', 'الضيف', '🦅');
+  assert.equal(joinRes.ok, true);
+  const g1Id = joinRes.snapshot!.myPlayerId;
+
+  // 1) Guest-first win in BUZZ_RACE Millionaire (2 rounds)
+  engine.handleAction('h1', 'duel:create', {
+    gameId: 'millionaire',
+    duelMode: 'BUZZ_RACE',
+    opponentId: g1Id,
+    totalRounds: 2
+  });
+  let snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.duelMode, 'BUZZ_RACE');
+
+  engine.handleAction(g1Id, 'duel:accept', {});
+  snap = engine.buildSnapshot(g1Id);
+  assert.equal(snap.activeDuel?.status, 'active');
+  assert.equal(snap.activeDuel?.syncState?.roundSeq, 0);
+
+  // Guest answers round 0 correctly via duel:submit (we inspect runtime meta via private field or send known payload)
+  const syncRuntime = (engine as unknown as {
+    duelSyncRuntime: { questionMetaList: Array<{ correctIndex?: number }> } | null;
+  }).duelSyncRuntime;
+  assert.ok(syncRuntime);
+  const r0Idx = syncRuntime.questionMetaList[0].correctIndex!;
+  const r1Idx = syncRuntime.questionMetaList[1].correctIndex!;
+
+  engine.handleAction(g1Id, 'duel:submit', {
+    roundSeq: 0,
+    answer: r0Idx,
+    isCorrect: true,
+    isPass: false,
+    elapsedMs: 1200
+  });
+  snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.syncState?.phase, 'round_resolved');
+  assert.equal(snap.activeDuel?.syncState?.resolved?.winnerPlayerId, g1Id);
+
+  // Advance to round 1 -> Host answers first
+  engine.handleAction(g1Id, 'duel:advance', { roundSeq: 0 });
+  snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.syncState?.roundSeq, 1);
+
+  engine.handleAction('h1', 'duel:submit', {
+    roundSeq: 1,
+    answer: r1Idx,
+    isCorrect: true,
+    isPass: false,
+    elapsedMs: 900
+  });
+  snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.syncState?.resolved?.winnerPlayerId, 'h1');
+
+  // Advance after final question -> finished cleanly with higher Millionaire score winning
+  engine.handleAction('h1', 'duel:advance', { roundSeq: 1 });
+  snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.status, 'finished');
+  assert.equal(snap.activeDuel?.winnerId, 'h1');
+
+  // Atomic rematch resets syncState cleanly
+  engine.handleAction('h1', 'duel:rematch', {});
+  snap = engine.buildSnapshot(g1Id);
+  assert.equal(snap.activeDuel?.status, 'active');
+  assert.equal(snap.activeDuel?.syncState?.roundSeq, 0);
+  assert.equal(snap.activeDuel?.syncState?.scores[g1Id], 0);
+
+  // Close active duel before starting Wordle 30s Grace Window test
+  engine.handleAction('h1', 'duel:close', {});
+
+  // 2) Wordle 30s Grace Window & Grace Finish Now
+  engine.handleAction('h1', 'duel:create', { gameId: 'wordle', opponentId: g1Id });
+  engine.handleAction(g1Id, 'duel:accept', {});
+  engine.handleAction('h1', 'duel:progress', {
+    progress: {
+      stageLabel: 'فاز (٣/٦)',
+      score: 400,
+      finished: true,
+      won: true,
+      solved: true,
+      attempts: 3,
+      elapsedMs: 14000
+    }
+  });
+  snap = engine.buildSnapshot(g1Id);
+  assert.equal(snap.activeDuel?.status, 'active');
+  assert.ok(snap.activeDuel?.syncState?.graceEndsAt);
+  const graceDelta =
+    (snap.activeDuel!.syncState!.graceEndsAt ?? 0) - (snap.activeDuel!.syncState!.graceStartedAt ?? 0);
+  assert.equal(graceDelta, 30_000);
+
+  engine.handleAction(g1Id, 'duel:grace_finish', {});
+  snap = engine.buildSnapshot(g1Id);
+  assert.equal(snap.activeDuel?.status, 'finished');
+  assert.equal(snap.activeDuel?.winnerId, 'h1');
+
+  // 3) Sudoku 60s Grace Window + Mistakes/Solved Tiebreaker
+  engine.handleAction('h1', 'duel:create', { gameId: 'sudoku', difficulty: 'easy', opponentId: g1Id });
+  engine.handleAction(g1Id, 'duel:accept', {});
+  engine.handleAction(g1Id, 'duel:progress', {
+    progress: {
+      stageLabel: 'اكتملت ✓',
+      score: 36,
+      finished: true,
+      won: true,
+      solved: true,
+      mistakes: 1,
+      filledCells: 36,
+      elapsedMs: 45000
+    }
+  });
+  snap = engine.buildSnapshot('h1');
+  assert.ok(snap.activeDuel?.syncState?.graceEndsAt);
+  const sudokuDelta =
+    (snap.activeDuel!.syncState!.graceEndsAt ?? 0) - (snap.activeDuel!.syncState!.graceStartedAt ?? 0);
+  assert.equal(sudokuDelta, 60_000);
+
+  engine.handleAction('h1', 'duel:progress', {
+    progress: {
+      stageLabel: 'اكتملت ✓',
+      score: 36,
+      finished: true,
+      won: true,
+      solved: true,
+      mistakes: 0,
+      filledCells: 36,
+      elapsedMs: 55000
+    }
+  });
+  snap = engine.buildSnapshot('h1');
+  assert.equal(snap.activeDuel?.status, 'finished');
+  // Fewer mistakes (0 vs 1) wins Sudoku tiebreaker!
+  assert.equal(snap.activeDuel?.winnerId, 'h1');
+});
+
+test('resolveDuelWinner handles gaveUp forfeits cleanly in ChimpTest, SimonSays, and StroopEffect', () => {
+  const chimpForfeit = resolveDuelWinner(
+    'chimp_test',
+    'p1',
+    { stageLabel: 'انسحب 🏳️', score: 9, finished: true, won: false, gaveUp: true },
+    'p2',
+    { stageLabel: 'المستوى 6', score: 6, finished: true, won: false, gaveUp: false }
+  );
+  assert.deepEqual(chimpForfeit, { winnerId: 'p2', reason: 'forfeit' });
+
+  const simonBothGiveUp = resolveDuelWinner(
+    'simon_says',
+    'p1',
+    { stageLabel: 'انسحب 🏳️', score: 5, finished: true, won: false, gaveUp: true },
+    'p2',
+    { stageLabel: 'انسحب 🏳️', score: 8, finished: true, won: false, gaveUp: true }
+  );
+  assert.deepEqual(simonBothGiveUp, { winnerId: 'p2', reason: 'normal' });
+
+  const stroopForfeit = resolveDuelWinner(
+    'stroop',
+    'p1',
+    { stageLabel: '١٠ إجابة صحيحة', score: 100, finished: true },
+    'p2',
+    { stageLabel: 'انسحب 🏳️', score: 140, finished: true, gaveUp: true }
+  );
+  assert.deepEqual(stroopForfeit, { winnerId: 'p1', reason: 'forfeit' });
+});
+
