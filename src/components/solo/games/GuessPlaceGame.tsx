@@ -35,13 +35,21 @@ export function GuessPlaceGame({
   mode,
   matchSeed,
   selectedCategories,
+  totalRounds,
   duelStartedAt,
   onProgress,
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
   const activeCategoryId = selectedCategories?.[0] || 'all';
-  const deckSize = mode === 'duel' ? GUESS_PLACE_DUEL_ROUNDS : 10;
+  const deckSize =
+    totalRounds === null
+      ? 30
+      : typeof totalRounds === 'number' && totalRounds > 0
+        ? totalRounds
+        : mode === 'duel'
+          ? GUESS_PLACE_DUEL_ROUNDS
+          : 10;
   const deck = useMemo(
     () => buildGuessPlaceDeck(mulberry32(matchSeed), deckSize, selectedCategories),
     [deckSize, matchSeed, selectedCategories]
@@ -75,7 +83,7 @@ export function GuessPlaceGame({
     setFinished(false);
     startTimeRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
-  }, [duelStartedAt, matchSeed, selectedCategories]);
+  }, [duelStartedAt, matchSeed, selectedCategories, totalRounds]);
 
   const currentPlace = deck[roundIdx];
   const suggestions = useMemo(

@@ -15,12 +15,20 @@ export function FactOrRumorGame({
   mode,
   matchSeed,
   selectedCategories,
+  totalRounds,
   duelStartedAt,
   onProgress,
   onSoloComplete,
   onRestartSolo
 }: SoloGameComponentProps) {
-  const deckSize = mode === 'duel' ? FACT_OR_RUMOR_DUEL_COUNT : 60;
+  const deckSize =
+    totalRounds === null
+      ? 60
+      : typeof totalRounds === 'number' && totalRounds > 0
+        ? totalRounds
+        : mode === 'duel'
+          ? FACT_OR_RUMOR_DUEL_COUNT
+          : 60;
   const deck = useMemo(
     () => buildFactOrRumorDeck(mulberry32(matchSeed), deckSize, selectedCategories),
     [deckSize, matchSeed, selectedCategories]
@@ -53,7 +61,7 @@ export function FactOrRumorGame({
     setFinished(false);
     startRef.current = duelStartedAt || Date.now();
     reportedRef.current = false;
-  }, [duelStartedAt, matchSeed, selectedCategories]);
+  }, [duelStartedAt, matchSeed, selectedCategories, totalRounds]);
 
   const currentItem = deck[idx];
 
@@ -152,7 +160,9 @@ export function FactOrRumorGame({
         <span className="tabular-nums">
           {mode === 'duel'
             ? `العبارة ${idx + 1} / ${deck.length}`
-            : `سؤال #${idx + 1}`}
+            : typeof totalRounds === 'number' && totalRounds > 0
+              ? `سؤال ${idx + 1} / ${deck.length}`
+              : `سؤال #${idx + 1} • ♾️`}
           {' · '}
           <span className="text-fuchsia-300">{currentItem.topic}</span>
         </span>

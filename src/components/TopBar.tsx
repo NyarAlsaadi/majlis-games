@@ -109,7 +109,9 @@ export function TopBar({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums text-amber-400">
-                  الجولة {room.currentRound} من {room.totalRounds}
+                  {room.totalRounds === null
+                    ? `الجولة ${room.currentRound} • ♾️`
+                    : `الجولة ${room.currentRound} من ${room.totalRounds}`}
                 </span>
               </>
             )}

@@ -27,7 +27,7 @@ import { TopBar } from './components/TopBar';
 import { TimerBar } from './components/TimerBar';
 import { SubmissionProgressPill } from './components/SubmissionProgressPill';
 import { LandingScreen } from './components/LandingScreen';
-import { LobbyView } from './components/LobbyView';
+import { LobbyView, type LobbyFilterTab } from './components/LobbyView';
 import { HowToPlayView } from './components/HowToPlayView';
 import { HostAdminModal } from './components/HostAdminModal';
 import { RulesModal } from './components/RulesModal';
@@ -36,7 +36,9 @@ import { SoloSuiteOverlay } from './components/solo/SoloSuiteOverlay';
 import { DuelArenaShell } from './components/solo/DuelArenaShell';
 import { GamePreviewModal } from './components/GamePreviewModal';
 import { GameCatalogBrowser } from './components/GameCatalogBrowser';
-import type { CatalogFilterTab, CatalogGameEntry } from './data/gamesCatalog';
+import type { CatalogFilterTab, CatalogGameEntry, PlayerCountFilter } from './data/gamesCatalog';
+import { loadRoundPreference, resolveTotalRounds } from './utils/roundConfig';
+import { loadViewMemory, restoreScrollPosition, saveViewMemory } from './utils/viewScrollMemory';
 
 const PhotographerGame = lazy(() =>
   import('./components/games/PhotographerGame').then((m) => ({ default: m.PhotographerGame }))
@@ -94,7 +96,25 @@ export default function App() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [savedProfile, setSavedProfile] = useState<SavedPlayerProfile>(() => loadPlayerProfile());
   const [recentSession, setRecentSession] = useState<StoredSession | null>(() => loadSession());
-  const [catalogCategory, setCatalogCategory] = useState<CatalogFilterTab>('all');
+  const [catalogCategory, setCatalogCategory] = useState<CatalogFilterTab>(() => {
+    const mem = loadViewMemory('HOME_CATALOG');
+    return (mem?.categoryFilter as CatalogFilterTab) || 'all';
+  });
+  const [catalogSearch, setCatalogSearch] = useState<string>(
+    () => loadViewMemory('HOME_CATALOG')?.searchQuery ?? ''
+  );
+  const [catalogPlayerFilter, setCatalogPlayerFilter] = useState<PlayerCountFilter>(() => {
+    const mem = loadViewMemory('HOME_CATALOG')?.playerFilter;
+    return (mem as PlayerCountFilter) || 'any';
+  });
+  const [lobbyFilter, setLobbyFilter] = useState<LobbyFilterTab>(() => {
+    const mem = loadViewMemory('LOBBY');
+    return (mem?.categoryFilter as LobbyFilterTab) || 'all';
+  });
+  const [lobbyCatalogSearch, setLobbyCatalogSearch] = useState('');
+  const [lobbyCatalogCategory, setLobbyCatalogCategory] = useState<CatalogFilterTab>('all');
+  const [lobbyCatalogPlayerFilter, setLobbyCatalogPlayerFilter] = useState<PlayerCountFilter>('any');
+  const [highlightedGameId, setHighlightedGameId] = useState<string | null>(null);
   const [previewGame, setPreviewGame] = useState<CatalogGameEntry | null>(null);
   const [lobbyCatalogOpen, setLobbyCatalogOpen] = useState(false);
   const [preselectedGameId, setPreselectedGameId] = useState<GameId | null>(null);
@@ -112,6 +132,18 @@ export default function App() {
   const gavelTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const timerNoticeRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lobbyCatalogModalRef = useRef<HTMLDivElement | null>(null);
+  const prevViewRef = useRef<'home' | 'solo' | 'lobby' | 'party_stage' | 'podium'>('home');
+
+  const triggerReturnHighlight = useCallback((gameId?: string | null) => {
+    if (!gameId) return;
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    setHighlightedGameId(gameId);
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedGameId(null);
+    }, 1250);
+  }, []);
 
   const triggerShake = useCallback(() => {
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
@@ -365,12 +397,75 @@ export default function App() {
   );
   useWakeLock(wakeLockActive);
 
-  // Scroll to top when entering a room (Lobby / Game) so Spotlight & Room Code are immediately visible
+  // Cleanup return highlight timer on unmount
   useEffect(() => {
-    if (room?.roomCode && typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  // Smart view-transition scroll & filter restoration (Home Catalog & Lobby)
+  const currentView: 'home' | 'solo' | 'lobby' | 'party_stage' | 'podium' = !room
+    ? soloOverlay
+      ? 'solo'
+      : 'home'
+    : room.status === 'lobby'
+      ? 'lobby'
+      : room.status === 'podium'
+        ? 'podium'
+        : 'party_stage';
+
+  useEffect(() => {
+    const prev = prevViewRef.current;
+    prevViewRef.current = currentView;
+    if (prev === currentView || typeof window === 'undefined') return;
+
+    if (currentView === 'solo' || currentView === 'party_stage' || currentView === 'podium') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      return;
     }
-  }, [room?.roomCode]);
+
+    if (currentView === 'home' && prev === 'solo') {
+      const mem = loadViewMemory('HOME_CATALOG');
+      if (mem) {
+        if (typeof mem.searchQuery === 'string') setCatalogSearch(mem.searchQuery);
+        if (mem.categoryFilter) setCatalogCategory(mem.categoryFilter as CatalogFilterTab);
+        if (mem.playerFilter) setCatalogPlayerFilter(mem.playerFilter as PlayerCountFilter);
+        triggerReturnHighlight(mem.lastGameId);
+        return restoreScrollPosition(mem.scrollY);
+      }
+      return;
+    }
+
+    if (currentView === 'lobby' && (prev === 'party_stage' || prev === 'podium')) {
+      const mem = loadViewMemory('LOBBY');
+      if (mem) {
+        if (mem.categoryFilter) setLobbyFilter(mem.categoryFilter as LobbyFilterTab);
+        triggerReturnHighlight(mem.lastGameId);
+        if (mem.lobbyCatalogOpen) {
+          setLobbyCatalogOpen(true);
+          const cancelWin = restoreScrollPosition(mem.scrollY);
+          const modalScrollY = mem.lobbyCatalogScrollTop ?? 0;
+          const modalTimer = window.setTimeout(() => {
+            if (lobbyCatalogModalRef.current) {
+              lobbyCatalogModalRef.current.scrollTo({
+                top: modalScrollY,
+                behavior: 'instant' as ScrollBehavior
+              });
+            }
+          }, 80);
+          return () => {
+            cancelWin();
+            window.clearTimeout(modalTimer);
+          };
+        }
+        return restoreScrollPosition(mem.scrollY);
+      }
+      return;
+    }
+
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [currentView, triggerReturnHighlight]);
 
   // Clear game-specific modals/banners when returning to lobby
   useEffect(() => {
@@ -571,10 +666,37 @@ export default function App() {
     setError(null);
   };
 
+  const captureHomeMemory = useCallback(
+    (lastGameId?: string) => {
+      saveViewMemory('HOME_CATALOG', {
+        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        searchQuery: catalogSearch,
+        categoryFilter: catalogCategory,
+        playerFilter: catalogPlayerFilter,
+        lastGameId
+      });
+    },
+    [catalogCategory, catalogPlayerFilter, catalogSearch]
+  );
+
+  const captureLobbyMemory = useCallback(
+    (lastGameId?: string) => {
+      saveViewMemory('LOBBY', {
+        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        categoryFilter: lobbyFilter,
+        lobbyCatalogOpen,
+        lobbyCatalogScrollTop: lobbyCatalogModalRef.current?.scrollTop ?? 0,
+        lastGameId
+      });
+    },
+    [lobbyCatalogOpen, lobbyFilter]
+  );
+
   const handleStartGame = async (gameId: GameId) => {
     const client = peerClientRef.current;
     if (!client) return;
     setError(null);
+    captureLobbyMemory(gameId);
     try {
       await preloadPartyGameData(gameId);
     } catch {
@@ -582,9 +704,15 @@ export default function App() {
       soundFX.playAlert();
       return;
     }
+    const connectedCount =
+      room?.players.filter((p) => p.connected).length || room?.players.length || 4;
+    const savedPref = loadRoundPreference(gameId, connectedCount, 'party');
+    const resolvedRounds = resolveTotalRounds(gameId, savedPref, connectedCount, 'party');
     const res = await client.emitPromise('game:start', {
       gameId,
-      playedHistory: loadPlayedHistory()
+      playedHistory: loadPlayedHistory(),
+      roundMode: savedPref.mode,
+      totalRounds: resolvedRounds
     });
     if (!res?.ok) {
       setError(res?.error || 'تعذر بدء اللعبة');
@@ -768,6 +896,15 @@ export default function App() {
   const isPartyActiveStage = Boolean(
     room && (room.status === 'how_to_play' || room.status === 'playing')
   );
+  const isRoundEndPhase = Boolean(
+    room &&
+      room.status === 'playing' &&
+      room.gameState &&
+      'phase' in room.gameState &&
+      (room.gameState.phase === 'round_result' ||
+        room.gameState.phase === 'reveal' ||
+        room.gameState.phase === 'exploded')
+  );
   const isDedicatedStage = Boolean((!room && soloOverlay) || isLobbyDuelParticipant || isPartyActiveStage);
   const partyTheme = getPartyStageTheme(room?.selectedGameId ?? null);
   const myScore = room?.players.find((p) => p.id === room.myPlayerId)?.score ?? 0;
@@ -868,18 +1005,32 @@ export default function App() {
           savedProfile={savedProfile}
           recentSession={recentSession}
           catalogCategory={catalogCategory}
+          catalogSearch={catalogSearch}
+          catalogPlayerFilter={catalogPlayerFilter}
+          highlightedGameId={highlightedGameId}
           joinInputFocusTick={joinFocusTick}
           bookmarkedGameId={bookmarkedGameId}
           onSaveProfile={handleSaveProfile}
           onCatalogCategoryChange={setCatalogCategory}
+          onCatalogSearchChange={setCatalogSearch}
+          onCatalogPlayerFilterChange={setCatalogPlayerFilter}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onReconnectSession={handleReconnectSession}
           onDismissSession={handleDismissSession}
           onSelectCatalogGame={(game) => setPreviewGame(game)}
-          onOpenSolo={(gameId) => setSoloOverlay({ view: 'solo', gameId })}
-          onOpenDuelCreate={(gameId) => setSoloOverlay({ view: 'duel_create', gameId })}
-          onOpenDuelJoin={() => setSoloOverlay({ view: 'duel_join', gameId: 'wordle' })}
+          onOpenSolo={(gameId) => {
+            captureHomeMemory(gameId);
+            setSoloOverlay({ view: 'solo', gameId });
+          }}
+          onOpenDuelCreate={(gameId) => {
+            captureHomeMemory(gameId);
+            setSoloOverlay({ view: 'duel_create', gameId });
+          }}
+          onOpenDuelJoin={() => {
+            captureHomeMemory();
+            setSoloOverlay({ view: 'duel_join', gameId: 'wordle' });
+          }}
           onExploreSolo={() => scrollToCatalog('solo_1v1')}
           canInstallApp={pwaState.canInstallApp}
           onInstallApp={() => {
@@ -917,6 +1068,7 @@ export default function App() {
               matchSeed={duel.matchSeed}
               difficulty={duel.difficulty || 'medium'}
               selectedCategories={duel.selectedCategories}
+              totalRounds={duel.totalRounds}
               startedAt={duel.startedAt ?? null}
               status={duel.status === 'finished' ? 'finished' : 'active'}
               myName={iAmChallenger ? duel.challengerName : duel.opponentName}
@@ -951,22 +1103,23 @@ export default function App() {
             room={room}
             error={error}
             preselectedGameId={preselectedGameId}
+            activeFilter={lobbyFilter}
+            onActiveFilterChange={setLobbyFilter}
+            highlightedGameId={highlightedGameId}
             onClearPreselectedGame={() => setPreselectedGameId(null)}
             onPreviewGame={(entry) => setPreviewGame(entry)}
             onOpenCatalogBrowser={() => setLobbyCatalogOpen(true)}
-            onSetRounds={(rounds) =>
-              peerClientRef.current?.emit('room:set_rounds', { totalRounds: rounds })
-            }
             onSetPhotographerMode={(mode) =>
               peerClientRef.current?.emit('room:set_photographer_mode', { mode })
             }
             onStartGame={handleStartGame}
-            onCreateDuel={(gameId, opponentId, difficulty, selectedCategories) => {
+            onCreateDuel={(gameId, opponentId, difficulty, selectedCategories, totalRounds) => {
               void emitPromise('duel:create', {
                 gameId,
                 opponentId,
                 difficulty,
-                selectedCategories
+                selectedCategories,
+                totalRounds
               }).then((res) => {
                 if (!res?.ok && res?.error) setError(res.error);
               });
@@ -995,7 +1148,7 @@ export default function App() {
                 </span>
                 {room.status === 'playing' && (
                   <span className="whitespace-nowrap text-xs font-bold text-slate-400 tabular-nums">
-                    · ج {room.currentRound}/{room.totalRounds} ·{' '}
+                    · ج {room.currentRound}/{room.totalRounds === null ? '♾️' : room.totalRounds} ·{' '}
                     <strong className="text-amber-400">{myScore}</strong>
                   </span>
                 )}
@@ -1058,6 +1211,9 @@ export default function App() {
               onSkip={() => peerClientRef.current?.emit('how_to_play:skip')}
               onSetGameCategories={(gameId, categories) =>
                 peerClientRef.current?.emit('room:set_game_categories', { gameId, categories })
+              }
+              onSetRounds={(mode, totalRounds) =>
+                peerClientRef.current?.emit('room:set_rounds', { mode, totalRounds })
               }
               onSkipAwayPlayer={(targetPlayerId) =>
                 peerClientRef.current?.emit('host:skip_away_step', { targetPlayerId })
@@ -1356,6 +1512,19 @@ export default function App() {
               />
             )}
           </Suspense>
+
+          {isRoundEndPhase && room.hostId === room.myPlayerId && (
+            <div className="mx-auto flex max-w-md justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => peerClientRef.current?.emit('host:finish_to_podium')}
+                data-testid="round-end-finish-podium-btn"
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/15 px-5 text-sm font-extrabold text-emerald-200 transition-colors hover:bg-emerald-500 hover:text-slate-950"
+              >
+                <span>إنهاء اللعبة وإعلان النتائج 🏁</span>
+              </button>
+            </div>
+          )}
         </main>
           )}
         </div>
@@ -1399,10 +1568,9 @@ export default function App() {
             peerClientRef.current?.emit('session:toggle_cup', { enabled })
           }
           onResetSessionCup={() => peerClientRef.current?.emit('session:reset_cup')}
+          onFinishToPodium={() => peerClientRef.current?.emit('host:finish_to_podium')}
+          onResetRoleRotation={() => peerClientRef.current?.emit('host:reset_role_rotation')}
           onEndGame={() => peerClientRef.current?.emit('host:end_game')}
-          onSetRounds={(totalRounds) =>
-            peerClientRef.current?.emit('room:set_rounds', { totalRounds })
-          }
         />
       )}
 
@@ -1425,6 +1593,7 @@ export default function App() {
           onClick={() => setLobbyCatalogOpen(false)}
         >
           <div
+            ref={lobbyCatalogModalRef}
             className="animate-pop-in relative max-h-[90dvh] w-full max-w-5xl overflow-y-auto rounded-3xl border border-slate-800 bg-[#0f172a]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1440,6 +1609,13 @@ export default function App() {
             <GameCatalogBrowser
               context="lobby"
               soloStats={soloStats}
+              searchQuery={lobbyCatalogSearch}
+              onSearchQueryChange={setLobbyCatalogSearch}
+              categoryFilter={lobbyCatalogCategory}
+              onCategoryFilterChange={setLobbyCatalogCategory}
+              playerFilter={lobbyCatalogPlayerFilter}
+              onPlayerFilterChange={setLobbyCatalogPlayerFilter}
+              highlightGameId={highlightedGameId}
               isHost={room.hostId === room.myPlayerId}
               roomPlayerCount={room.players.length}
               onSelectGame={(entry) => setPreviewGame(entry)}
@@ -1465,12 +1641,20 @@ export default function App() {
         onSaveProfile={handleSaveProfile}
         onPlaySolo={
           !room
-            ? (gameId) => setSoloOverlay({ view: 'solo', gameId })
+            ? (gameId) => {
+                captureHomeMemory(gameId);
+                setPreviewGame(null);
+                setSoloOverlay({ view: 'solo', gameId });
+              }
             : undefined
         }
         onChallengeDuel={
           !room
-            ? (gameId) => setSoloOverlay({ view: 'duel_create', gameId })
+            ? (gameId) => {
+                captureHomeMemory(gameId);
+                setPreviewGame(null);
+                setSoloOverlay({ view: 'duel_create', gameId });
+              }
             : undefined
         }
         onCreateRoomForGame={(gameId, name, avatar) => {

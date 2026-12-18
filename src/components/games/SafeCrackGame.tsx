@@ -238,7 +238,7 @@ export function SafeCrackGame({
             onClick={onNextPhase}
             className="flex min-h-[50px] w-full items-center justify-center whitespace-nowrap rounded-xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-slate-950 hover:bg-amber-400"
           >
-            {room.currentRound >= room.totalRounds
+            {room.totalRounds !== null && room.currentRound >= room.totalRounds
               ? 'عرض النتائج النهائية 🏆'
               : 'الجولة التالية ➡️'}
           </button>

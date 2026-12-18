@@ -46,22 +46,35 @@ import {
   MILLIONAIRE_PACKS
 } from '../shared/categoryPacks';
 import { CategorySelectorChips } from './ui/CategorySelectorChips';
+import { RoundConfigControl } from './RoundConfigControl';
+import {
+  isRoundConfigSupportedForSolo,
+  loadRoundPreference,
+  resolveTotalRounds,
+  saveRoundPreference,
+  type StoredRoundPreference
+} from '../utils/roundConfig';
 import { DeveloperCredit } from './DeveloperCredit';
+
+export type LobbyFilterTab = 'all' | LobbyCategoryGroup;
 
 interface LobbyViewProps {
   room: RoomClientSnapshot;
   preselectedGameId?: GameId | null;
+  activeFilter?: LobbyFilterTab;
+  onActiveFilterChange?: (next: LobbyFilterTab) => void;
+  highlightedGameId?: string | null;
   onClearPreselectedGame?: () => void;
   onPreviewGame?: (entry: CatalogGameEntry) => void;
   onOpenCatalogBrowser?: () => void;
-  onSetRounds: (rounds: number) => void;
   onSetPhotographerMode: (mode: PhotographerMode) => void;
   onStartGame: (gameId: GameId) => void;
   onCreateDuel: (
     gameId: SoloGameId,
     opponentId: string,
     difficulty: SudokuDifficulty,
-    selectedCategories?: string[]
+    selectedCategories?: string[],
+    totalRounds?: number | null
   ) => void;
   onAcceptDuel: () => void;
   onDeclineDuel: () => void;
@@ -135,10 +148,12 @@ const CATEGORY_SECTIONS: Array<{
 export function LobbyView({
   room,
   preselectedGameId = null,
+  activeFilter: controlledFilter,
+  onActiveFilterChange,
+  highlightedGameId = null,
   onClearPreselectedGame,
   onPreviewGame,
   onOpenCatalogBrowser,
-  onSetRounds,
   onSetPhotographerMode,
   onStartGame,
   onCreateDuel,
@@ -150,12 +165,23 @@ export function LobbyView({
   error
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
+  const [internalFilter, setInternalFilter] = useState<FilterTab>('all');
+  const activeFilter = controlledFilter ?? internalFilter;
+  const setActiveFilter = (next: FilterTab) => {
+    if (onActiveFilterChange) {
+      onActiveFilterChange(next);
+    } else {
+      setInternalFilter(next);
+    }
+  };
   const [duelDrawerOpen, setDuelDrawerOpen] = useState(false);
   const [duelGameId, setDuelGameId] = useState<SoloGameId>('wordle');
   const [duelOpponentId, setDuelOpponentId] = useState('');
   const [duelDifficulty, setDuelDifficulty] = useState<SudokuDifficulty>('medium');
   const [duelCategories, setDuelCategories] = useState<string[]>([]);
+  const [duelRoundPref, setDuelRoundPref] = useState<StoredRoundPreference>(() =>
+    loadRoundPreference('wordle', 2, 'duel')
+  );
   const [confirmResetCup, setConfirmResetCup] = useState(false);
   const isHost = room.hostId === room.myPlayerId;
   const connectedRivals = room.players.filter((p) => p.connected && p.id !== room.myPlayerId);
@@ -229,7 +255,7 @@ export function LobbyView({
             </div>
           </div>
 
-          {/* Rounds Config (Host) + Player Roster */}
+          {/* Player Roster */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
@@ -239,38 +265,6 @@ export function LobbyView({
                 </h2>
               </div>
             </div>
-
-            {isHost && (
-              <div className="mb-4 rounded-2xl bg-slate-950 p-3.5">
-                <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-300">
-                  <span>عدد الجولات لكل لعبة</span>
-                  <span className="text-amber-400 tabular-nums">
-                    {room.totalRounds === 1
-                      ? 'جولة واحدة'
-                      : room.totalRounds === 2
-                        ? 'جولتان'
-                        : `${room.totalRounds} جولات`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => onSetRounds(n)}
-                      aria-label={n === 1 ? 'جولة واحدة' : n === 2 ? 'جولتان' : `${n} جولات`}
-                      className={`h-10 rounded-xl text-sm font-extrabold tabular-nums transition-colors ${
-                        room.totalRounds === n
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <ul className="space-y-2">
               {room.players.map((p) => {
@@ -627,6 +621,7 @@ export function LobbyView({
                             onChange={(e) => {
                               const nextId = e.target.value as SoloGameId;
                               setDuelGameId(nextId);
+                              setDuelRoundPref(loadRoundPreference(nextId, 2, 'duel'));
                               if (nextId === 'guess_place') setDuelCategories(['all']);
                               else if (nextId === 'millionaire') {
                                 setDuelCategories(MILLIONAIRE_PACKS.map((p) => p.id));
@@ -722,16 +717,35 @@ export function LobbyView({
                         />
                       )}
 
+                      {isRoundConfigSupportedForSolo(duelGameId) && (
+                        <RoundConfigControl
+                          gameId={duelGameId}
+                          playerCount={2}
+                          mode="duel"
+                          preference={duelRoundPref}
+                          resolvedRounds={resolveTotalRounds(duelGameId, duelRoundPref, 2, 'duel')}
+                          allowUnlimited={false}
+                          onChange={(nextPref) => {
+                            setDuelRoundPref(nextPref);
+                            saveRoundPreference(duelGameId, nextPref);
+                          }}
+                        />
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
                           const targetId = duelOpponentId || connectedRivals[0]?.id;
                           if (!targetId) return;
+                          const resolvedDuelRounds = isRoundConfigSupportedForSolo(duelGameId)
+                            ? resolveTotalRounds(duelGameId, duelRoundPref, 2, 'duel')
+                            : undefined;
                           onCreateDuel(
                             duelGameId,
                             targetId,
                             duelDifficulty,
-                            duelCategories.length > 0 ? duelCategories : undefined
+                            duelCategories.length > 0 ? duelCategories : undefined,
+                            resolvedDuelRounds
                           );
                           setDuelDrawerOpen(false);
                         }}
@@ -752,7 +766,7 @@ export function LobbyView({
               <h1 className="text-2xl font-extrabold text-white">مكتبة ألعاب المجلس (١٥ لعبة)</h1>
               <p className="text-sm text-slate-400">
                 {isHost
-                  ? 'اختر التصنيف أو اضغط على أي لعبة جاهزة لبدء التحدي مع الجميع'
+                  ? 'اختر التصنيف أو اضغط على أي لعبة جاهزة — واضبط الجولات من شاشة التجهيز'
                   : 'بانتظار المضيف لاختيار اللعبة وبدء الجولة...'}
               </p>
             </div>
@@ -767,13 +781,6 @@ export function LobbyView({
                   <span>📖 دليل وتصفح الألعاب</span>
                 </button>
               )}
-              <span className="text-xs font-semibold text-slate-400 tabular-nums">
-                {room.totalRounds === 1
-                  ? 'جولة واحدة محددة'
-                  : room.totalRounds === 2
-                    ? 'جولتان محددتان'
-                    : `${room.totalRounds} جولات محددة`}
-              </span>
             </div>
           </div>
 
@@ -829,17 +836,21 @@ export function LobbyView({
                       const enoughPlayers = room.players.length >= game.minPlayers;
                       const disabled = !isHost || !enoughPlayers;
                       const isSpotlighted = preselectedGameId === game.id;
+                      const isReturnHighlight = highlightedGameId === game.id;
                       const catalogEntry = GAMES_CATALOG.find((c) => c.id === game.id);
 
                       return (
                         <div
                           key={game.id}
+                          data-testid={`lobby-game-card-${game.id}`}
                           className={`majlis-card ${LOBBY_ACCENT_CLASS[game.categoryGroup]} flex flex-col justify-between rounded-2xl p-5 text-right ${
-                            isSpotlighted
-                              ? 'ring-2 ring-[#D4A359]/80'
-                              : disabled
-                                ? 'opacity-75'
-                                : ''
+                            isReturnHighlight
+                              ? 'majlis-return-highlight'
+                              : isSpotlighted
+                                ? 'ring-2 ring-[#D4A359]/80'
+                                : disabled
+                                  ? 'opacity-75'
+                                  : ''
                           }`}
                         >
                           {/* Corner filigree micro-dots */}

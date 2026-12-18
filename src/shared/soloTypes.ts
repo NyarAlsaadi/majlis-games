@@ -112,6 +112,7 @@ export interface LobbyDuelState {
   matchSeed: number;
   difficulty?: SudokuDifficulty;
   selectedCategories?: string[];
+  totalRounds?: number | null;
   challengerId: string;
   challengerName: string;
   challengerAvatar: string;

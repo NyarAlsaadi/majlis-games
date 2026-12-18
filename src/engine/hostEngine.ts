@@ -116,6 +116,18 @@ import {
   mapRawCategoryToPack,
   type CategoryPackOption
 } from '../shared/categoryPacks.ts';
+import {
+  drawRolePlayer,
+  getOnlinePlayerIds,
+  loadRoleRotationStore,
+  resetRoleRotation,
+  type RoleRotationStore
+} from '../utils/roleRotation.ts';
+import {
+  clampCustomRounds,
+  getSmartAutoRounds,
+  type RoundConfigMode
+} from '../utils/roundConfig.ts';
 
 export interface PlayerInternal {
   id: string;
@@ -415,12 +427,14 @@ export interface RoomInternal {
   status: RoomStatus;
   selectedGameId: GameId | null;
   photographerMode: PhotographerMode;
-  lobbyTotalRounds?: number;
-  totalRounds: number;
+  lobbyTotalRounds?: number | null;
+  totalRounds: number | null;
+  roundConfigMode?: RoundConfigMode;
   currentRound: number;
   players: PlayerInternal[];
   readyPlayerIds: string[];
   roleHistory: Record<string, string[]>;
+  roleRotation?: RoleRotationStore;
   playedHistory: PlayedHistory;
   selectedGameCategories?: Partial<Record<GameId, string[]>>;
   gameState: ServerGameState | null;
@@ -500,6 +514,7 @@ export class HostGameEngine {
   private pendingFlashAdvance = false;
   private flashDelayMs: number;
   private phaseSkippedPlayerIds = new Set<string>();
+  private explicitLobbyRounds: number | null | undefined = undefined;
 
   constructor(
     params: {
@@ -517,10 +532,21 @@ export class HostGameEngine {
     this.transport = transport;
     this.flashDelayMs = typeof params.flashDelayMs === 'number' ? params.flashDelayMs : 800;
     if (params.existingRoom) {
+      const restoredRounds =
+        params.existingRoom.totalRounds === null
+          ? null
+          : clampCustomRounds(params.existingRoom.totalRounds, 3);
       this.room = {
         ...params.existingRoom,
         photographerMode: params.existingRoom.photographerMode || 'photos',
-        lobbyTotalRounds: params.existingRoom.lobbyTotalRounds ?? Math.min(5, Math.max(1, params.existingRoom.totalRounds || 3)),
+        lobbyTotalRounds:
+          params.existingRoom.lobbyTotalRounds === null
+            ? null
+            : clampCustomRounds(params.existingRoom.lobbyTotalRounds ?? restoredRounds, 3),
+        totalRounds: restoredRounds,
+        roundConfigMode: params.existingRoom.roundConfigMode ?? 'AUTO',
+        roleRotation:
+          params.existingRoom.roleRotation ?? loadRoleRotationStore(params.roomCode),
         playedHistory: sanitizePlayedHistory(params.existingRoom.playedHistory),
         readyPlayerIds: Array.isArray(params.existingRoom.readyPlayerIds)
           ? params.existingRoom.readyPlayerIds
@@ -562,6 +588,7 @@ export class HostGameEngine {
         photographerMode: 'photos',
         lobbyTotalRounds: 3,
         totalRounds: 3,
+        roundConfigMode: 'AUTO',
         currentRound: 0,
         players: [
           {
@@ -577,6 +604,7 @@ export class HostGameEngine {
         ],
         readyPlayerIds: [],
         roleHistory: {},
+        roleRotation: loadRoleRotationStore(params.roomCode),
         playedHistory: sanitizePlayedHistory(params.playedHistory),
         selectedGameCategories: {},
         gameState: null,
@@ -744,8 +772,47 @@ export class HostGameEngine {
         this.clearDuelDisconnectTimer();
       }
     }
+    this.syncAutoSetupRounds();
     this.touch();
     this.broadcastRoom();
+  }
+
+  private getRoleRotationStore(): RoleRotationStore {
+    if (!this.room.roleRotation) {
+      this.room.roleRotation = loadRoleRotationStore(this.room.code);
+    }
+    return this.room.roleRotation;
+  }
+
+  private drawRoomRole(
+    gameId: GameId | string,
+    roleKey: string,
+    eligiblePlayers: readonly (PlayerInternal | string)[],
+    excludeIds: readonly string[] = []
+  ): string {
+    return drawRolePlayer({
+      scopeKey: this.room.code,
+      gameId,
+      roleKey,
+      eligiblePlayers,
+      excludeIds,
+      store: this.getRoleRotationStore()
+    });
+  }
+
+  private syncAutoSetupRounds(): void {
+    if (
+      this.room.status === 'how_to_play' &&
+      this.room.roundConfigMode === 'AUTO' &&
+      this.room.selectedGameId
+    ) {
+      const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+      this.room.totalRounds = getSmartAutoRounds(
+        this.room.selectedGameId,
+        connectedCount,
+        'party'
+      );
+    }
   }
 
   public prepareHostTransfer(targetPlayerId: string): { ok: boolean; room?: RoomInternal; targetPeerId?: string; error?: string } {
@@ -840,6 +907,7 @@ export class HostGameEngine {
       this.room.pendingSeatReclaims = reclaims;
     }
 
+    this.syncAutoSetupRounds();
     this.touch();
     const snapshot = this.buildSnapshot(player.id);
     this.broadcastRoom();
@@ -866,6 +934,7 @@ export class HostGameEngine {
     if (this.duelDisconnectedPlayerId === existing.id) {
       this.clearDuelDisconnectTimer();
     }
+    this.syncAutoSetupRounds();
     this.touch();
     const snapshot = this.buildSnapshot(existing.id);
     this.broadcastRoom();
@@ -879,6 +948,7 @@ export class HostGameEngine {
     p.connected = false;
     p.connectionState = 'AWAY';
     p.awaySince = p.awaySince ?? Date.now();
+    this.syncAutoSetupRounds();
     this.touch();
 
     if (this.room.status === 'lobby' && this.room.activeDuel && !alreadyAway) {
@@ -899,12 +969,13 @@ export class HostGameEngine {
     if (gs.gameId === 'taboo') {
       if (wasKicked) delete gs.teams[removedId];
       if (gs.phase === 'turn' && gs.describerId === removedId) {
-        const teamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
-        if (teamIds.length === 0) {
+        const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === gs.activeTeam);
+        const onlineTeam = teamPlayers.filter((p) => p.connected && p.connectionState !== 'AWAY');
+        if (onlineTeam.length === 0) {
           this.finishTabooTurn();
           return true;
         }
-        gs.describerId = pickBalancedRolePlayer(teamIds, 'describer', this.room.roleHistory);
+        gs.describerId = this.drawRoomRole('taboo', `describer_${gs.activeTeam}`, teamPlayers);
         gs.lastActionNotice = 'تم استبدال المتحدث تلقائياً لمتابعة الدور';
         this.broadcastRoom();
         return true;
@@ -913,7 +984,7 @@ export class HostGameEngine {
 
     if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
       if (gs.bombHolderId === removedId && activeIds.length > 0) {
-        gs.bombHolderId = activeIds[0];
+        gs.bombHolderId = this.drawRoomRole('time_bomb', 'holder_recovery', this.room.players, [removedId]);
         gs.vetoWindowEndsAt = 0;
         gs.vetoVoterIds = [];
         gs.vetoAlert = '💣 انتقلت القنبلة تلقائياً للاعب التالي!';
@@ -933,8 +1004,8 @@ export class HostGameEngine {
           return true;
         }
         if (gs.activeSpeakerId === removedId && removedTeam) {
-          const sameTeam = removedTeam === 'gold' ? goldTeam : purpleTeam;
-          gs.activeSpeakerId = pickBalancedRolePlayer(sameTeam, 'describer', this.room.roleHistory);
+          const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === removedTeam);
+          gs.activeSpeakerId = this.drawRoomRole('chess_clock', `speaker_${removedTeam}`, teamPlayers);
           gs.lastActionNotice = 'تم تعيين متحدث جديد تلقائياً لمتابعة ساعة الشطرنج';
           this.broadcastRoom();
           return true;
@@ -988,11 +1059,21 @@ export class HostGameEngine {
           return true;
         }
         if (gs.redSpymasterId === removedId) {
-          gs.redSpymasterId = redTeam[0];
+          gs.redSpymasterId = this.drawRoomRole(
+            'codenames',
+            'spymaster_red',
+            this.room.players.filter((p) => gs.teams[p.id] === 'red'),
+            [removedId]
+          );
           gs.turnNotice = 'تم تعيين قائد جديد للفريق الأحمر';
         }
         if (gs.blueSpymasterId === removedId) {
-          gs.blueSpymasterId = blueTeam[0];
+          gs.blueSpymasterId = this.drawRoomRole(
+            'codenames',
+            'spymaster_blue',
+            this.room.players.filter((p) => gs.teams[p.id] === 'blue'),
+            [removedId]
+          );
           gs.turnNotice = 'تم تعيين قائد جديد للفريق الأزرق';
         }
         this.broadcastRoom();
@@ -1085,6 +1166,12 @@ export class HostGameEngine {
             .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
             .slice(0, 20)
         : undefined;
+      const duelRounds =
+        payload?.totalRounds === null
+          ? null
+          : typeof payload?.totalRounds === 'number' && Number.isFinite(payload.totalRounds)
+            ? clampCustomRounds(payload.totalRounds, gameId === 'guess_place' ? 5 : 10)
+            : undefined;
 
       this.clearDuelDisconnectTimer();
       this.room.activeDuel = {
@@ -1093,6 +1180,7 @@ export class HostGameEngine {
         matchSeed: generateMatchSeed(),
         difficulty,
         selectedCategories: selectedCategories && selectedCategories.length > 0 ? selectedCategories : undefined,
+        totalRounds: duelRounds,
         challengerId: player.id,
         challengerName: player.name,
         challengerAvatar: player.avatar,
@@ -1210,10 +1298,30 @@ export class HostGameEngine {
     }
 
     if (event === 'room:set_rounds') {
-      if (!isHost || this.room.status !== 'lobby') return;
-      const rounds = Math.max(1, Math.min(5, Math.floor(Number(payload?.totalRounds) || 3)));
-      this.room.lobbyTotalRounds = rounds;
-      this.room.totalRounds = rounds;
+      if (!isHost || (this.room.status !== 'lobby' && this.room.status !== 'how_to_play')) return;
+      const requestedMode = payload?.mode as RoundConfigMode | undefined;
+      const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+
+      let nextMode: RoundConfigMode;
+      let nextRounds: number | null;
+
+      if (requestedMode === 'UNLIMITED' || payload?.totalRounds === null) {
+        nextMode = 'UNLIMITED';
+        nextRounds = null;
+      } else if (requestedMode === 'AUTO' && this.room.selectedGameId) {
+        nextMode = 'AUTO';
+        nextRounds = getSmartAutoRounds(this.room.selectedGameId, connectedCount, 'party');
+      } else {
+        nextMode = requestedMode === 'AUTO' ? 'AUTO' : 'CUSTOM';
+        nextRounds = clampCustomRounds(payload?.totalRounds, 3);
+      }
+
+      if (this.room.status === 'lobby') {
+        this.explicitLobbyRounds = nextRounds;
+        this.room.lobbyTotalRounds = nextRounds;
+      }
+      this.room.roundConfigMode = nextMode;
+      this.room.totalRounds = nextRounds;
       this.touch();
       this.broadcastRoom();
       return;
@@ -1282,14 +1390,27 @@ export class HostGameEngine {
       this.clearTimer();
       for (const p of this.room.players) p.score = 0;
 
-      // Preserve Lobby rounds setting cleanly & apply dynamic full-rotation rounds for Frequency & Mind Reader
-      const configuredRounds = Math.max(1, Math.min(5, this.room.lobbyTotalRounds ?? this.room.totalRounds ?? 3));
-      this.room.lobbyTotalRounds = configuredRounds;
-      if (meta.id === 'mind_reader' || meta.id === 'frequency') {
-        const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+      const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
+      const requestedMode = payload?.roundMode as RoundConfigMode | undefined;
+      if (requestedMode === 'UNLIMITED' || payload?.totalRounds === null) {
+        this.room.roundConfigMode = 'UNLIMITED';
+        this.room.totalRounds = null;
+      } else if (requestedMode === 'CUSTOM') {
+        this.room.roundConfigMode = 'CUSTOM';
+        this.room.totalRounds = clampCustomRounds(payload?.totalRounds, 3);
+      } else if (requestedMode === 'AUTO') {
+        this.room.roundConfigMode = 'AUTO';
+        this.room.totalRounds = getSmartAutoRounds(meta.id, connectedCount, 'party');
+      } else if (meta.id === 'mind_reader' || meta.id === 'frequency') {
+        this.room.roundConfigMode = 'AUTO';
         this.room.totalRounds = Math.max(meta.minPlayers, connectedCount);
+      } else if (this.explicitLobbyRounds !== undefined) {
+        this.room.roundConfigMode =
+          this.explicitLobbyRounds === null ? 'UNLIMITED' : 'CUSTOM';
+        this.room.totalRounds = this.explicitLobbyRounds;
       } else {
-        this.room.totalRounds = configuredRounds;
+        this.room.roundConfigMode = 'AUTO';
+        this.room.totalRounds = getSmartAutoRounds(meta.id, connectedCount, 'party');
       }
 
       this.clearDuelDisconnectTimer();
@@ -1514,6 +1635,27 @@ export class HostGameEngine {
       return;
     }
 
+    if (event === 'host:finish_to_podium') {
+      if (!isHost) return;
+      if (this.room.status !== 'playing' && this.room.status !== 'how_to_play') return;
+      this.finishGameToPodium();
+      return;
+    }
+
+    if (event === 'host:reset_role_rotation') {
+      if (!isHost) return;
+      const targetGameId = typeof payload?.gameId === 'string' ? payload.gameId : undefined;
+      this.room.roleRotation = resetRoleRotation(
+        this.room.code,
+        this.getRoleRotationStore(),
+        targetGameId
+      );
+      this.room.systemNotice = '🔄 تم تصفير دور الأدوار وبدء دورة جديدة من البداية.';
+      this.touch();
+      this.broadcastRoom();
+      return;
+    }
+
     if (event === 'session:toggle_cup') {
       if (!isHost) return;
       const next = typeof payload?.enabled === 'boolean' ? payload.enabled : !(this.room.sessionCupEnabled ?? true);
@@ -1641,19 +1783,22 @@ export class HostGameEngine {
 
     if (event === 'host:reassign_active_role') {
       if (!isHost || this.room.status !== 'playing' || !gs) return;
-      const onlineIds = this.getConnectedPlayers()
-        .filter((p) => p.connectionState !== 'AWAY')
-        .map((p) => p.id);
+      const onlineIds = getOnlinePlayerIds(this.room.players);
       if (onlineIds.length === 0) return;
 
       if (gs.gameId === 'taboo' && gs.phase === 'turn') {
-        const teamPool = onlineIds.filter((id) => gs.teams[id] === gs.activeTeam && id !== gs.describerId);
-        const pool = teamPool.length > 0 ? teamPool : onlineIds.filter((id) => id !== gs.describerId);
-        if (pool.length === 0) {
+        const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === gs.activeTeam);
+        const candidates = teamPlayers.filter((p) => p.id !== gs.describerId);
+        if (candidates.length === 0 && onlineIds.filter((id) => id !== gs.describerId).length === 0) {
           this.finishTabooTurn();
           return;
         }
-        gs.describerId = pickBalancedRolePlayer(pool, 'describer', this.room.roleHistory);
+        gs.describerId = this.drawRoomRole(
+          'taboo',
+          `describer_${gs.activeTeam}`,
+          teamPlayers.length > 1 ? teamPlayers : this.room.players,
+          [gs.describerId]
+        );
         gs.lastActionNotice = 'تم تمرير دور المتحدث للاعب متصل';
         this.touch();
         this.broadcastRoom();
@@ -1661,9 +1806,15 @@ export class HostGameEngine {
       }
 
       if (gs.gameId === 'chess_clock' && gs.phase === 'duel') {
-        const teamPool = onlineIds.filter((id) => gs.teams[id] === gs.activeTeam && id !== gs.activeSpeakerId);
-        if (teamPool.length === 0) return;
-        gs.activeSpeakerId = pickBalancedRolePlayer(teamPool, 'describer', this.room.roleHistory);
+        const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === gs.activeTeam);
+        const others = getOnlinePlayerIds(teamPlayers).filter((id) => id !== gs.activeSpeakerId);
+        if (others.length === 0) return;
+        gs.activeSpeakerId = this.drawRoomRole(
+          'chess_clock',
+          `speaker_${gs.activeTeam}`,
+          teamPlayers,
+          [gs.activeSpeakerId]
+        );
         gs.lastActionNotice = 'تم تعيين متحدث متصل لمتابعة ساعة الشطرنج';
         this.touch();
         this.broadcastRoom();
@@ -1673,15 +1824,19 @@ export class HostGameEngine {
       if (gs.gameId === 'codenames' && gs.phase !== 'round_result') {
         const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
         if (targetId === gs.redSpymasterId) {
-          const redPool = onlineIds.filter((id) => gs.teams[id] === 'red' && id !== gs.redSpymasterId);
-          if (redPool.length > 0) {
-            gs.redSpymasterId = redPool[0];
+          const redPlayers = this.room.players.filter((p) => gs.teams[p.id] === 'red');
+          if (getOnlinePlayerIds(redPlayers).some((id) => id !== gs.redSpymasterId)) {
+            gs.redSpymasterId = this.drawRoomRole('codenames', 'spymaster_red', redPlayers, [
+              gs.redSpymasterId
+            ]);
             gs.turnNotice = 'تم تعيين قائد متصل للفريق الأحمر';
           }
         } else if (targetId === gs.blueSpymasterId) {
-          const bluePool = onlineIds.filter((id) => gs.teams[id] === 'blue' && id !== gs.blueSpymasterId);
-          if (bluePool.length > 0) {
-            gs.blueSpymasterId = bluePool[0];
+          const bluePlayers = this.room.players.filter((p) => gs.teams[p.id] === 'blue');
+          if (getOnlinePlayerIds(bluePlayers).some((id) => id !== gs.blueSpymasterId)) {
+            gs.blueSpymasterId = this.drawRoomRole('codenames', 'spymaster_blue', bluePlayers, [
+              gs.blueSpymasterId
+            ]);
             gs.turnNotice = 'تم تعيين قائد متصل للفريق الأزرق';
           }
         }
@@ -1693,7 +1848,9 @@ export class HostGameEngine {
       if (gs.gameId === 'time_bomb' && gs.phase === 'active') {
         const others = onlineIds.filter((id) => id !== gs.bombHolderId);
         if (others.length > 0) {
-          gs.bombHolderId = others[0];
+          gs.bombHolderId = this.drawRoomRole('time_bomb', 'holder_recovery', this.room.players, [
+            gs.bombHolderId
+          ]);
           gs.vetoWindowEndsAt = 0;
           gs.vetoVoterIds = [];
           gs.vetoAlert = '💣 تم تمرير القنبلة للاعب متصل!';
@@ -1706,7 +1863,9 @@ export class HostGameEngine {
       if (gs.gameId === 'frequency' && gs.phase === 'clue') {
         const others = onlineIds.filter((id) => id !== gs.transmitterId);
         if (others.length > 0) {
-          gs.transmitterId = others[0];
+          gs.transmitterId = this.drawRoomRole('frequency', 'transmitter', this.room.players, [
+            gs.transmitterId
+          ]);
           this.touch();
           this.broadcastRoom();
         }
@@ -1716,7 +1875,7 @@ export class HostGameEngine {
       if (gs.gameId === 'mind_reader' && gs.phase === 'star_pick') {
         const others = onlineIds.filter((id) => id !== gs.starId);
         if (others.length > 0) {
-          gs.starId = others[0];
+          gs.starId = this.drawRoomRole('mind_reader', 'star', this.room.players, [gs.starId]);
           this.touch();
           this.broadcastRoom();
         }
@@ -2721,13 +2880,12 @@ export class HostGameEngine {
       gs.rejectCooldownUntil = now + 3000;
       gs.lastActionNotice = `⏱️ انتقل الدور إلى الفريق ${nextTeam === 'gold' ? 'الذهبي 🟡' : 'البنفسجي 🟣'}`;
 
-      const activeIds = this.getConnectedPlayers().map((p) => p.id);
-      const nextTeamIds = activeIds.filter((id) => gs.teams[id] === nextTeam);
+      const nextTeamPlayers = this.room.players.filter((p) => gs.teams[p.id] === nextTeam);
       advanceRoleRound(this.room.roleHistory);
-      const nextSpeaker = pickBalancedRolePlayer(
-        nextTeamIds.length > 0 ? nextTeamIds : activeIds,
-        'describer',
-        this.room.roleHistory
+      const nextSpeaker = this.drawRoomRole(
+        'chess_clock',
+        `speaker_${nextTeam}`,
+        nextTeamPlayers.length > 0 ? nextTeamPlayers : this.room.players
       );
       saveRoleAssignment(this.room.roleHistory, 'describer', nextSpeaker);
       gs.activeSpeakerId = nextSpeaker;
@@ -2760,12 +2918,11 @@ export class HostGameEngine {
       gs.rejectCooldownUntil = 0;
       gs.lastActionNotice = '🚨 مرفوضة! عادت الساعة إلى الفريق المخطئ';
 
-      const activeIds = this.getConnectedPlayers().map((p) => p.id);
-      const backTeamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
-      gs.activeSpeakerId = pickBalancedRolePlayer(
-        backTeamIds.length > 0 ? backTeamIds : activeIds,
-        'describer',
-        this.room.roleHistory
+      const backTeamPlayers = this.room.players.filter((p) => gs.teams[p.id] === gs.activeTeam);
+      gs.activeSpeakerId = this.drawRoomRole(
+        'chess_clock',
+        `speaker_${gs.activeTeam}`,
+        backTeamPlayers.length > 0 ? backTeamPlayers : this.room.players
       );
 
       this.scheduleChessClockActiveTimer(gs);
@@ -3742,6 +3899,7 @@ export class HostGameEngine {
       selectedGameId: this.room.selectedGameId,
       photographerMode: this.room.photographerMode,
       totalRounds: this.room.totalRounds,
+      roundConfigMode: this.room.roundConfigMode ?? 'AUTO',
       currentRound: this.room.currentRound,
       phaseEndsAt: this.room.phaseEndsAt,
       phaseTotalSeconds: this.room.phaseTotalSeconds,
@@ -3887,7 +4045,12 @@ export class HostGameEngine {
     this.room.status = 'lobby';
     this.room.selectedGameId = null;
     this.room.currentRound = 0;
-    this.room.totalRounds = Math.max(1, Math.min(5, this.room.lobbyTotalRounds ?? 3));
+    this.explicitLobbyRounds = undefined;
+    this.room.totalRounds =
+      this.room.lobbyTotalRounds === null
+        ? null
+        : clampCustomRounds(this.room.lobbyTotalRounds, 3);
+    this.room.roundConfigMode = 'AUTO';
     this.room.readyPlayerIds = [];
     this.room.phaseEndsAt = null;
     this.room.phaseTotalSeconds = 0;
@@ -3902,46 +4065,53 @@ export class HostGameEngine {
     this.broadcastRoom();
   }
 
-  private nextRoundOrPodium(preserveNotice = false): void {
-    if (this.room.currentRound >= this.room.totalRounds) {
-      this.clearTimer();
-      this.room.phaseToken += 1;
-      this.room.status = 'podium';
-      this.room.phaseEndsAt = null;
-      this.room.phaseTotalSeconds = 0;
+  private finishGameToPodium(preserveNotice = false): void {
+    this.clearTimer();
+    this.room.phaseToken += 1;
+    this.room.status = 'podium';
+    this.room.phaseEndsAt = null;
+    this.room.phaseTotalSeconds = 0;
 
-      if (this.room.sessionCupEnabled ?? true) {
-        const totals = { ...(this.room.sessionCupTotals ?? {}) };
-        const winCounts = { ...(this.room.sessionCupWinCounts ?? {}) };
-        const roundSnapshot: Record<string, number> = {};
-        let topScore = -Infinity;
+    if (this.room.sessionCupEnabled ?? true) {
+      const totals = { ...(this.room.sessionCupTotals ?? {}) };
+      const winCounts = { ...(this.room.sessionCupWinCounts ?? {}) };
+      const roundSnapshot: Record<string, number> = {};
+      let topScore = -Infinity;
+      for (const p of this.room.players) {
+        totals[p.id] = (totals[p.id] ?? 0) + p.score;
+        roundSnapshot[p.id] = p.score;
+        if (p.score > topScore) topScore = p.score;
+      }
+      if (topScore > 0) {
         for (const p of this.room.players) {
-          totals[p.id] = (totals[p.id] ?? 0) + p.score;
-          roundSnapshot[p.id] = p.score;
-          if (p.score > topScore) topScore = p.score;
-        }
-        if (topScore > 0) {
-          for (const p of this.room.players) {
-            if (p.score === topScore) {
-              winCounts[p.id] = (winCounts[p.id] ?? 0) + 1;
-            }
+          if (p.score === topScore) {
+            winCounts[p.id] = (winCounts[p.id] ?? 0) + 1;
           }
         }
-        this.room.sessionCupTotals = totals;
-        this.room.sessionCupWinCounts = winCounts;
-        this.room.sessionCupGamesPlayed = (this.room.sessionCupGamesPlayed ?? 0) + 1;
-        this.room.sessionCupGameHistory = [...(this.room.sessionCupGameHistory ?? []), roundSnapshot].slice(-15);
       }
+      this.room.sessionCupTotals = totals;
+      this.room.sessionCupWinCounts = winCounts;
+      this.room.sessionCupGamesPlayed = (this.room.sessionCupGamesPlayed ?? 0) + 1;
+      this.room.sessionCupGameHistory = [
+        ...(this.room.sessionCupGameHistory ?? []),
+        roundSnapshot
+      ].slice(-15);
+    }
 
-      if (!preserveNotice) this.room.systemNotice = null;
-      if (this.room.gameState?.gameId === 'photographer') {
-        this.room.gameState.uploadedPhotos = {};
-        this.room.gameState.uploadedStories = {};
-        this.room.gameState.itemQueue = [];
-      }
-      this.room.gameState = null;
-      this.touch();
-      this.broadcastRoom();
+    if (!preserveNotice) this.room.systemNotice = null;
+    if (this.room.gameState?.gameId === 'photographer') {
+      this.room.gameState.uploadedPhotos = {};
+      this.room.gameState.uploadedStories = {};
+      this.room.gameState.itemQueue = [];
+    }
+    this.room.gameState = null;
+    this.touch();
+    this.broadcastRoom();
+  }
+
+  private nextRoundOrPodium(preserveNotice = false): void {
+    if (this.room.totalRounds !== null && this.room.currentRound >= this.room.totalRounds) {
+      this.finishGameToPodium(preserveNotice);
       return;
     }
 
@@ -4007,7 +4177,7 @@ export class HostGameEngine {
       const targetOutsiders = Math.min(getNoseyOutsiderCount(activePlayers.length), Math.max(1, playerIds.length - 1));
       const outsiderIds: string[] = [];
       for (let i = 0; i < targetOutsiders; i++) {
-        const picked = pickBalancedRolePlayer(playerIds, 'nosey', this.room.roleHistory, outsiderIds);
+        const picked = this.drawRoomRole('nosey', 'outsider', this.room.players, outsiderIds);
         saveRoleAssignment(this.room.roleHistory, 'nosey', picked);
         outsiderIds.push(picked);
       }
@@ -4066,7 +4236,7 @@ export class HostGameEngine {
       }
 
       advanceRoleRound(this.room.roleHistory);
-      const transmitterId = pickBalancedRolePlayer(playerIds, 'transmitter', this.room.roleHistory);
+      const transmitterId = this.drawRoomRole('frequency', 'transmitter', this.room.players);
       saveRoleAssignment(this.room.roleHistory, 'transmitter', transmitterId);
 
       this.room.gameState = {
@@ -4090,7 +4260,9 @@ export class HostGameEngine {
       const setup = generateCrimeSceneSetup(
         activePlayers,
         this.room.roleHistory,
-        this.room.playedHistory.crime_scene
+        this.room.playedHistory.crime_scene,
+        Math.random,
+        { scopeKey: this.room.code, store: this.getRoleRotationStore() }
       );
       this.emitHistoryUpdate('crime_scene', setup.usedToolId, setup.resetToolPool);
 
@@ -4120,7 +4292,9 @@ export class HostGameEngine {
       const setup = generateCourtCase(
         activePlayers,
         this.room.roleHistory,
-        this.room.playedHistory.al_hadhb_court
+        this.room.playedHistory.al_hadhb_court,
+        Math.random,
+        { scopeKey: this.room.code, store: this.getRoleRotationStore() }
       );
       this.emitHistoryUpdate('al_hadhb_court', setup.legalCase.id, setup.resetCasePool);
 
@@ -4170,13 +4344,14 @@ export class HostGameEngine {
         teams[pid] = fCount <= wCount ? 'falcons' : 'wolves';
       });
 
+      const startingTabooTeam: TabooTeam = this.room.currentRound % 2 === 1 ? 'falcons' : 'wolves';
       this.room.gameState = {
         gameId: 'taboo',
         phase: this.room.currentRound === 1 ? 'setup' : 'turn',
         teams,
         teamScores: prevScores,
         roundStartScores: { ...prevScores },
-        activeTeam: 'falcons',
+        activeTeam: startingTabooTeam,
         turnsRemainingInRound: 2,
         describerId: '',
         skipsUsed: 0,
@@ -4191,7 +4366,7 @@ export class HostGameEngine {
         this.enterTimerlessPhase(preserveNotice);
         this.broadcastRoom();
       } else {
-        this.beginTabooTurn('falcons', preserveNotice);
+        this.beginTabooTurn(startingTabooTeam, preserveNotice);
       }
       return;
     }
@@ -4202,7 +4377,7 @@ export class HostGameEngine {
         getTimeBombPrompts(),
         TIME_BOMB_PACKS
       );
-      const holder = activePlayers[Math.floor(Math.random() * activePlayers.length)];
+      const holderId = this.drawRoomRole('time_bomb', 'first_holder', this.room.players);
       const fuseSec = 28 + Math.floor(Math.random() * 21); // 28..48 seconds visible synchronized countdown
 
       this.room.gameState = {
@@ -4210,7 +4385,7 @@ export class HostGameEngine {
         phase: 'active',
         promptId: item.id,
         prompt: item.text,
-        bombHolderId: holder.id,
+        bombHolderId: holderId,
         previousAnswers: [],
         fuseEndsAt: Date.now() + fuseSec * 1000,
         vetoWindowEndsAt: 0,
@@ -4303,7 +4478,7 @@ export class HostGameEngine {
       this.emitHistoryUpdate('mind_reader', item.id, resetPool);
 
       advanceRoleRound(this.room.roleHistory);
-      const starId = pickBalancedRolePlayer(playerIds, 'star', this.room.roleHistory);
+      const starId = this.drawRoomRole('mind_reader', 'star', this.room.players);
       saveRoleAssignment(this.room.roleHistory, 'star', starId);
 
       this.room.gameState = {
@@ -4400,13 +4575,15 @@ export class HostGameEngine {
             : 'wasp');
       }
 
+      const startingPoisonTeam: PoisonHoneyTeam = this.room.currentRound % 2 === 1 ? 'honey' : 'wasp';
+      const secondPoisonTeam: PoisonHoneyTeam = startingPoisonTeam === 'honey' ? 'wasp' : 'honey';
       this.room.gameState = {
         gameId: 'poison_honey',
         phase: this.room.currentRound === 1 ? 'setup' : 'plant',
         teams,
         teamScores: prevScores,
-        placingTeam: 'honey',
-        tastingTeam: 'wasp',
+        placingTeam: startingPoisonTeam,
+        tastingTeam: secondPoisonTeam,
         turnsRemainingInRound: 2,
         itemId: '',
         prompt: '',
@@ -4423,7 +4600,7 @@ export class HostGameEngine {
         this.enterTimerlessPhase(preserveNotice);
         this.broadcastRoom();
       } else {
-        this.beginPoisonPlant('honey', preserveNotice);
+        this.beginPoisonPlant(startingPoisonTeam, preserveNotice);
       }
       return;
     }
@@ -5017,12 +5194,11 @@ export class HostGameEngine {
   private beginTabooTurn(team: TabooTeam, preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'taboo') return;
-    const activeIds = this.getConnectedPlayers().map((p) => p.id);
-    const teamIds = activeIds.filter((id) => gs.teams[id] === team);
-    const pool = teamIds.length > 0 ? teamIds : activeIds;
+    const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === team);
+    const pool = teamPlayers.length > 0 ? teamPlayers : this.room.players;
 
     advanceRoleRound(this.room.roleHistory);
-    const describerId = pickBalancedRolePlayer(pool, 'describer', this.room.roleHistory);
+    const describerId = this.drawRoomRole('taboo', `describer_${team}`, pool);
     saveRoleAssignment(this.room.roleHistory, 'describer', describerId);
 
     gs.phase = 'turn';
@@ -5123,27 +5299,18 @@ export class HostGameEngine {
     excludePrevSpyIds: readonly string[] = []
   ): void {
     advanceRoleRound(this.room.roleHistory);
-    const redIds = playerIds.filter((id) => gs.teams[id] === 'red');
-    const blueIds = playerIds.filter((id) => gs.teams[id] === 'blue');
-    const redCandidates = redIds.length > 0 ? redIds : playerIds;
-    const redFresh = redCandidates.filter((id) => !excludePrevSpyIds.includes(id));
-    const redSpy = pickBalancedRolePlayer(
-      redFresh.length > 0 ? redFresh : redCandidates,
-      'spymaster',
-      this.room.roleHistory,
-      excludePrevSpyIds
-    );
+    const idSet = new Set(playerIds);
+    const redPlayers = this.room.players.filter((p) => idSet.has(p.id) && gs.teams[p.id] === 'red');
+    const bluePlayers = this.room.players.filter((p) => idSet.has(p.id) && gs.teams[p.id] === 'blue');
+    const fallbackPlayers = this.room.players.filter((p) => idSet.has(p.id));
+
+    const redPool = redPlayers.length > 0 ? redPlayers : fallbackPlayers;
+    const redSpy = this.drawRoomRole('codenames', 'spymaster_red', redPool, excludePrevSpyIds);
     saveRoleAssignment(this.room.roleHistory, 'spymaster', redSpy);
 
-    const blueCandidates = blueIds.length > 0 ? blueIds : playerIds;
+    const bluePool = bluePlayers.length > 0 ? bluePlayers : fallbackPlayers;
     const blueExcludes = [...excludePrevSpyIds, redSpy];
-    const blueFresh = blueCandidates.filter((id) => !blueExcludes.includes(id));
-    const blueSpy = pickBalancedRolePlayer(
-      blueFresh.length > 0 ? blueFresh : blueCandidates,
-      'spymaster',
-      this.room.roleHistory,
-      blueExcludes
-    );
+    const blueSpy = this.drawRoomRole('codenames', 'spymaster_blue', bluePool, blueExcludes);
     saveRoleAssignment(this.room.roleHistory, 'spymaster', blueSpy);
     gs.redSpymasterId = redSpy;
     gs.blueSpymasterId = blueSpy;
@@ -5376,14 +5543,13 @@ export class HostGameEngine {
   private beginChessClockDuel(preserveNotice = false): void {
     const gs = this.room.gameState;
     if (!gs || gs.gameId !== 'chess_clock') return;
-    const activeIds = this.getConnectedPlayers().map((p) => p.id);
-    const teamIds = activeIds.filter((id) => gs.teams[id] === gs.activeTeam);
+    const teamPlayers = this.room.players.filter((p) => gs.teams[p.id] === gs.activeTeam);
 
     advanceRoleRound(this.room.roleHistory);
-    const speakerId = pickBalancedRolePlayer(
-      teamIds.length > 0 ? teamIds : activeIds,
-      'describer',
-      this.room.roleHistory
+    const speakerId = this.drawRoomRole(
+      'chess_clock',
+      `speaker_${gs.activeTeam}`,
+      teamPlayers.length > 0 ? teamPlayers : this.room.players
     );
     saveRoleAssignment(this.room.roleHistory, 'describer', speakerId);
 

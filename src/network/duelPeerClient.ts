@@ -22,6 +22,7 @@ export interface StandaloneDuelState {
   gameId: SoloGameId;
   difficulty: SudokuDifficulty;
   selectedCategories?: string[];
+  totalRounds?: number | null;
   matchSeed: number;
   startedAt: number | null;
   myName: string;
@@ -45,6 +46,7 @@ type DuelWireMessage =
       gameId: SoloGameId;
       difficulty: SudokuDifficulty;
       selectedCategories?: string[];
+      totalRounds?: number | null;
       matchSeed: number;
       hostName: string;
       hostAvatar: string;
@@ -84,6 +86,7 @@ export class DuelPeerClient {
     gameId: SoloGameId;
     difficulty?: SudokuDifficulty;
     selectedCategories?: string[];
+    totalRounds?: number | null;
     myName: string;
     myAvatar: string;
   }) {
@@ -94,6 +97,7 @@ export class DuelPeerClient {
       gameId: params.gameId,
       difficulty: params.difficulty || 'medium',
       selectedCategories: params.selectedCategories,
+      totalRounds: params.totalRounds,
       matchSeed: generateMatchSeed(),
       startedAt: null,
       myName: params.myName,
@@ -254,6 +258,7 @@ export class DuelPeerClient {
           gameId: this.state.gameId,
           difficulty: this.state.difficulty,
           selectedCategories: this.state.selectedCategories,
+          totalRounds: this.state.totalRounds,
           matchSeed: this.state.matchSeed,
           hostName: this.state.myName,
           hostAvatar: this.state.myAvatar,
@@ -286,6 +291,7 @@ export class DuelPeerClient {
           gameId: msg.gameId,
           difficulty: msg.difficulty,
           selectedCategories: msg.selectedCategories,
+          totalRounds: msg.totalRounds,
           matchSeed: msg.matchSeed,
           startedAt: msg.startedAt,
           opponentName: msg.hostName,
@@ -418,6 +424,7 @@ export class DuelPeerClient {
       gameId: this.state.gameId,
       difficulty: this.state.difficulty,
       selectedCategories: this.state.selectedCategories,
+      totalRounds: this.state.totalRounds,
       matchSeed: nextSeed,
       hostName: this.state.myName,
       hostAvatar: this.state.myAvatar,

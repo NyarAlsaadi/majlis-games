@@ -22,6 +22,7 @@ interface DuelArenaShellProps {
   matchSeed: number;
   difficulty?: SudokuDifficulty;
   selectedCategories?: string[];
+  totalRounds?: number | null;
   startedAt: number | null;
   status: 'active' | 'finished';
   myName: string;
@@ -47,6 +48,7 @@ export function DuelArenaShell({
   matchSeed,
   difficulty = 'medium',
   selectedCategories,
+  totalRounds,
   startedAt,
   status,
   myName,
@@ -240,12 +242,13 @@ export function DuelArenaShell({
         {status === 'active' && (
           <div className="flex flex-1 min-h-0 flex-col justify-between">
             <LazySoloGameRenderer
-              key={`${gameId}-${matchSeed}-${difficulty}-${(selectedCategories ?? []).join(',')}`}
+              key={`${gameId}-${matchSeed}-${difficulty}-${totalRounds ?? 'def'}-${(selectedCategories ?? []).join(',')}`}
               gameId={gameId}
               mode="duel"
               matchSeed={matchSeed}
               difficulty={difficulty}
               selectedCategories={selectedCategories}
+              totalRounds={totalRounds}
               duelStartedAt={startedAt}
               onProgress={onProgress}
             />

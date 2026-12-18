@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  drawDistinctRoles,
+  drawRolePlayer,
+  resetRoleRotation,
+  type RoleRotationStore
+} from '../utils/roleRotation.ts';
+import {
+  clampCustomRounds,
+  getSmartAutoRounds,
+  loadRoundPreference,
+  resolveTotalRounds,
+  saveRoundPreference
+} from '../utils/roundConfig.ts';
+import { clearViewMemory, loadViewMemory, saveViewMemory } from '../utils/viewScrollMemory.ts';
+import {
   balanceCodenamesTeams,
   balanceTabooTeams,
   cleanBluffFormatting,
@@ -1208,4 +1222,251 @@ test('Codenames 3 consecutive rounds produce 75 unique words, 9/8/7/1 key grids,
   assert.equal(drawnWordsAcrossRounds.length, 75);
   assert.equal(new Set(drawnWordsAcrossRounds).size, 75, 'All 75 words across 3 rounds must be unique');
 });
+
+function installStorageMock(t: test.TestContext): Map<string, string> {
+  const backing = new Map<string, string>();
+  const mockStorage = {
+    get length() {
+      return backing.size;
+    },
+    clear() {
+      backing.clear();
+    },
+    getItem(k: string) {
+      return backing.get(k) ?? null;
+    },
+    key(i: number) {
+      return Array.from(backing.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      backing.delete(k);
+    },
+    setItem(k: string, v: string) {
+      backing.set(k, String(v));
+    }
+  };
+  const g = globalThis as unknown as {
+    localStorage?: Storage;
+    sessionStorage?: Storage;
+  };
+  const prevLocal = g.localStorage;
+  const prevSession = g.sessionStorage;
+  g.localStorage = mockStorage as unknown as Storage;
+  g.sessionStorage = mockStorage as unknown as Storage;
+  t.after(() => {
+    g.localStorage = prevLocal;
+    g.sessionStorage = prevSession;
+  });
+  return backing;
+}
+
+test('roleRotation shuffle-bag serves full cycle before repeats, avoids boundary repeats, handles AWAY/late joiners, and persists', (t) => {
+  installStorageMock(t);
+  const players = [
+    { id: 'p1', connected: true, connectionState: 'ONLINE' as const },
+    { id: 'p2', connected: true, connectionState: 'ONLINE' as const },
+    { id: 'p3', connected: true, connectionState: 'ONLINE' as const },
+    { id: 'p4', connected: true, connectionState: 'ONLINE' as const },
+    { id: 'p5', connected: true, connectionState: 'ONLINE' as const },
+    { id: 'p6', connected: true, connectionState: 'ONLINE' as const }
+  ];
+
+  // Test 6 players x 12 draws -> 2 full permutations of 6, 0 boundary back-to-back repeats, persisted across separate empty store lookups
+  const drawn: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const picked = drawRolePlayer({
+      scopeKey: 'ABCD',
+      gameId: 'frequency',
+      roleKey: 'dialer',
+      eligiblePlayers: players
+    });
+    assert.ok(picked, 'Expected a picked player');
+    drawn.push(picked);
+  }
+  const firstCycle = drawn.slice(0, 6);
+  const secondCycle = drawn.slice(6, 12);
+  assert.equal(new Set(firstCycle).size, 6, 'First 6 draws must cover all 6 players');
+  assert.equal(new Set(secondCycle).size, 6, 'Next 6 draws must cover all 6 players again');
+  assert.notEqual(firstCycle[5], secondCycle[0], 'Anti-back-to-back guard prevents boundary repeat');
+
+  // AWAY preservation: mark p1 AWAY right after reset, draw 2 others, then bring p1 ONLINE -> p1 stays in bag & gets served
+  resetRoleRotation('EFGH');
+  const awayRoster = players.map((p) =>
+    p.id === 'p1' ? { ...p, connected: false, connectionState: 'AWAY' as const } : { ...p }
+  );
+  const store: RoleRotationStore = {};
+  const awaySeen: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const pick = drawRolePlayer({
+      scopeKey: 'EFGH',
+      gameId: 'nosey',
+      roleKey: 'outsider',
+      eligiblePlayers: awayRoster,
+      store
+    });
+    assert.ok(pick);
+    assert.notEqual(pick, 'p1', 'AWAY player must not be picked while offline');
+    awaySeen.push(pick);
+  }
+  // Bring p1 back ONLINE and add late joiner p7; draw remaining 4 slots -> both p1 and p7 must appear before cycle finishes
+  const resumedRoster = [
+    ...players,
+    { id: 'p7', connected: true, connectionState: 'ONLINE' as const }
+  ];
+  const remainingPicks: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const pick = drawRolePlayer({
+      scopeKey: 'EFGH',
+      gameId: 'nosey',
+      roleKey: 'outsider',
+      eligiblePlayers: resumedRoster,
+      store
+    });
+    assert.ok(pick);
+    remainingPicks.push(pick);
+  }
+  assert.ok(remainingPicks.includes('p1'), 'Returning AWAY player stays eligible and is served');
+  assert.ok(remainingPicks.includes('p7'), 'Late joiner is inserted into active cycle without reset');
+
+  // drawDistinctRoles must assign disjoint players in Crime Scene & Court
+  const distinct = drawDistinctRoles({
+    scopeKey: 'EFGH',
+    gameId: 'crime_scene',
+    roles: [
+      { roleKey: 'murderer', eligiblePlayers: players },
+      { roleKey: 'eyewitness', eligiblePlayers: players },
+      { roleKey: 'accomplice', eligiblePlayers: players }
+    ],
+    store
+  });
+  const assignedIds = [distinct.murderer[0], distinct.eyewitness[0], distinct.accomplice[0]];
+  assert.equal(new Set(assignedIds).size, 3, 'Multi-role draw must assign 3 distinct players');
+});
+
+test('roundConfig resolves smart auto defaults, supports 1..30 custom rounds, and persists preferences', (t) => {
+  installStorageMock(t);
+
+  assert.equal(getSmartAutoRounds('codenames', 8, 'party'), 1);
+  assert.equal(getSmartAutoRounds('crime_scene', 7, 'party'), 1);
+  assert.equal(getSmartAutoRounds('al_hadhb_court', 6, 'party'), 1);
+  assert.equal(getSmartAutoRounds('photographer', 5, 'party'), 1);
+  assert.equal(getSmartAutoRounds('frequency', 6, 'party'), 6);
+  assert.equal(getSmartAutoRounds('frequency', 12, 'party'), 8);
+  assert.equal(getSmartAutoRounds('taboo', 6, 'party'), 2);
+  assert.equal(getSmartAutoRounds('guess_place', 2, 'duel'), 5);
+  assert.equal(getSmartAutoRounds('fact_or_rumor', 1, 'solo'), null);
+
+  assert.equal(clampCustomRounds(0), 1);
+  assert.equal(clampCustomRounds(42), 30);
+  assert.equal(clampCustomRounds(12), 12);
+
+  saveRoundPreference('taboo', { mode: 'CUSTOM', customRounds: 14 });
+  const loaded = loadRoundPreference('taboo', 6, 'party');
+  assert.equal(loaded.mode, 'CUSTOM');
+  assert.equal(loaded.customRounds, 14);
+  assert.equal(resolveTotalRounds('taboo', loaded, 6, 'party'), 14);
+});
+
+test('HostGameEngine supports custom 12 rounds, UNLIMITED rounds past round 7, host:finish_to_podium -> Session Cup, and host:reset_role_rotation', (t) => {
+  installStorageMock(t);
+  const engine = new HostGameEngine(
+    { roomCode: 'RNDS', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
+    { sendToPlayer: () => {}, onHistorySync: () => {} }
+  );
+  t.after(() => engine.destroy());
+
+  const hostId = engine.getRoom().hostId;
+  for (let i = 1; i <= 4; i++) {
+    engine.handleJoin(`p${i}`, `لاعب ${i}`, '🦅');
+  }
+
+  // Verify CUSTOM 12 rounds (above legacy cap of 5) works cleanly
+  engine.handleAction(hostId, 'game:start', {
+    gameId: 'mind_reader',
+    roundMode: 'CUSTOM',
+    totalRounds: 12
+  });
+  assert.equal(engine.getRoom().totalRounds, 12);
+  assert.equal(engine.getRoom().roundConfigMode, 'CUSTOM');
+
+  // Reconfigure to UNLIMITED right from Setup screen & advance past round 7 cleanly
+  engine.handleAction(hostId, 'room:set_rounds', { mode: 'UNLIMITED', totalRounds: null });
+  assert.equal(engine.getRoom().totalRounds, null);
+  assert.equal(engine.getRoom().roundConfigMode, 'UNLIMITED');
+
+  engine.handleAction(hostId, 'how_to_play:skip', {});
+  for (let r = 1; r <= 7; r++) {
+    const gs = engine.getRoom().gameState;
+    assert.equal(gs?.gameId, 'mind_reader');
+    assert.equal(engine.getRoom().currentRound, r);
+    assert.equal(engine.getRoom().status, 'playing');
+    if (gs?.gameId === 'mind_reader') {
+      engine.handleAction(gs.starId, 'mind:star_pick', { pickIndex: 0 });
+      for (const p of engine.getRoom().players) {
+        if (p.id !== gs.starId) {
+          engine.handleAction(p.id, 'mind:guess', { pickIndex: 0 });
+        }
+      }
+      assert.equal(engine.getRoom().gameState?.gameId, 'mind_reader');
+      assert.equal((engine.getRoom().gameState as { phase: string }).phase, 'reveal');
+      engine.handleAction(hostId, 'host:skip_phase', {});
+    }
+  }
+
+  assert.equal(engine.getRoom().currentRound, 8, 'Unlimited mode must keep advancing without auto-podium cap');
+  assert.equal(engine.getRoom().status, 'playing');
+
+  // Reset role rotation cleanly
+  engine.handleAction(hostId, 'host:reset_role_rotation', {});
+  assert.ok(engine.getRoom().systemNotice?.includes('تصفير دور الأدوار'));
+
+  // Finish unlimited game directly to Podium + Session Cup
+  engine.handleAction(hostId, 'host:finish_to_podium', {});
+  assert.equal(engine.getRoom().status, 'podium');
+  assert.equal(engine.getRoom().sessionCupGamesPlayed, 1);
+  const totalCupPoints = Object.values(engine.getRoom().sessionCupTotals ?? {}).reduce(
+    (sum, n) => sum + n,
+    0
+  );
+  assert.ok(totalCupPoints > 0, 'Session Cup must accumulate points from finished unlimited game');
+});
+
+test('viewScrollMemory saves and restores filters, scrollY, and lastGameId per origin', (t) => {
+  installStorageMock(t);
+  clearViewMemory('HOME_CATALOG');
+  clearViewMemory('LOBBY');
+
+  saveViewMemory('HOME_CATALOG', {
+    scrollY: 1480,
+    searchQuery: 'شفرة',
+    categoryFilter: 'party_teams',
+    playerFilter: '4-8',
+    lastGameId: 'codenames'
+  });
+
+  saveViewMemory('LOBBY', {
+    scrollY: 620,
+    categoryFilter: 'mystery',
+    lobbyCatalogOpen: true,
+    lobbyCatalogScrollTop: 340,
+    lastGameId: 'crime_scene'
+  });
+
+  const homeMem = loadViewMemory('HOME_CATALOG');
+  assert.ok(homeMem);
+  assert.equal(homeMem.scrollY, 1480);
+  assert.equal(homeMem.searchQuery, 'شفرة');
+  assert.equal(homeMem.categoryFilter, 'party_teams');
+  assert.equal(homeMem.playerFilter, '4-8');
+  assert.equal(homeMem.lastGameId, 'codenames');
+
+  const lobbyMem = loadViewMemory('LOBBY');
+  assert.ok(lobbyMem);
+  assert.equal(lobbyMem.scrollY, 620);
+  assert.equal(lobbyMem.categoryFilter, 'mystery');
+  assert.equal(lobbyMem.lobbyCatalogOpen, true);
+  assert.equal(lobbyMem.lobbyCatalogScrollTop, 340);
+  assert.equal(lobbyMem.lastGameId, 'crime_scene');
+});
+
 

@@ -978,7 +978,8 @@ export interface RoomClientSnapshot {
   status: RoomStatus;
   selectedGameId: GameId | null;
   photographerMode: PhotographerMode;
-  totalRounds: number;
+  totalRounds: number | null;
+  roundConfigMode?: 'AUTO' | 'CUSTOM' | 'UNLIMITED';
   currentRound: number;
   phaseEndsAt: number | null;
   phaseTotalSeconds: number;

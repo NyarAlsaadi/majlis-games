@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, ChevronDown, HelpCircle, ThumbsUp } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from '../shared/types';
 import {
@@ -11,7 +11,15 @@ import {
 import { GAMES_CATALOG } from '../data/gamesCatalog';
 import { soundFX } from '../utils/sound';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  loadRoundPreference,
+  resolveTotalRounds,
+  saveRoundPreference,
+  type RoundConfigMode,
+  type StoredRoundPreference
+} from '../utils/roundConfig';
 import { CategorySelectorChips } from './ui/CategorySelectorChips';
+import { RoundConfigControl } from './RoundConfigControl';
 
 const PARTY_GAME_PACKS: Partial<
   Record<
@@ -34,6 +42,7 @@ interface HowToPlayViewProps {
   onReady: () => void;
   onSkip: () => void;
   onSetGameCategories?: (gameId: GameId, categories: string[]) => void;
+  onSetRounds?: (mode: RoundConfigMode, totalRounds: number | null) => void;
   onSkipAwayPlayer?: (playerId: string) => void;
 }
 
@@ -42,15 +51,49 @@ export function HowToPlayView({
   onReady,
   onSkip,
   onSetGameCategories,
+  onSetRounds,
   onSkipAwayPlayer
 }: HowToPlayViewProps) {
   const [showQuickGuide, setShowQuickGuide] = useState(false);
   const meta = GAMES_META.find((g) => g.id === room.selectedGameId);
   const catalogEntry = GAMES_CATALOG.find((g) => g.id === room.selectedGameId);
   const isHost = room.hostId === room.myPlayerId;
+  const connectedPlayers = room.players.filter((p) => p.connected);
+  const connectedCount = connectedPlayers.length || room.players.length;
+
+  const [roundPref, setRoundPref] = useState<StoredRoundPreference>(() => {
+    const saved = room.selectedGameId
+      ? loadRoundPreference(room.selectedGameId, connectedCount, 'party')
+      : { mode: 'AUTO' as RoundConfigMode, customRounds: 3 };
+    if (room.roundConfigMode === 'UNLIMITED') {
+      return { mode: 'UNLIMITED', customRounds: saved.customRounds };
+    }
+    if (room.roundConfigMode === 'CUSTOM' && typeof room.totalRounds === 'number') {
+      return { mode: 'CUSTOM', customRounds: room.totalRounds };
+    }
+    if (room.roundConfigMode === 'AUTO') {
+      return { mode: 'AUTO', customRounds: saved.customRounds };
+    }
+    return saved;
+  });
+
+  useEffect(() => {
+    if (!room.selectedGameId) return;
+    const saved = loadRoundPreference(room.selectedGameId, connectedCount, 'party');
+    if (room.roundConfigMode === 'UNLIMITED' || room.totalRounds === null) {
+      setRoundPref({ mode: 'UNLIMITED', customRounds: saved.customRounds });
+    } else if (room.roundConfigMode === 'CUSTOM') {
+      setRoundPref({
+        mode: 'CUSTOM',
+        customRounds: typeof room.totalRounds === 'number' ? room.totalRounds : saved.customRounds
+      });
+    } else {
+      setRoundPref({ mode: 'AUTO', customRounds: saved.customRounds });
+    }
+  }, [room.selectedGameId, room.roundConfigMode, room.totalRounds, connectedCount]);
+
   if (!meta) return null;
 
-  const connectedPlayers = room.players.filter((p) => p.connected);
   const readySet = new Set(room.readyPlayerIds ?? []);
   const readyCount = connectedPlayers.filter((p) => readySet.has(p.id)).length;
   const totalConnected = connectedPlayers.length;
@@ -62,6 +105,19 @@ export function HowToPlayView({
       : categoryConfig
         ? categoryConfig.packs.map((p) => p.id)
         : [];
+
+  const resolvedSetupRounds =
+    roundPref.mode === 'AUTO'
+      ? resolveTotalRounds(meta.id, { mode: 'AUTO', customRounds: roundPref.customRounds }, connectedCount, 'party')
+      : roundPref.mode === 'UNLIMITED'
+        ? null
+        : roundPref.customRounds;
+
+  const handleRoundChange = (nextPref: StoredRoundPreference, resolved: number | null) => {
+    setRoundPref(nextPref);
+    saveRoundPreference(meta.id, nextPref);
+    onSetRounds?.(nextPref.mode, resolved);
+  };
 
   return (
     <main
@@ -119,6 +175,18 @@ export function HowToPlayView({
             </p>
           </div>
         )}
+
+        {/* Per-Game Flexible Rounds Configuration (Auto / Custom 1..30 / Unlimited) */}
+        <RoundConfigControl
+          gameId={meta.id}
+          playerCount={connectedCount}
+          mode="party"
+          preference={roundPref}
+          resolvedRounds={resolvedSetupRounds}
+          disabled={!isHost || !onSetRounds}
+          allowUnlimited
+          onChange={handleRoundChange}
+        />
 
         {/* Host-Configurable Category Picker (Only where applicable) */}
         {categoryConfig && room.selectedGameId && (

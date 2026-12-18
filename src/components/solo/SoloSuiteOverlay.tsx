@@ -32,6 +32,14 @@ import { soundFX } from '../../utils/sound';
 import { useWakeLock } from '../../utils/useWakeLock';
 import { RulesModal } from '../RulesModal';
 import { CategorySelectorChips } from '../ui/CategorySelectorChips';
+import { RoundConfigControl } from '../RoundConfigControl';
+import {
+  isRoundConfigSupportedForSolo,
+  loadRoundPreference,
+  resolveTotalRounds,
+  saveRoundPreference,
+  type StoredRoundPreference
+} from '../../utils/roundConfig';
 import { DuelArenaShell } from './DuelArenaShell';
 import { LazySoloGameRenderer } from './LazySoloGameRenderer';
 
@@ -104,6 +112,9 @@ export function SoloSuiteOverlay({
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
     getDefaultCategoriesForGame(initialGameId)
   );
+  const [roundPref, setRoundPref] = useState<StoredRoundPreference>(() =>
+    loadRoundPreference(initialGameId, 1, initialView === 'solo' ? 'solo' : 'duel')
+  );
   const [soloSeed, setSoloSeed] = useState<number>(() => generateMatchSeed());
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -124,8 +135,9 @@ export function SoloSuiteOverlay({
 
   useEffect(() => {
     setSelectedCategories(getDefaultCategoriesForGame(gameId));
+    setRoundPref(loadRoundPreference(gameId, viewMode === 'solo' ? 1 : 2, viewMode));
     setSoloPhase('setup');
-  }, [gameId]);
+  }, [gameId, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -175,6 +187,15 @@ export function SoloSuiteOverlay({
     soundFX.playReveal();
   };
 
+  const resolvedSetupRounds = isRoundConfigSupportedForSolo(gameId)
+    ? resolveTotalRounds(
+        gameId,
+        roundPref,
+        viewMode === 'solo' ? 1 : 2,
+        viewMode === 'solo' ? 'solo' : 'duel'
+      )
+    : undefined;
+
   const startHostDuel = () => {
     const cleanName = playerName.trim() || 'مضيف التحدي';
     duelClientRef.current?.destroy();
@@ -182,6 +203,9 @@ export function SoloSuiteOverlay({
       gameId,
       difficulty,
       selectedCategories,
+      totalRounds: isRoundConfigSupportedForSolo(gameId)
+        ? resolveTotalRounds(gameId, roundPref, 2, 'duel')
+        : undefined,
       myName: cleanName,
       myAvatar: playerAvatar
     });
@@ -242,6 +266,7 @@ export function SoloSuiteOverlay({
         matchSeed={duelState.matchSeed}
         difficulty={duelState.difficulty}
         selectedCategories={duelState.selectedCategories}
+        totalRounds={duelState.totalRounds}
         startedAt={duelState.startedAt}
         status={duelState.phase}
         myName={duelState.myName}
@@ -444,6 +469,21 @@ export function SoloSuiteOverlay({
                       accent="fuchsia"
                     />
                   )}
+
+                  {isRoundConfigSupportedForSolo(gameId) && (
+                    <RoundConfigControl
+                      gameId={gameId}
+                      playerCount={1}
+                      mode="solo"
+                      preference={roundPref}
+                      resolvedRounds={resolvedSetupRounds ?? null}
+                      allowUnlimited={gameId === 'fact_or_rumor'}
+                      onChange={(nextPref) => {
+                        setRoundPref(nextPref);
+                        saveRoundPreference(gameId, nextPref);
+                      }}
+                    />
+                  )}
                 </div>
               )}
 
@@ -548,13 +588,14 @@ export function SoloSuiteOverlay({
 
         <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col justify-between overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-4">
           <LazySoloGameRenderer
-            key={`${gameId}-${soloSeed}-${difficulty}-${wordleDailyMode ? 'daily' : 'free'}-${selectedCategories.join(',')}`}
+            key={`${gameId}-${soloSeed}-${difficulty}-${resolvedSetupRounds ?? 'def'}-${wordleDailyMode ? 'daily' : 'free'}-${selectedCategories.join(',')}`}
             gameId={gameId}
             mode="solo"
             matchSeed={soloSeed}
             difficulty={difficulty}
             wordleDailyMode={wordleDailyMode}
             selectedCategories={selectedCategories}
+            totalRounds={resolvedSetupRounds}
             onSoloComplete={handleSoloComplete}
             onRestartSolo={() => {
               setWordleDailyMode(false);
@@ -759,6 +800,21 @@ export function SoloSuiteOverlay({
                       selectedIds={selectedCategories}
                       onChange={setSelectedCategories}
                       accent="fuchsia"
+                    />
+                  )}
+
+                  {isRoundConfigSupportedForSolo(gameId) && (
+                    <RoundConfigControl
+                      gameId={gameId}
+                      playerCount={2}
+                      mode="duel"
+                      preference={roundPref}
+                      resolvedRounds={resolveTotalRounds(gameId, roundPref, 2, 'duel')}
+                      allowUnlimited={false}
+                      onChange={(nextPref) => {
+                        setRoundPref(nextPref);
+                        saveRoundPreference(gameId, nextPref);
+                      }}
                     />
                   )}
 

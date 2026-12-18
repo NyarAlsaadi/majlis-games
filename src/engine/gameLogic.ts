@@ -23,6 +23,7 @@ import {
   normalizeArabicWord,
   startsWithNormalizedArabicLetter
 } from '../utils/arabicNormalize.ts';
+import { drawDistinctRoles, type RoleRotationStore } from '../utils/roleRotation.ts';
 import type {
   CategoriesReviewCellView,
   CodenamesCardColor,
@@ -409,7 +410,8 @@ export function generateCrimeSceneSetup(
   players: Array<{ id: string; name: string; avatar: string }>,
   roleHistory: Record<string, string[]>,
   usedCrimeToolIdsOrRand: string[] | (() => number) = [],
-  maybeRandomFn: () => number = Math.random
+  maybeRandomFn: () => number = Math.random,
+  rotationOpts?: { scopeKey?: string; store?: RoleRotationStore }
 ): {
   murdererId: string;
   accompliceId?: string;
@@ -430,28 +432,40 @@ export function generateCrimeSceneSetup(
 
   advanceRoleRound(roleHistory);
   const playerIds = players.map((p) => p.id);
-  const murdererId = pickBalancedRolePlayer(playerIds, 'murderer', roleHistory, [], randomFn);
+  const hasAccomplice = players.length >= 8;
+  const distinctDrawn = drawDistinctRoles({
+    scopeKey: rotationOpts?.scopeKey ?? 'crime_scene_local',
+    gameId: 'crime_scene',
+    store: rotationOpts?.store,
+    randomFn,
+    roles: [
+      { roleKey: 'murderer', eligiblePlayers: playerIds, count: 1 },
+      { roleKey: 'eyewitness', eligiblePlayers: playerIds, count: 1 },
+      ...(hasAccomplice ? [{ roleKey: 'accomplice', eligiblePlayers: playerIds, count: 1 }] : [])
+    ]
+  });
+
+  const murdererId =
+    distinctDrawn.murderer?.[0] ||
+    pickBalancedRolePlayer(playerIds, 'murderer', roleHistory, [], randomFn);
   saveRoleAssignment(roleHistory, 'murderer', murdererId);
 
-  const eyewitnessId = pickBalancedRolePlayer(
-    playerIds,
-    'eyewitness',
-    roleHistory,
-    [murdererId],
-    randomFn
-  );
+  const eyewitnessId =
+    distinctDrawn.eyewitness?.[0] ||
+    pickBalancedRolePlayer(playerIds, 'eyewitness', roleHistory, [murdererId], randomFn);
   saveRoleAssignment(roleHistory, 'eyewitness', eyewitnessId);
 
-  const hasAccomplice = players.length >= 8;
   let accompliceId: string | undefined;
   if (hasAccomplice) {
-    accompliceId = pickBalancedRolePlayer(
-      playerIds,
-      'accomplice',
-      roleHistory,
-      [murdererId, eyewitnessId],
-      randomFn
-    );
+    accompliceId =
+      distinctDrawn.accomplice?.[0] ||
+      pickBalancedRolePlayer(
+        playerIds,
+        'accomplice',
+        roleHistory,
+        [murdererId, eyewitnessId],
+        randomFn
+      );
     saveRoleAssignment(roleHistory, 'accomplice', accompliceId);
   }
 
@@ -642,7 +656,8 @@ export function generateCourtCase(
   players: Array<{ id: string; name: string }>,
   roleHistory: Record<string, string[]>,
   usedCaseIdsOrRand: string[] | (() => number) = [],
-  maybeRandomFn: () => number = Math.random
+  maybeRandomFn: () => number = Math.random,
+  rotationOpts?: { scopeKey?: string; store?: RoleRotationStore }
 ): {
   judgeId: string;
   prosecutionIds: string[];
@@ -659,22 +674,33 @@ export function generateCourtCase(
 
   advanceRoleRound(roleHistory);
   const ids = players.map((p) => p.id);
+  const teamSize = getCourtTeamSize(ids.length);
+  const distinctDrawn = drawDistinctRoles({
+    scopeKey: rotationOpts?.scopeKey ?? 'court_local',
+    gameId: 'al_hadhb_court',
+    store: rotationOpts?.store,
+    randomFn,
+    roles: [
+      { roleKey: 'judge', eligiblePlayers: ids, count: 1 },
+      { roleKey: 'prosecution', eligiblePlayers: ids, count: teamSize },
+      { roleKey: 'defense', eligiblePlayers: ids, count: teamSize }
+    ]
+  });
+
   const picked = new Set<string>();
 
-  const judgeId = pickBalancedRolePlayer(ids, 'judge', roleHistory, [], randomFn);
+  const judgeId =
+    distinctDrawn.judge?.[0] || pickBalancedRolePlayer(ids, 'judge', roleHistory, [], randomFn);
   saveRoleAssignment(roleHistory, 'judge', judgeId);
   picked.add(judgeId);
 
-  const teamSize = getCourtTeamSize(ids.length);
   const prosecutionIds: string[] = [];
   for (let i = 0; i < teamSize; i++) {
-    const pid = pickBalancedRolePlayer(
-      ids,
-      'prosecution',
-      roleHistory,
-      Array.from(picked),
-      randomFn
-    );
+    const candidate = distinctDrawn.prosecution?.[i];
+    const pid =
+      candidate && !picked.has(candidate)
+        ? candidate
+        : pickBalancedRolePlayer(ids, 'prosecution', roleHistory, Array.from(picked), randomFn);
     saveRoleAssignment(roleHistory, 'prosecution', pid);
     prosecutionIds.push(pid);
     picked.add(pid);
@@ -682,13 +708,11 @@ export function generateCourtCase(
 
   const defenseIds: string[] = [];
   for (let i = 0; i < teamSize; i++) {
-    const did = pickBalancedRolePlayer(
-      ids,
-      'defense',
-      roleHistory,
-      Array.from(picked),
-      randomFn
-    );
+    const candidate = distinctDrawn.defense?.[i];
+    const did =
+      candidate && !picked.has(candidate)
+        ? candidate
+        : pickBalancedRolePlayer(ids, 'defense', roleHistory, Array.from(picked), randomFn);
     saveRoleAssignment(roleHistory, 'defense', did);
     defenseIds.push(did);
     picked.add(did);

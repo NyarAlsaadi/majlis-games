@@ -30,8 +30,9 @@ interface HostAdminModalProps {
   onReassignActiveRole?: (targetPlayerId?: string) => void;
   onToggleSessionCup?: (enabled: boolean) => void;
   onResetSessionCup?: () => void;
+  onFinishToPodium?: () => void;
+  onResetRoleRotation?: () => void;
   onEndGame: () => void;
-  onSetRounds: (rounds: number) => void;
 }
 
 const TIMER_DELTAS: Array<{ delta: number; label: string }> = [
@@ -70,10 +71,13 @@ export function HostAdminModal({
   onReassignActiveRole,
   onToggleSessionCup,
   onResetSessionCup,
-  onEndGame,
-  onSetRounds
+  onFinishToPodium,
+  onResetRoleRotation,
+  onEndGame
 }: HostAdminModalProps) {
   const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [confirmFinishPodium, setConfirmFinishPodium] = useState(false);
+  const [confirmResetRotation, setConfirmResetRotation] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const [confirmTransferId, setConfirmTransferId] = useState<string | null>(null);
   const [confirmResetCup, setConfirmResetCup] = useState(false);
@@ -81,6 +85,8 @@ export function HostAdminModal({
   useEffect(() => {
     if (!open) {
       setConfirmEndGame(false);
+      setConfirmFinishPodium(false);
+      setConfirmResetRotation(false);
       setConfirmKickId(null);
       setConfirmTransferId(null);
       setConfirmResetCup(false);
@@ -279,6 +285,34 @@ export function HostAdminModal({
             </button>
           )}
 
+          {room.status === 'playing' && onFinishToPodium && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirmFinishPodium) {
+                  setConfirmFinishPodium(true);
+                  return;
+                }
+                setConfirmFinishPodium(false);
+                onFinishToPodium();
+                onClose();
+              }}
+              data-testid="host-finish-podium-btn"
+              className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-extrabold transition-colors ${
+                confirmFinishPodium
+                  ? 'border-emerald-400 bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+              }`}
+            >
+              <Trophy className="h-4 w-4" />
+              <span>
+                {confirmFinishPodium
+                  ? 'تأكيد إنهاء اللعبة وإعلان النتائج؟'
+                  : 'إنهاء اللعبة وإعلان النتائج 🏁'}
+              </span>
+            </button>
+          )}
+
           {room.status !== 'lobby' && (
             <button
               type="button"
@@ -305,25 +339,41 @@ export function HostAdminModal({
             </button>
           )}
 
-          {room.status === 'lobby' && (
+          {onResetRoleRotation && (
             <div className="rounded-2xl bg-slate-950 p-4">
-              <p className="mb-2 text-xs font-bold text-slate-300">تحديد عدد الجولات</p>
-              <div className="grid grid-cols-5 gap-2">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => onSetRounds(n)}
-                    className={`h-10 rounded-xl text-sm font-extrabold tabular-nums ${
-                      room.totalRounds === n
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-200">
+                  توزيع الأدوار العادل
+                </span>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  بدون تكرار بين الجولات
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmResetRotation) {
+                    setConfirmResetRotation(true);
+                    return;
+                  }
+                  setConfirmResetRotation(false);
+                  onResetRoleRotation();
+                  onClose();
+                }}
+                data-testid="host-reset-rotation-btn"
+                className={`flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                  confirmResetRotation
+                    ? 'border-amber-400 bg-amber-500 text-slate-950'
+                    : 'border-slate-700 bg-slate-900 text-amber-300 hover:border-amber-400/60'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>
+                  {confirmResetRotation
+                    ? 'تأكيد تصفير دور الأدوار الآن؟'
+                    : 'تصفير دور الأدوار 🔄'}
+                </span>
+              </button>
             </div>
           )}
 

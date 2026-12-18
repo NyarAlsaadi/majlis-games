@@ -16,7 +16,8 @@ import type { SoloGameId, SoloStatsMap } from '../shared/soloTypes';
 import {
   GAMES_CATALOG,
   type CatalogFilterTab,
-  type CatalogGameEntry
+  type CatalogGameEntry,
+  type PlayerCountFilter
 } from '../data/gamesCatalog';
 import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
 import type { SavedPlayerProfile, StoredSession } from '../utils/storage';
@@ -32,10 +33,15 @@ interface LandingScreenProps {
   savedProfile: SavedPlayerProfile;
   recentSession: StoredSession | null;
   catalogCategory: CatalogFilterTab;
+  catalogSearch: string;
+  catalogPlayerFilter: PlayerCountFilter;
+  highlightedGameId?: string | null;
   joinInputFocusTick?: number;
   bookmarkedGameId?: GameId | null;
   onSaveProfile: (profile: SavedPlayerProfile) => void;
   onCatalogCategoryChange: (next: CatalogFilterTab) => void;
+  onCatalogSearchChange: (next: string) => void;
+  onCatalogPlayerFilterChange: (next: PlayerCountFilter) => void;
   onCreateRoom: (name: string, avatar: string) => void;
   onJoinRoom: (roomCode: string, name: string, avatar: string) => void;
   onReconnectSession: () => void;
@@ -59,10 +65,15 @@ export function LandingScreen({
   savedProfile,
   recentSession,
   catalogCategory,
+  catalogSearch,
+  catalogPlayerFilter,
+  highlightedGameId = null,
   joinInputFocusTick = 0,
   bookmarkedGameId = null,
   onSaveProfile,
   onCatalogCategoryChange,
+  onCatalogSearchChange,
+  onCatalogPlayerFilterChange,
   onCreateRoom,
   onJoinRoom,
   onReconnectSession,
@@ -459,13 +470,18 @@ export function LandingScreen({
         </div>
       </section>
 
-      {/* Interactive 24-Game Catalog Browser */}
+      {/* Interactive 23-Game Catalog Browser */}
       <GameCatalogBrowser
         id="games-catalog-section"
         context="landing"
         soloStats={soloStats}
+        searchQuery={catalogSearch}
+        onSearchQueryChange={onCatalogSearchChange}
         categoryFilter={catalogCategory}
         onCategoryFilterChange={onCatalogCategoryChange}
+        playerFilter={catalogPlayerFilter}
+        onPlayerFilterChange={onCatalogPlayerFilterChange}
+        highlightGameId={highlightedGameId}
         onSelectGame={onSelectCatalogGame}
         onPlaySolo={onOpenSolo}
         onChallengeDuel={onOpenDuelCreate}

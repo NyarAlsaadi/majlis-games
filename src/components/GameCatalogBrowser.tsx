@@ -27,8 +27,13 @@ interface GameCatalogBrowserProps {
   games?: CatalogGameEntry[];
   context: 'landing' | 'lobby';
   soloStats?: SoloStatsMap;
+  searchQuery?: string;
+  onSearchQueryChange?: (next: string) => void;
   categoryFilter?: CatalogFilterTab;
   onCategoryFilterChange?: (next: CatalogFilterTab) => void;
+  playerFilter?: PlayerCountFilter;
+  onPlayerFilterChange?: (next: PlayerCountFilter) => void;
+  highlightGameId?: string | null;
   onSelectGame: (game: CatalogGameEntry) => void;
   onPlaySolo?: (gameId: SoloGameId) => void;
   onChallengeDuel?: (gameId: SoloGameId) => void;
@@ -43,8 +48,13 @@ export function GameCatalogBrowser({
   games = GAMES_CATALOG,
   context,
   soloStats,
+  searchQuery,
+  onSearchQueryChange,
   categoryFilter,
   onCategoryFilterChange,
+  playerFilter: controlledPlayerFilter,
+  onPlayerFilterChange,
+  highlightGameId = null,
   onSelectGame,
   onPlaySolo,
   onChallengeDuel,
@@ -53,9 +63,18 @@ export function GameCatalogBrowser({
   roomPlayerCount = 0,
   onQuickStartInLobby
 }: GameCatalogBrowserProps) {
-  const [search, setSearch] = useState('');
+  const [internalSearch, setInternalSearch] = useState('');
   const [internalCategory, setInternalCategory] = useState<CatalogFilterTab>('all');
-  const [playerFilter, setPlayerFilter] = useState<PlayerCountFilter>('any');
+  const [internalPlayerFilter, setInternalPlayerFilter] = useState<PlayerCountFilter>('any');
+
+  const search = searchQuery ?? internalSearch;
+  const setSearch = (next: string) => {
+    if (onSearchQueryChange) {
+      onSearchQueryChange(next);
+    } else {
+      setInternalSearch(next);
+    }
+  };
 
   const activeCategory = categoryFilter ?? internalCategory;
   const setCategory = (next: CatalogFilterTab) => {
@@ -63,6 +82,15 @@ export function GameCatalogBrowser({
       onCategoryFilterChange(next);
     } else {
       setInternalCategory(next);
+    }
+  };
+
+  const playerFilter = controlledPlayerFilter ?? internalPlayerFilter;
+  const setPlayerFilter = (next: PlayerCountFilter) => {
+    if (onPlayerFilterChange) {
+      onPlayerFilterChange(next);
+    } else {
+      setInternalPlayerFilter(next);
     }
   };
 
@@ -252,11 +280,15 @@ export function GameCatalogBrowser({
               roomPlayerCount >= game.minPlayers &&
               Boolean(onQuickStartInLobby);
 
+            const isReturnHighlighted = highlightGameId === game.id;
+
             return (
               <article
                 key={game.id}
                 data-testid={`catalog-card-${game.id}`}
-                className={`majlis-card ${CATEGORY_ACCENT_CLASS[game.category]} flex flex-col justify-between rounded-2xl p-5 text-right`}
+                className={`majlis-card ${CATEGORY_ACCENT_CLASS[game.category]} flex flex-col justify-between rounded-2xl p-5 text-right ${
+                  isReturnHighlighted ? 'majlis-return-highlight' : ''
+                }`}
               >
                 {/* Corner filigree micro-dots */}
                 <span

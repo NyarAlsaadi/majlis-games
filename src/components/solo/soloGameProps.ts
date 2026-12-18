@@ -6,6 +6,7 @@ export interface SoloGameComponentProps {
   difficulty?: SudokuDifficulty;
   wordleDailyMode?: boolean;
   selectedCategories?: string[];
+  totalRounds?: number | null;
   onCategoriesChange?: (categories: string[]) => void;
   duelStartedAt?: number | null;
   onProgress?: (update: DuelProgressUpdate) => void;
