@@ -46,6 +46,7 @@ import {
   MILLIONAIRE_PACKS
 } from '../shared/categoryPacks';
 import { CategorySelectorChips } from './ui/CategorySelectorChips';
+import { DeveloperCredit } from './DeveloperCredit';
 
 interface LobbyViewProps {
   room: RoomClientSnapshot;
@@ -944,6 +945,7 @@ export function LobbyView({
           </div>
         </section>
       </div>
+      <DeveloperCredit variant="micro" />
     </main>
   );
 }

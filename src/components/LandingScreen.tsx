@@ -22,6 +22,7 @@ import { normalizeRoomCodeInput } from '../utils/arabicNormalize';
 import type { SavedPlayerProfile, StoredSession } from '../utils/storage';
 import { GameCatalogBrowser } from './GameCatalogBrowser';
 import { MajlisLogo } from './MajlisLogo';
+import { DeveloperCredit } from './DeveloperCredit';
 
 interface LandingScreenProps {
   initialRoomCode?: string;
@@ -470,6 +471,8 @@ export function LandingScreen({
         onChallengeDuel={onOpenDuelCreate}
         onOpenDuelJoin={onOpenDuelJoin}
       />
+
+      <DeveloperCredit variant="footer" />
     </main>
   );
 }
