@@ -125,6 +125,27 @@ export function getSoloStageTheme(gameId: SoloGameId | null): GameStageTheme {
         accentTextClass: 'text-rose-400',
         frameClass: 'border-rose-900/40 bg-slate-900/95'
       };
+    case 'connections':
+      return {
+        stageBgClass: 'bg-[#07080B]',
+        headerClass: 'border-[#D4A359]/25 bg-[#0A0D13]/95',
+        accentTextClass: 'text-[#E9C686]',
+        frameClass: 'border-white/10 bg-[#0E1117]'
+      };
+    case 'higher_lower':
+      return {
+        stageBgClass: 'bg-[#07080B]',
+        headerClass: 'border-[#D4A359]/25 bg-[#0A0D13]/95',
+        accentTextClass: 'text-[#E9C686]',
+        frameClass: 'border-white/10 bg-[#0E1117]'
+      };
+    case 'spelling_bee':
+      return {
+        stageBgClass: 'bg-[#07080B]',
+        headerClass: 'border-[#D4A359]/30 bg-[#0A0D13]/95',
+        accentTextClass: 'text-[#E9C686]',
+        frameClass: 'border-[#D4A359]/15 bg-[#0E1117]'
+      };
     default:
       return STEALTH_DARK_STAGE;
   }

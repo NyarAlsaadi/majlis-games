@@ -17,13 +17,14 @@ const PREF_STORAGE_PREFIX = 'majlis_rounds_pref_';
 
 export const ROUND_CONFIG_SUPPORTED_SOLO_GAMES: readonly SoloGameId[] = [
   'guess_place',
-  'fact_or_rumor'
+  'fact_or_rumor',
+  'higher_lower'
 ];
 
-export type RoundConfigurableGameId = GameId | 'guess_place' | 'fact_or_rumor';
+export type RoundConfigurableGameId = GameId | 'guess_place' | 'fact_or_rumor' | 'higher_lower';
 
 export function isRoundConfigSupportedForSolo(gameId: SoloGameId): boolean {
-  return gameId === 'guess_place' || gameId === 'fact_or_rumor';
+  return gameId === 'guess_place' || gameId === 'fact_or_rumor' || gameId === 'higher_lower';
 }
 
 export function clampCustomRounds(raw: unknown, fallback = 3): number {
@@ -50,6 +51,9 @@ export function getSmartAutoRounds(
   }
   if (gameId === 'fact_or_rumor') {
     return mode === 'duel' ? 10 : null; // Solo fact_or_rumor runs until 3 lives / endless deck
+  }
+  if (gameId === 'higher_lower') {
+    return 10;
   }
 
   // Long, deep multi-phase party games
@@ -103,6 +107,11 @@ export function getAutoRoundCoverageHint(
     return mode === 'duel'
       ? 'الوضع التلقائي يضبط التحدي على ١٠ عبارات متطابقة (١٢ث لكل عبارة)'
       : 'الوضع التلقائي مفتوح حتى نفاد الأرواح (٣ أرواح)';
+  }
+  if (gameId === 'higher_lower') {
+    return mode === 'duel'
+      ? 'الوضع التلقائي يضبط التحدي على ١٠ مقارنات متطابقة لكلا اللاعبين'
+      : 'الوضع التلقائي يضبط الجولة على ١٠ مقارنات متنوعة';
   }
   if (
     gameId === 'al_hadhb_court' ||

@@ -27,6 +27,7 @@ export interface CatalogGameEntry {
   howToPlaySteps: [string, string, string];
   majlisVibe: string;
   scoringNote: string;
+  badge?: string;
 }
 
 export const CATALOG_CATEGORIES: Array<{
@@ -77,7 +78,10 @@ const SOLO_ICONS: Record<SoloGameId, string> = {
   stroop: '🎨',
   millionaire: '💰',
   guess_place: '🌍',
-  fact_or_rumor: '📰'
+  fact_or_rumor: '📰',
+  connections: '🧩',
+  higher_lower: '⚖️',
+  spelling_bee: '🐝'
 };
 
 const SOLO_DETAILS: Record<
@@ -184,6 +188,42 @@ const SOLO_DETAILS: Record<
     ],
     majlisVibe:
       'إيقاع سريع ومعلومات صادمة تشعل الدهشة والنقاش حول الحقائق التي ظننتموها خطأ.'
+  },
+  connections: {
+    interactionMode: 'phone_only',
+    overview:
+      'لغز ربط كلمات عربية 4×4 يجمع بين الثقافة اليومية والتلاعب اللفظي الذكي. اكتشف أربع مجموعات متدرجة الصعوبة (أصفر، أخضر، أزرق، بنفسجي) خلال ٤ محاولات فقط، مع تحدّي يوم موحّد أو سباق ١ ضد ١.',
+    howToPlaySteps: [
+      'اختر ٤ كلمات تشترك في رابط واحد واضغط تحقّق لتثبيت المجموعة.',
+      'انتبه للكلمات المضللة؛ إذا كان ٣ من ٤ صحيحاً سيظهر تنبيه «باقي كلمة وحدة!».',
+      'لديك ٤ محاولات خاطئة وتلميح واحد في السولو — أو تفوّق على خصمك بأقل أخطاء وأسرع وقت.'
+    ],
+    majlisVibe:
+      'لحظة «آها!» ممتعة عند كشف الرابط الخفي، ونتيجة مربعات ملونة قابلة للمشاركة بلا حرق.'
+  },
+  higher_lower: {
+    interactionMode: 'phone_only',
+    overview:
+      'لعبة مقارنات سريعة بيد واحدة تعتمد على حقائق ثابتة لا تتغير أبداً: مساحات الدول، ارتفاع المعالم والجبال، طول الأنهار، تواريخ الاختراعات، وأقطار الكواكب والأقمار.',
+    howToPlaySteps: [
+      'اقرأ القيمة المرجعية في البطاقة العلوية وقارنها بالبطاقة السفلية.',
+      'اختر «أعلى / أقل» أو «أحدث (بعده) / أقدم (قبله)» في التواريخ بضغطة واحدة.',
+      'حطّم أعلى سلسلة لك في السولو أو نافس صديقك ١ ضد ١ في ٣ أنظمة لعب مختلفة.'
+    ],
+    majlisVibe:
+      'حماس فوري مع عدّاد الكشف السريع، ودهشة حقيقية عندما تكتشف أن التايمز أقصر من دجلة!'
+  },
+  spelling_bee: {
+    interactionMode: 'phone_only',
+    overview:
+      'خلية الحروف الذهبية: كوّن أكبر عدد من الكلمات العربية المألوفة من ٧ حروف فقط بشرط استخدام الحرف الذهبي الأوسط في كل كلمة، وابحث عن الكلمة الشاملة لتعتلي عرش «ملك الخلية».',
+    howToPlaySteps: [
+      'اضغط الحروف في الخلية لتكوين كلمات من ٣ أحرف فأكثر (يُسمح بتكرار الحرف وبدون الـ).',
+      'الحرف الذهبي الأوسط إجباري في كل كلمة، والكلمة الشاملة التي تضم كل الحروف تمنح +٧ نقاط إضافية.',
+      'العب تحدّي اليوم أو جلسة مفتوحة محفوظة تلقائياً أو نافس خصمك ١ ضد ١ في سباق ٣ أو ٥ دقائق.'
+    ],
+    majlisVibe:
+      'تركيز هادئ ومتعة لغوية دافئة — لحظة إيجاد «الكلمة الشاملة» تستحق تصفيق المجلس!'
   }
 };
 
@@ -224,7 +264,10 @@ export const GAMES_CATALOG: CatalogGameEntry[] = [
       overview: details.overview,
       howToPlaySteps: details.howToPlaySteps,
       majlisVibe: details.majlisVibe,
-      scoringNote: s.duelSummary
+      scoringNote: s.duelSummary,
+      ...(s.id === 'connections' || s.id === 'higher_lower' || s.id === 'spelling_bee'
+        ? { badge: 'جديد' }
+        : {})
     };
   })
 ];

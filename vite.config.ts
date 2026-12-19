@@ -26,6 +26,36 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Precache built lazy chunks for offline-first Solo "روابط" (Connections)
+          const swPath = path.resolve(distDir, 'sw.js');
+          const assetsDir = path.resolve(distDir, 'assets');
+          if (fs.existsSync(swPath) && fs.existsSync(assetsDir)) {
+            const extraChunks = fs
+              .readdirSync(assetsDir)
+              .filter(
+                (name) =>
+                  name.endsWith('.js') &&
+                  /(connections|higherlower|higher-lower|spellingbee|spelling-bee)/i.test(name)
+              )
+              .map((name) => `./assets/${name}`);
+            if (extraChunks.length > 0) {
+              const swContent = fs.readFileSync(swPath, 'utf8');
+              const marker = "  './apple-touch-icon.png'";
+              if (swContent.includes(marker)) {
+                const injected = extraChunks
+                  .filter((url) => !swContent.includes(`'${url}'`))
+                  .map((url) => `,\n  '${url}'`)
+                  .join('');
+                if (injected) {
+                  fs.writeFileSync(
+                    swPath,
+                    swContent.replace(marker, `${marker}${injected}`),
+                    'utf8'
+                  );
+                }
+              }
+            }
+          }
         },
       },
     ],

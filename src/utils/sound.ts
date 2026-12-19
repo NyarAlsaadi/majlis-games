@@ -179,6 +179,13 @@ class WebAudioFX {
   public playSimonTone(freqHz: number, durationMs = 260): void {
     this.tone(freqHz, Math.max(0.12, durationMs / 1000), 'sine', 0.12, 0);
   }
+
+  public playHoneycombTap(isCenter = false): void {
+    // Delicate warm marimba/pluck chime for honeycomb tile tap
+    const freq = isCenter ? 659.25 : 523.25;
+    this.tone(freq, 0.09, 'sine', 0.065, 0, freq * 1.015);
+    this.tone(freq * 2, 0.045, 'triangle', 0.025, 0);
+  }
 }
 
 export const soundFX = new WebAudioFX();

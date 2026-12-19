@@ -595,7 +595,7 @@ export function LobbyView({
                 <div className="flex items-center gap-2">
                   <Swords className="h-4 w-4 text-sky-400" />
                   <span className="text-sm font-extrabold text-white">
-                    تحدي ١ ضد ١ داخل المجلس (٨ ألعاب)
+                    تحدي ١ ضد ١ داخل المجلس (١١ لعبة)
                   </span>
                 </div>
                 <button
@@ -623,7 +623,7 @@ export function LobbyView({
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-slate-400">
-                            اختر اللعبة (٨ ألعاب)
+                            اختر اللعبة (١١ لعبة)
                           </label>
                           <select
                             value={duelGameId}

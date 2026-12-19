@@ -123,7 +123,7 @@ export function DuelArenaShell({
 
   const graceActive =
     status === 'active' &&
-    (gameId === 'wordle' || gameId === 'sudoku') &&
+    (gameId === 'wordle' || gameId === 'sudoku' || gameId === 'connections') &&
     Boolean(graceEndsAt) &&
     graceSecondsLeft !== null;
 
@@ -229,7 +229,9 @@ export function DuelArenaShell({
                   ? `أتممت دورك! متبقٍ ${graceSecondsLeft} ث لإكمال ${opponentName}`
                   : gameId === 'wordle'
                     ? `الفرصة الأخيرة! حلّها ${opponentName} — معك ${graceSecondsLeft} ثانية لتكمل`
-                    : `الفرصة الأخيرة! ختمها ${opponentName} — معك ${graceSecondsLeft} ثانية تُكمل`}
+                    : gameId === 'connections'
+                      ? `أكملها ${opponentName}! معك ${graceSecondsLeft} ثانية لتُكمل`
+                      : `الفرصة الأخيرة! ختمها ${opponentName} — معك ${graceSecondsLeft} ثانية تُكمل`}
               </span>
             </div>
             {!myProgress.finished && onFinishGraceNow && (
@@ -256,8 +258,8 @@ export function DuelArenaShell({
           </div>
         )}
 
-        {/* Finished Duel Verdict Banner */}
-        {status === 'finished' && (
+        {/* Finished Duel Verdict Banner (Connections & Spelling Bee render their own full reveal cards below) */}
+        {status === 'finished' && gameId !== 'connections' && gameId !== 'spelling_bee' && (
           <div
             data-testid="duel-verdict-card"
             className={`animate-pop-in my-auto rounded-2xl border p-6 text-center ${
@@ -314,8 +316,9 @@ export function DuelArenaShell({
           </div>
         )}
 
-        {/* Pure Gameplay Board */}
-        {status === 'active' && (
+        {/* Pure Gameplay Board (Connections & Spelling Bee stay mounted on finish for full reveal & tiebreaker) */}
+        {(status === 'active' ||
+          (status === 'finished' && (gameId === 'connections' || gameId === 'spelling_bee'))) && (
           <div className="flex flex-1 min-h-0 flex-col justify-between">
             <LazySoloGameRenderer
               key={`${gameId}-${duelMode}-${matchSeed}-${difficulty}-${totalRounds ?? 'def'}-${(selectedCategories ?? []).join(',')}`}
@@ -331,9 +334,20 @@ export function DuelArenaShell({
               duelSyncState={syncState}
               clockOffsetMs={clockOffsetMs}
               duelRivalFinished={opponentProgress.finished}
+              duelFinished={status === 'finished'}
+              duelWinner={winner}
+              duelWinReason={winReason}
+              opponentName={opponentName}
+              opponentAvatar={opponentAvatar}
+              opponentProgress={opponentProgress}
+              opponentConnected={opponentConnected}
+              rematchRequestedByMe={rematchRequestedByMe}
+              rematchRequestedByOpponent={rematchRequestedByOpponent}
               onDuelSubmit={onDuelSubmit}
               onDuelAdvanceRound={onDuelAdvanceRound}
               onProgress={onProgress}
+              onRequestRematch={onRequestRematch}
+              onExit={onExit}
             />
           </div>
         )}

@@ -248,7 +248,7 @@ export function LandingScreen({
         <MajlisLogo size={56} className="shrink-0 drop-shadow-[0_8px_20px_rgba(212,163,89,0.18)]" />
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
-            مجلس الألعاب — <span className="text-[#E9C686]">٢٣ لعبة</span> جاهزة للبدء فوراً
+            مجلس الألعاب — <span className="text-[#E9C686]">٢٦ لعبة</span> جاهزة للبدء فوراً
           </h1>
           <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
             اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي{' '}
@@ -434,7 +434,7 @@ export function LandingScreen({
                   العب سولو أو تحدي <span className="whitespace-nowrap">١ ضد ١</span> 🧠
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  ٨ ألعاب ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
+                  ١١ لعبة ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
                 </p>
               </div>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
@@ -443,7 +443,7 @@ export function LandingScreen({
             </div>
 
             <p className="rounded-2xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-slate-300">
-              ووردل العربي، سودوكو ٩×٩، تحدي المليون، خمن الدولة واللاعب، وحقيقة أم إشاعة — بأرقام قياسية محفوظة.
+              خلية الحروف، روابط، أعلى ولا أقل؟، ووردل عربي، سودوكو ٩×٩، تحدي المليون، خمن الدولة واللاعب، وحقيقة أم إشاعة — بأرقام قياسية محفوظة.
             </p>
           </div>
 
@@ -455,7 +455,7 @@ export function LandingScreen({
               className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-sky-500 px-3 text-xs font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
             >
               <Swords className="h-4 w-4" />
-              <span>تصفح الـ ٨ ألعاب</span>
+              <span>تصفح الـ ١١ لعبة</span>
             </button>
             <button
               type="button"
@@ -470,7 +470,7 @@ export function LandingScreen({
         </div>
       </section>
 
-      {/* Interactive 23-Game Catalog Browser */}
+      {/* Interactive 26-Game Catalog Browser */}
       <GameCatalogBrowser
         id="games-catalog-section"
         context="landing"

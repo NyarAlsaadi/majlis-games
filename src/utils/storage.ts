@@ -429,4 +429,370 @@ export function clearSudokuAutosave(): void {
   }
 }
 
+// ============================================================================
+// CONNECTIONS (روابط) AUTOSAVE, DAILY RECORD & STREAK
+// ============================================================================
+export interface ConnectionsAutosaveState {
+  puzzleId: string;
+  isDaily: boolean;
+  dateKey?: string;
+  solvedGroupIds: string[];
+  mistakes: number;
+  triedCombos: string[];
+  guessHistory: Array<Array<1 | 2 | 3 | 4>>;
+  hintUsed: boolean;
+  elapsedMs: number;
+  tileOrderIds: string[];
+  savedAt: number;
+}
+
+export interface ConnectionsDailyRecord {
+  dateKey: string;
+  puzzleId: string;
+  won: boolean;
+  gaveUp: boolean;
+  groupsSolved: number;
+  mistakes: number;
+  elapsedMs: number;
+  hintUsed: boolean;
+  guessHistory: Array<Array<1 | 2 | 3 | 4>>;
+  completedAt: number;
+}
+
+export interface ConnectionsSoloStats {
+  gamesPlayed: number;
+  wins: number;
+  currentStreak: number;
+  bestStreak: number;
+  lastDailyDateKey?: string;
+}
+
+const CONNECTIONS_AUTOSAVE_KEY = 'majlis_connections_autosave_v1';
+const CONNECTIONS_DAILY_PREFIX = 'majlis_connections_daily_v1_';
+const CONNECTIONS_STATS_KEY = 'majlis_connections_stats_v1';
+
+export function loadConnectionsAutosave(): ConnectionsAutosaveState | null {
+  try {
+    const raw = localStorage.getItem(CONNECTIONS_AUTOSAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ConnectionsAutosaveState>;
+    if (
+      parsed &&
+      typeof parsed.puzzleId === 'string' &&
+      Array.isArray(parsed.solvedGroupIds) &&
+      Array.isArray(parsed.triedCombos) &&
+      Array.isArray(parsed.guessHistory) &&
+      Array.isArray(parsed.tileOrderIds)
+    ) {
+      return {
+        puzzleId: parsed.puzzleId,
+        isDaily: Boolean(parsed.isDaily),
+        dateKey: typeof parsed.dateKey === 'string' ? parsed.dateKey : undefined,
+        solvedGroupIds: parsed.solvedGroupIds.filter((x): x is string => typeof x === 'string'),
+        mistakes: Math.max(0, Math.min(4, Number(parsed.mistakes) || 0)),
+        triedCombos: parsed.triedCombos.filter((x): x is string => typeof x === 'string'),
+        guessHistory: parsed.guessHistory.filter(Array.isArray) as Array<Array<1 | 2 | 3 | 4>>,
+        hintUsed: Boolean(parsed.hintUsed),
+        elapsedMs: Math.max(0, Number(parsed.elapsedMs) || 0),
+        tileOrderIds: parsed.tileOrderIds.filter((x): x is string => typeof x === 'string'),
+        savedAt: Number(parsed.savedAt) || Date.now()
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveConnectionsAutosave(state: ConnectionsAutosaveState): void {
+  try {
+    localStorage.setItem(
+      CONNECTIONS_AUTOSAVE_KEY,
+      JSON.stringify({ ...state, savedAt: Date.now() })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearConnectionsAutosave(): void {
+  try {
+    localStorage.removeItem(CONNECTIONS_AUTOSAVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadConnectionsDailyRecord(dateKey: string): ConnectionsDailyRecord | null {
+  try {
+    const raw = localStorage.getItem(`${CONNECTIONS_DAILY_PREFIX}${dateKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ConnectionsDailyRecord>;
+    if (
+      parsed &&
+      parsed.dateKey === dateKey &&
+      typeof parsed.puzzleId === 'string' &&
+      Array.isArray(parsed.guessHistory)
+    ) {
+      return {
+        dateKey,
+        puzzleId: parsed.puzzleId,
+        won: Boolean(parsed.won),
+        gaveUp: Boolean(parsed.gaveUp),
+        groupsSolved: Math.max(0, Math.min(4, Number(parsed.groupsSolved) || 0)),
+        mistakes: Math.max(0, Math.min(4, Number(parsed.mistakes) || 0)),
+        elapsedMs: Math.max(0, Number(parsed.elapsedMs) || 0),
+        hintUsed: Boolean(parsed.hintUsed),
+        guessHistory: parsed.guessHistory.filter(Array.isArray) as Array<Array<1 | 2 | 3 | 4>>,
+        completedAt: Number(parsed.completedAt) || Date.now()
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveConnectionsDailyRecord(record: ConnectionsDailyRecord): void {
+  try {
+    localStorage.setItem(`${CONNECTIONS_DAILY_PREFIX}${record.dateKey}`, JSON.stringify(record));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadConnectionsSoloStats(): ConnectionsSoloStats {
+  const empty: ConnectionsSoloStats = {
+    gamesPlayed: 0,
+    wins: 0,
+    currentStreak: 0,
+    bestStreak: 0
+  };
+  try {
+    const raw = localStorage.getItem(CONNECTIONS_STATS_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<ConnectionsSoloStats>;
+    return {
+      gamesPlayed: Math.max(0, Number(parsed.gamesPlayed) || 0),
+      wins: Math.max(0, Number(parsed.wins) || 0),
+      currentStreak: Math.max(0, Number(parsed.currentStreak) || 0),
+      bestStreak: Math.max(0, Number(parsed.bestStreak) || 0),
+      lastDailyDateKey: typeof parsed.lastDailyDateKey === 'string' ? parsed.lastDailyDateKey : undefined
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function recordConnectionsSoloOutcome(params: {
+  won: boolean;
+  isDaily?: boolean;
+  dateKey?: string;
+}): ConnectionsSoloStats {
+  const cur = loadConnectionsSoloStats();
+  const nextPlayed = cur.gamesPlayed + 1;
+  const nextWins = cur.wins + (params.won ? 1 : 0);
+  let nextStreak = cur.currentStreak;
+  let lastDailyDateKey = cur.lastDailyDateKey;
+
+  if (params.isDaily && params.dateKey) {
+    if (cur.lastDailyDateKey !== params.dateKey) {
+      nextStreak = params.won ? cur.currentStreak + 1 : 0;
+      lastDailyDateKey = params.dateKey;
+    }
+  } else {
+    nextStreak = params.won ? cur.currentStreak + 1 : 0;
+  }
+
+  const next: ConnectionsSoloStats = {
+    gamesPlayed: nextPlayed,
+    wins: nextWins,
+    currentStreak: nextStreak,
+    bestStreak: Math.max(cur.bestStreak, nextStreak),
+    lastDailyDateKey
+  };
+  try {
+    localStorage.setItem(CONNECTIONS_STATS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+// ============================================================================
+// HIGHER OR LOWER (أعلى ولا أقل؟) PER-CATEGORY BEST STREAKS
+// ============================================================================
+const HIGHER_LOWER_BEST_KEY = 'majlis_higher_lower_best_v1';
+
+export function loadHigherLowerBestStreaks(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(HIGHER_LOWER_BEST_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) clean[k] = Math.floor(n);
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveHigherLowerBestStreak(
+  categoryKey: string,
+  streak: number
+): { bestMap: Record<string, number>; isNewRecord: boolean; best: number } {
+  const safeKey = categoryKey || 'all';
+  const safeStreak = Math.max(0, Math.floor(streak));
+  const bestMap = loadHigherLowerBestStreaks();
+  const prev = bestMap[safeKey] ?? 0;
+  const isNewRecord = safeStreak > prev && safeStreak > 0;
+  if (isNewRecord) {
+    bestMap[safeKey] = safeStreak;
+    try {
+      localStorage.setItem(HIGHER_LOWER_BEST_KEY, JSON.stringify(bestMap));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return { bestMap, isNewRecord, best: Math.max(prev, safeStreak) };
+}
+
+// ============================================================================
+// SPELLING BEE (خلية الحروف) AUTOSAVE & DAILY/SOLO STATS
+// ============================================================================
+const SPELLING_BEE_AUTOSAVE_KEY = 'majlis_spelling_bee_autosave_v1';
+const SPELLING_BEE_STATS_KEY = 'majlis_spelling_bee_stats_v1';
+
+export interface SpellingBeeAutosaveState {
+  puzzleId: string;
+  modeKey: 'daily' | 'open' | 'timed';
+  dateKey?: string;
+  timerMinutes?: number;
+  foundNormalized: string[];
+  score: number;
+  elapsedMs: number;
+  updatedAt: number;
+}
+
+export interface SpellingBeeSoloStats {
+  gamesPlayed: number;
+  bestScore: number;
+  bestRankLabel: string;
+  queensCount: number;
+  currentStreak: number;
+  bestStreak: number;
+  lastDailyDateKey?: string;
+}
+
+export function loadSpellingBeeAutosave(
+  validPuzzleIds: ReadonlySet<string>,
+  modeKey?: 'daily' | 'open' | 'timed',
+  dateKey?: string
+): SpellingBeeAutosaveState | null {
+  try {
+    const raw = localStorage.getItem(SPELLING_BEE_AUTOSAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SpellingBeeAutosaveState>;
+    if (!parsed || typeof parsed.puzzleId !== 'string' || !validPuzzleIds.has(parsed.puzzleId)) {
+      return null;
+    }
+    if (modeKey && parsed.modeKey !== modeKey) return null;
+    if (dateKey && parsed.dateKey !== dateKey) return null;
+    const foundNormalized = Array.isArray(parsed.foundNormalized)
+      ? parsed.foundNormalized.filter((w): w is string => typeof w === 'string' && w.length >= 3)
+      : [];
+    return {
+      puzzleId: parsed.puzzleId,
+      modeKey: parsed.modeKey === 'daily' || parsed.modeKey === 'timed' ? parsed.modeKey : 'open',
+      dateKey: typeof parsed.dateKey === 'string' ? parsed.dateKey : undefined,
+      timerMinutes: Number.isFinite(parsed.timerMinutes) ? Number(parsed.timerMinutes) : undefined,
+      foundNormalized,
+      score: Number.isFinite(parsed.score) ? Math.max(0, Math.round(Number(parsed.score))) : 0,
+      elapsedMs: Number.isFinite(parsed.elapsedMs) ? Math.max(0, Math.round(Number(parsed.elapsedMs))) : 0,
+      updatedAt: Number.isFinite(parsed.updatedAt) ? Number(parsed.updatedAt) : Date.now()
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSpellingBeeAutosave(state: SpellingBeeAutosaveState): void {
+  try {
+    localStorage.setItem(SPELLING_BEE_AUTOSAVE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSpellingBeeAutosave(): void {
+  try {
+    localStorage.removeItem(SPELLING_BEE_AUTOSAVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSpellingBeeStats(): SpellingBeeSoloStats {
+  const empty: SpellingBeeSoloStats = {
+    gamesPlayed: 0,
+    bestScore: 0,
+    bestRankLabel: 'مبتدئ',
+    queensCount: 0,
+    currentStreak: 0,
+    bestStreak: 0
+  };
+  try {
+    const raw = localStorage.getItem(SPELLING_BEE_STATS_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<SpellingBeeSoloStats>;
+    return {
+      gamesPlayed: Math.max(0, Number(parsed.gamesPlayed) || 0),
+      bestScore: Math.max(0, Number(parsed.bestScore) || 0),
+      bestRankLabel: typeof parsed.bestRankLabel === 'string' ? parsed.bestRankLabel : 'مبتدئ',
+      queensCount: Math.max(0, Number(parsed.queensCount) || 0),
+      currentStreak: Math.max(0, Number(parsed.currentStreak) || 0),
+      bestStreak: Math.max(0, Number(parsed.bestStreak) || 0),
+      lastDailyDateKey: typeof parsed.lastDailyDateKey === 'string' ? parsed.lastDailyDateKey : undefined
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function recordSpellingBeeOutcome(params: {
+  score: number;
+  rankLabel: string;
+  isQueen: boolean;
+  isDaily?: boolean;
+  dateKey?: string;
+}): SpellingBeeSoloStats {
+  const cur = loadSpellingBeeStats();
+  let nextStreak = cur.currentStreak;
+  let lastDailyDateKey = cur.lastDailyDateKey;
+
+  if (params.isDaily && params.dateKey && cur.lastDailyDateKey !== params.dateKey) {
+    nextStreak = params.score > 0 ? cur.currentStreak + 1 : 0;
+    lastDailyDateKey = params.dateKey;
+  }
+
+  const next: SpellingBeeSoloStats = {
+    gamesPlayed: cur.gamesPlayed + 1,
+    bestScore: Math.max(cur.bestScore, Math.round(params.score)),
+    bestRankLabel: params.score >= cur.bestScore ? params.rankLabel : cur.bestRankLabel,
+    queensCount: cur.queensCount + (params.isQueen ? 1 : 0),
+    currentStreak: nextStreak,
+    bestStreak: Math.max(cur.bestStreak, nextStreak),
+    lastDailyDateKey
+  };
+  try {
+    localStorage.setItem(SPELLING_BEE_STATS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
 

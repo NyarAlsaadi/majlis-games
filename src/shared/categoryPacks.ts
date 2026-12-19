@@ -25,6 +25,15 @@ export const GUESS_PLACE_CATEGORIES: Array<{
   { id: 'cinema', label: 'أفلام ومسلسلات مشهورة', icon: '🎬' }
 ];
 
+export const HIGHER_LOWER_CATEGORIES: CategoryPackOption[] = [
+  { id: 'all', label: 'الكل', icon: '🎲' },
+  { id: 'area_km2', label: 'مساحة الدول', icon: '🗺️' },
+  { id: 'height_m', label: 'ارتفاع المعالم والجبال', icon: '🏔️' },
+  { id: 'river_km', label: 'طول الأنهار', icon: '🌊' },
+  { id: 'year_ce', label: 'تاريخ الاختراعات', icon: '📅' },
+  { id: 'space_diameter_km', label: 'أقطار الكواكب والأقمار', icon: '🪐' }
+];
+
 export const TABOO_PACKS: CategoryPackOption[] = [
   { id: 'تراث وخليج', label: 'تراث وخليج', icon: '🐪' },
   { id: 'طعام ومطبخ', label: 'طعام ومطبخ', icon: '🍽️' },

@@ -95,7 +95,7 @@ export function TopBar({
             </span>
             {!room && (
               <span className="mt-0.5 hidden text-[11px] font-bold text-amber-400/90 sm:inline">
-                ٢٣ لعبة جماعية وفردية
+                ٢٦ لعبة جماعية وفردية
               </span>
             )}
           </div>

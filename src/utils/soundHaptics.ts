@@ -35,3 +35,8 @@ export function feedbackSuccess(): void {
   soundFX.playSuccess();
   triggerHaptic(20);
 }
+
+export function feedbackHoneycombTap(isCenter = false): void {
+  soundFX.playHoneycombTap(isCenter);
+  triggerHaptic(isCenter ? 14 : 9);
+}

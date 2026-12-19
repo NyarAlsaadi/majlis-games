@@ -19,7 +19,10 @@ export function createEmptySoloStats(): SoloStatsMap {
     stroop: EMPTY_ENTRY(),
     millionaire: EMPTY_ENTRY(),
     guess_place: EMPTY_ENTRY(),
-    fact_or_rumor: EMPTY_ENTRY()
+    fact_or_rumor: EMPTY_ENTRY(),
+    connections: EMPTY_ENTRY(),
+    higher_lower: EMPTY_ENTRY(),
+    spelling_bee: EMPTY_ENTRY()
   };
 }
 

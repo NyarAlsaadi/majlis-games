@@ -60,7 +60,11 @@ import {
   getTabooCards,
   getTimeBombPrompts
 } from '../shared/datasets/datasetCache.ts';
-import { isPartyDatasetLoaded, preloadPartyGameData } from '../shared/datasets/lazyLoaders.ts';
+import {
+  isPartyDatasetLoaded,
+  preloadPartyGameData,
+  preloadSoloGameData
+} from '../shared/datasets/lazyLoaders.ts';
 import { normalizeArabicWord } from '../utils/arabicNormalize.ts';
 import {
   advanceRoleRound,
@@ -118,6 +122,7 @@ import { resolveDuelWinner } from './soloGamesLogic.ts';
 import {
   advanceToNextDuelRound,
   checkDuelRoundTimeout,
+  CONNECTIONS_GRACE_MS,
   createDuelEngineRuntimeState,
   type DuelEngineRuntimeState,
   processDuelSubmission,
@@ -1242,6 +1247,9 @@ export class HostGameEngine {
       this.clearDuelDisconnectTimer();
       this.clearLobbyDuelSyncTimers();
       this.duelSyncRuntime = null;
+      if (gameId === 'higher_lower' || gameId === 'spelling_bee') {
+        void preloadSoloGameData(gameId);
+      }
       this.room.activeDuel = {
         duelId: genId(),
         gameId,
@@ -1372,7 +1380,15 @@ export class HostGameEngine {
         solved: typeof rawProg.solved === 'boolean' ? rawProg.solved : undefined,
         attempts: typeof rawProg.attempts === 'number' ? rawProg.attempts : undefined,
         mistakes: typeof rawProg.mistakes === 'number' ? rawProg.mistakes : undefined,
-        filledCells: typeof rawProg.filledCells === 'number' ? rawProg.filledCells : undefined
+        filledCells: typeof rawProg.filledCells === 'number' ? rawProg.filledCells : undefined,
+        pangramCount: typeof rawProg.pangramCount === 'number' ? Math.max(0, Math.floor(rawProg.pangramCount)) : undefined,
+        lastScoreAtMs: typeof rawProg.lastScoreAtMs === 'number' ? Math.max(0, Math.round(rawProg.lastScoreAtMs)) : undefined,
+        foundWords:
+          Boolean(rawProg.finished) && Array.isArray(rawProg.foundWords)
+            ? rawProg.foundWords
+                .filter((w): w is string => typeof w === 'string' && w.length >= 3 && w.length <= 20)
+                .slice(0, 120)
+            : undefined
       };
 
       if (playerId === duel.challengerId) {
@@ -1382,7 +1398,7 @@ export class HostGameEngine {
       }
 
       if (
-        (duel.gameId === 'wordle' || duel.gameId === 'sudoku') &&
+        (duel.gameId === 'wordle' || duel.gameId === 'sudoku' || duel.gameId === 'connections') &&
         cleanProg.finished &&
         cleanProg.won &&
         !(duel.challengerProgress.finished && duel.opponentProgress.finished)
@@ -4418,7 +4434,12 @@ export class HostGameEngine {
     if (!triggered) return;
     this.duelSyncRuntime = nextState;
     duel.syncState = toDuelSyncSnapshot(nextState, now);
-    const graceMs = duel.gameId === 'wordle' ? WORDLE_GRACE_MS : SUDOKU_GRACE_MS;
+    const graceMs =
+      duel.gameId === 'wordle'
+        ? WORDLE_GRACE_MS
+        : duel.gameId === 'connections'
+          ? CONNECTIONS_GRACE_MS
+          : SUDOKU_GRACE_MS;
     if (this.duelGraceTimer) clearTimeout(this.duelGraceTimer);
     this.duelGraceTimer = setTimeout(() => {
       this.forceFinishLobbyDuelGrace();

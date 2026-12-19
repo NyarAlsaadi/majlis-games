@@ -6,7 +6,10 @@ export type SoloGameId =
   | 'stroop'
   | 'millionaire'
   | 'guess_place'
-  | 'fact_or_rumor';
+  | 'fact_or_rumor'
+  | 'connections'
+  | 'higher_lower'
+  | 'spelling_bee';
 
 export interface SoloGameMeta {
   id: SoloGameId;
@@ -90,6 +93,33 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
     modeNote: 'سلسلة نقاط ومؤقت ١٢ث',
     duelSummary: '١٠ عبارات بمؤقت ١٢ث لكل عبارة — أعلى نقاط يفوز',
     accent: 'fuchsia'
+  },
+  {
+    id: 'connections',
+    title: 'روابط',
+    subtitle: 'قسّم ١٦ كلمة عربية إلى ٤ مجموعات ذكية قبل تخلص محاولاتك',
+    categoryLabel: 'روابط واستنتاج',
+    modeNote: 'تحدّي اليوم · ١ ضد ١',
+    duelSummary: 'نفس اللغز — الأكثر مجموعات ثم الأقل أخطاءً ثم الأسرع يفوز',
+    accent: 'amber'
+  },
+  {
+    id: 'higher_lower',
+    title: 'أعلى ولا أقل؟',
+    subtitle: 'قارن بين المساحات والارتفاعات والتواريخ بضغطة واحدة',
+    categoryLabel: 'مقارنات ومعرفة',
+    modeNote: 'سلسلة · ١ ضد ١ (٣ أنظمة)',
+    duelSummary: 'نفس المقارنات — أعلى نقاط ثم الأسرع وقتاً يفوز',
+    accent: 'amber'
+  },
+  {
+    id: 'spelling_bee',
+    title: 'خلية الحروف',
+    subtitle: 'كوّن أكبر عدد كلمات عربية من ٧ حروف مع الحرف الذهبي',
+    categoryLabel: 'كلمات وتركيب',
+    modeNote: 'تحدّي اليوم · ١ ضد ١',
+    duelSummary: 'نفس الخلية — أعلى نقاط ثم الشاملة ثم الكلمات ثم الأسرع يفوز',
+    accent: 'amber'
   }
 ];
 
@@ -100,14 +130,16 @@ export type DuelPacingMode = 'INDEPENDENT' | 'BUZZ_RACE' | 'SYNC_ROUND';
 export const DUEL_PACING_SUPPORTED_GAMES: readonly SoloGameId[] = [
   'guess_place',
   'millionaire',
-  'fact_or_rumor'
+  'fact_or_rumor',
+  'higher_lower'
 ];
 
 export function isDuelPacingSupported(gameId: SoloGameId): boolean {
   return (
     gameId === 'guess_place' ||
     gameId === 'millionaire' ||
-    gameId === 'fact_or_rumor'
+    gameId === 'fact_or_rumor' ||
+    gameId === 'higher_lower'
   );
 }
 
@@ -125,6 +157,10 @@ export interface DuelProgressUpdate {
   attempts?: number;
   mistakes?: number;
   filledCells?: number;
+  /** Anti-leak: populated ONLY once finished === true for post-duel side-by-side comparison */
+  foundWords?: string[];
+  pangramCount?: number;
+  lastScoreAtMs?: number;
 }
 
 export interface DuelSubmissionPayload {

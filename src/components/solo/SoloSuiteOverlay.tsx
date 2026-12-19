@@ -22,8 +22,10 @@ import { AVATARS } from '../../shared/types';
 import {
   FACT_OR_RUMOR_PACKS,
   GUESS_PLACE_CATEGORIES,
+  HIGHER_LOWER_CATEGORIES,
   MILLIONAIRE_PACKS
 } from '../../shared/categoryPacks';
+import { preloadSoloGameData } from '../../shared/datasets/lazyLoaders';
 import { GAMES_CATALOG } from '../../data/gamesCatalog';
 import { getSoloStageTheme } from '../../shared/gameThemes';
 import { DuelPeerClient, type StandaloneDuelState } from '../../network/duelPeerClient';
@@ -74,7 +76,7 @@ function normalizeDuelDigits(input: string): string {
 }
 
 function getDefaultCategoriesForGame(id: SoloGameId): string[] {
-  if (id === 'guess_place') return ['all'];
+  if (id === 'guess_place' || id === 'higher_lower') return ['all'];
   if (id === 'millionaire') return MILLIONAIRE_PACKS.map((p) => p.id);
   if (id === 'fact_or_rumor') return FACT_OR_RUMOR_PACKS.map((p) => p.id);
   return [];
@@ -112,6 +114,12 @@ export function SoloSuiteOverlay({
   const [gameId, setGameId] = useState<SoloGameId>(initialGameId);
   const [difficulty, setDifficulty] = useState<SudokuDifficulty>('medium');
   const [wordleDailyMode, setWordleDailyMode] = useState<boolean>(true);
+  const [connectionsDailyMode, setConnectionsDailyMode] = useState<boolean>(true);
+  const [higherLowerEndlessMode, setHigherLowerEndlessMode] = useState<boolean>(true);
+  const [higherLowerTimerEnabled, setHigherLowerTimerEnabled] = useState<boolean>(false);
+  const [spellingBeeMode, setSpellingBeeMode] = useState<'daily' | 'open' | 'timed'>('daily');
+  const [spellingBeeTimerMinutes, setSpellingBeeTimerMinutes] = useState<3 | 5 | 10>(5);
+  const [spellingBeeDuelMinutes, setSpellingBeeDuelMinutes] = useState<3 | 5>(3);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
     getDefaultCategoriesForGame(initialGameId)
   );
@@ -202,22 +210,32 @@ export function SoloSuiteOverlay({
 
   const startHostDuel = () => {
     const cleanName = playerName.trim() || 'مضيف التحدي';
-    duelClientRef.current?.destroy();
-    const client = new DuelPeerClient({
-      gameId,
-      duelMode: isDuelPacingSupported(gameId) ? duelMode : 'INDEPENDENT',
-      difficulty,
-      selectedCategories,
-      totalRounds: isRoundConfigSupportedForSolo(gameId)
-        ? resolveTotalRounds(gameId, roundPref, 2, 'duel')
-        : undefined,
-      myName: cleanName,
-      myAvatar: playerAvatar
-    });
-    duelClientRef.current = client;
-    client.subscribe((snap) => setDuelState(snap));
-    client.hostDuel();
-    soundFX.playReveal();
+    const launch = () => {
+      duelClientRef.current?.destroy();
+      const client = new DuelPeerClient({
+        gameId,
+        duelMode: isDuelPacingSupported(gameId) ? duelMode : 'INDEPENDENT',
+        difficulty,
+        selectedCategories,
+        totalRounds:
+          gameId === 'spelling_bee'
+            ? spellingBeeDuelMinutes
+            : isRoundConfigSupportedForSolo(gameId)
+              ? resolveTotalRounds(gameId, roundPref, 2, 'duel')
+              : undefined,
+        myName: cleanName,
+        myAvatar: playerAvatar
+      });
+      duelClientRef.current = client;
+      client.subscribe((snap) => setDuelState(snap));
+      client.hostDuel();
+      soundFX.playReveal();
+    };
+    if (gameId === 'higher_lower' || gameId === 'spelling_bee') {
+      void preloadSoloGameData(gameId).then(launch);
+      return;
+    }
+    launch();
   };
 
   const joinExistingDuel = () => {
@@ -306,6 +324,9 @@ export function SoloSuiteOverlay({
     if (soloPhase === 'setup') {
       const hasConfig =
         gameId === 'wordle' ||
+        gameId === 'connections' ||
+        gameId === 'higher_lower' ||
+        gameId === 'spelling_bee' ||
         gameId === 'sudoku' ||
         gameId === 'guess_place' ||
         gameId === 'millionaire' ||
@@ -421,6 +442,46 @@ export function SoloSuiteOverlay({
                     </div>
                   )}
 
+                  {gameId === 'connections' && (
+                    <div className="space-y-3">
+                      <span className="block text-xs font-extrabold text-slate-300">
+                        اختر مصدر اللغز:
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConnectionsDailyMode(true)}
+                          data-testid="connections-mode-daily"
+                          className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            connectionsDailyMode
+                              ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                              : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                          }`}
+                        >
+                          تحدّي اليوم الموحّد 📅
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConnectionsDailyMode(false)}
+                          data-testid="connections-mode-diverse"
+                          className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                            !connectionsDailyMode
+                              ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                              : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                          }`}
+                        >
+                          ألغاز متنوعة ♾️
+                        </button>
+                      </div>
+                      <div className="rounded-xl border border-white/10 bg-[#07080B]/85 px-3.5 py-2.5 text-center text-xs font-bold text-slate-300">
+                        <p>🟡 أسهل ← 🟢 متوسط ← 🔵 ذكي ← 🟣 أخدع</p>
+                        <p className="mt-1 text-[11px] font-semibold text-[#E9C686]">
+                          ٤ محاولات متاحة • تلميح واحد في السولو
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {gameId === 'sudoku' && (
                     <div className="space-y-2">
                       <span className="block text-xs font-extrabold text-slate-300">
@@ -482,7 +543,159 @@ export function SoloSuiteOverlay({
                     />
                   )}
 
-                  {isRoundConfigSupportedForSolo(gameId) && (
+                  {gameId === 'higher_lower' && (
+                    <div className="space-y-3">
+                      <div>
+                        <span className="mb-1.5 block text-xs font-extrabold text-slate-300">
+                          اختر نمط اللعب:
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setHigherLowerEndlessMode(true)}
+                            data-testid="hl-mode-endless"
+                            className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              higherLowerEndlessMode
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                            }`}
+                          >
+                            سلسلة لا نهائية ♾️
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHigherLowerEndlessMode(false)}
+                            data-testid="hl-mode-fixed"
+                            className={`min-h-[44px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              !higherLowerEndlessMode
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                            }`}
+                          >
+                            جولة محددة 🎯
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="mb-1.5 block text-xs font-extrabold text-slate-300">
+                          المؤقت (اختياري):
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setHigherLowerTimerEnabled(false)}
+                            data-testid="hl-timer-off"
+                            className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              !higherLowerTimerEnabled
+                                ? 'border-[#D4A359]/80 bg-[#D4A359]/20 text-[#F3D79B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300'
+                            }`}
+                          >
+                            بلا مؤقت
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHigherLowerTimerEnabled(true)}
+                            data-testid="hl-timer-10s"
+                            className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              higherLowerTimerEnabled
+                                ? 'border-[#D4A359]/80 bg-[#D4A359]/20 text-[#F3D79B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300'
+                            }`}
+                          >
+                            ضغط ١٠ ثوانٍ ⏱️
+                          </button>
+                        </div>
+                      </div>
+
+                      <CategorySelectorChips
+                        title="اختر نوع المقارنة:"
+                        packs={HIGHER_LOWER_CATEGORIES}
+                        selectedIds={selectedCategories}
+                        onChange={setSelectedCategories}
+                        singleSelect
+                        accent="amber"
+                      />
+                    </div>
+                  )}
+
+                  {gameId === 'spelling_bee' && (
+                    <div className="space-y-3">
+                      <p className="rounded-xl border border-[#D4A359]/30 bg-[#D4A359]/10 px-3 py-2 text-center text-[11px] font-extrabold text-[#F3D79B]">
+                        ٣ أحرف فأكثر • الحرف الذهبي إجباري • يُسمح بتكرار الحرف • بدون (الـ)
+                      </p>
+                      <div>
+                        <span className="mb-1.5 block text-xs font-extrabold text-slate-300">
+                          اختر نمط اللعب:
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSpellingBeeMode('daily')}
+                            data-testid="bee-mode-daily"
+                            className={`min-h-[44px] rounded-xl border px-2 text-xs font-extrabold transition-colors ${
+                              spellingBeeMode === 'daily'
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                            }`}
+                          >
+                            تحدّي اليوم 📅
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSpellingBeeMode('open')}
+                            data-testid="bee-mode-open"
+                            className={`min-h-[44px] rounded-xl border px-2 text-xs font-extrabold transition-colors ${
+                              spellingBeeMode === 'open'
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                            }`}
+                          >
+                            جلسة مفتوحة
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSpellingBeeMode('timed')}
+                            data-testid="bee-mode-timed"
+                            className={`min-h-[44px] rounded-xl border px-2 text-xs font-extrabold transition-colors ${
+                              spellingBeeMode === 'timed'
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300 hover:border-[#D4A359]/40'
+                            }`}
+                          >
+                            تحدي زمني ⏱️
+                          </button>
+                        </div>
+                      </div>
+                      {spellingBeeMode === 'timed' && (
+                        <div>
+                          <span className="mb-1.5 block text-xs font-extrabold text-slate-300">
+                            مدة التحدي:
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            {([3, 5, 10] as const).map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setSpellingBeeTimerMinutes(m)}
+                                className={`min-h-[40px] rounded-xl border px-3 text-xs font-extrabold tabular-nums transition-colors ${
+                                  spellingBeeTimerMinutes === m
+                                    ? 'border-[#D4A359]/80 bg-[#D4A359]/20 text-[#F3D79B]'
+                                    : 'border-white/10 bg-[#07080B] text-slate-300'
+                                }`}
+                              >
+                                {m} د
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isRoundConfigSupportedForSolo(gameId) &&
+                    (gameId !== 'higher_lower' || !higherLowerEndlessMode) && (
                     <RoundConfigControl
                       gameId={gameId}
                       playerCount={1}
@@ -600,17 +813,26 @@ export function SoloSuiteOverlay({
 
         <main className="mx-auto flex w-full max-w-2xl flex-1 min-h-0 flex-col justify-between overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-4">
           <LazySoloGameRenderer
-            key={`${gameId}-${soloSeed}-${difficulty}-${resolvedSetupRounds ?? 'def'}-${wordleDailyMode ? 'daily' : 'free'}-${selectedCategories.join(',')}`}
+            key={`${gameId}-${soloSeed}-${difficulty}-${resolvedSetupRounds ?? 'def'}-${wordleDailyMode ? 'daily' : 'free'}-${connectionsDailyMode ? 'cdaily' : 'cfree'}-${higherLowerEndlessMode ? 'endless' : 'fixed'}-${higherLowerTimerEnabled ? 't10' : 't0'}-${spellingBeeMode}-${spellingBeeTimerMinutes}-${selectedCategories.join(',')}`}
             gameId={gameId}
             mode="solo"
             matchSeed={soloSeed}
             difficulty={difficulty}
             wordleDailyMode={wordleDailyMode}
+            connectionsDailyMode={connectionsDailyMode}
+            higherLowerEndlessMode={higherLowerEndlessMode}
+            higherLowerTimerEnabled={higherLowerTimerEnabled}
+            spellingBeeMode={spellingBeeMode}
+            spellingBeeTimerMinutes={spellingBeeTimerMinutes}
             selectedCategories={selectedCategories}
             totalRounds={resolvedSetupRounds}
             onSoloComplete={handleSoloComplete}
             onRestartSolo={() => {
               setWordleDailyMode(false);
+              setConnectionsDailyMode(false);
+              if (gameId === 'spelling_bee' && spellingBeeMode === 'daily') {
+                setSpellingBeeMode('open');
+              }
               handleRestartSolo();
             }}
           />
@@ -813,6 +1035,54 @@ export function SoloSuiteOverlay({
                       onChange={setSelectedCategories}
                       accent="fuchsia"
                     />
+                  )}
+
+                  {gameId === 'higher_lower' && (
+                    <CategorySelectorChips
+                      title="اختر نوع المقارنة:"
+                      packs={HIGHER_LOWER_CATEGORIES}
+                      selectedIds={selectedCategories}
+                      onChange={setSelectedCategories}
+                      singleSelect
+                      accent="amber"
+                    />
+                  )}
+
+                  {gameId === 'spelling_bee' && (
+                    <div className="space-y-2.5">
+                      <p className="rounded-xl border border-[#D4A359]/30 bg-[#D4A359]/10 px-3 py-2 text-center text-[11px] font-extrabold text-[#F3D79B]">
+                        ٣ أحرف فأكثر • الحرف الذهبي إجباري • يُسمح بتكرار الحرف • بدون (الـ)
+                      </p>
+                      <div>
+                        <span className="mb-1.5 block text-xs font-extrabold text-slate-300">
+                          مدة تحدي ١ ضد ١:
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSpellingBeeDuelMinutes(3)}
+                            className={`min-h-[42px] rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              spellingBeeDuelMinutes === 3
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300'
+                            }`}
+                          >
+                            ٣ دقائق (الافتراضي)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSpellingBeeDuelMinutes(5)}
+                            className={`min-h-[42px] rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                              spellingBeeDuelMinutes === 5
+                                ? 'border-[#D4A359] bg-[#D4A359] text-[#07080B]'
+                                : 'border-white/10 bg-[#07080B] text-slate-300'
+                            }`}
+                          >
+                            ٥ دقائق
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {isRoundConfigSupportedForSolo(gameId) && (

@@ -694,6 +694,82 @@ export function resolveDuelWinner(
     }
   }
 
+  if (gameId === 'higher_lower') {
+    if (challenger.score !== opponent.score) {
+      return {
+        winnerId: challenger.score > opponent.score ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    const cTime = challenger.elapsedMs ?? 0;
+    const oTime = opponent.elapsedMs ?? 0;
+    if (cTime > 0 && oTime > 0 && cTime !== oTime) {
+      return {
+        winnerId: cTime < oTime ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    return { winnerId: 'draw', reason: 'draw' };
+  }
+
+  if (gameId === 'spelling_bee') {
+    if (challenger.score !== opponent.score) {
+      return {
+        winnerId: challenger.score > opponent.score ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    const cPg = challenger.pangramCount ?? 0;
+    const oPg = opponent.pangramCount ?? 0;
+    if (cPg !== oPg) {
+      return {
+        winnerId: cPg > oPg ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    const cWords = challenger.tieValue ?? 0;
+    const oWords = opponent.tieValue ?? 0;
+    if (cWords !== oWords) {
+      return {
+        winnerId: cWords > oWords ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    const cLast = challenger.lastScoreAtMs ?? 0;
+    const oLast = opponent.lastScoreAtMs ?? 0;
+    if (cLast > 0 && oLast > 0 && cLast !== oLast) {
+      return {
+        winnerId: cLast < oLast ? challengerId : opponentId,
+        reason: 'normal'
+      };
+    }
+    return { winnerId: 'draw', reason: 'draw' };
+  }
+
+  if (gameId === 'connections') {
+    const cGroups = challenger.tieValue ?? challenger.score;
+    const oGroups = opponent.tieValue ?? opponent.score;
+    if (cGroups !== oGroups) {
+      return { winnerId: cGroups > oGroups ? challengerId : opponentId, reason: 'normal' };
+    }
+    const cGaveUp = Boolean(challenger.gaveUp);
+    const oGaveUp = Boolean(opponent.gaveUp);
+    if (cGaveUp !== oGaveUp) {
+      return { winnerId: !cGaveUp ? challengerId : opponentId, reason: 'normal' };
+    }
+    const cMistakes = challenger.mistakes ?? 0;
+    const oMistakes = opponent.mistakes ?? 0;
+    if (cMistakes !== oMistakes) {
+      return { winnerId: cMistakes < oMistakes ? challengerId : opponentId, reason: 'normal' };
+    }
+    const cTime = challenger.elapsedMs ?? Number.MAX_SAFE_INTEGER;
+    const oTime = opponent.elapsedMs ?? Number.MAX_SAFE_INTEGER;
+    if (cTime > 0 && oTime > 0 && cTime !== oTime) {
+      return { winnerId: cTime < oTime ? challengerId : opponentId, reason: 'normal' };
+    }
+    return { winnerId: 'draw', reason: 'draw' };
+  }
+
   if (gameId === 'wordle' || gameId === 'sudoku') {
     const cWon = Boolean(challenger.won);
     const oWon = Boolean(opponent.won);

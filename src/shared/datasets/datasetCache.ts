@@ -14,6 +14,9 @@ import type { NoseyQuestionPair } from './noseyQuestions';
 import type { PoisonHoneyPrompt } from './poisonHoney';
 import type { TabooCard } from './tabooCards';
 import type { TimeBombPrompt } from './timeBombPrompts';
+import type { ConnectionsPuzzle } from '../../data/connectionsData';
+import type { HigherLowerItem } from '../../data/higherLowerData';
+import type { SpellingBeePuzzle } from '../../data/spellingBeeData';
 
 export interface CrimeSceneDataset {
   forensicClueTiles: string[];
@@ -76,6 +79,9 @@ let wordleCache: WordleDataset = {
 let millionaireCache: MillionaireQuestion[] = [];
 let guessPlacesCache: GuessPlaceItem[] = [];
 let factOrRumorCache: FactOrRumorItem[] = [];
+let connectionsCache: ConnectionsPuzzle[] = [];
+let higherLowerCache: HigherLowerItem[] = [];
+let spellingBeeCache: SpellingBeePuzzle[] = [];
 
 // Setters
 export function setNoseyQuestionsCache(items: NoseyQuestionPair[]): void {
@@ -129,6 +135,15 @@ export function setGuessPlacesCache(items: GuessPlaceItem[]): void {
 export function setFactOrRumorCache(items: FactOrRumorItem[]): void {
   factOrRumorCache = items;
 }
+export function setConnectionsCache(items: ConnectionsPuzzle[]): void {
+  connectionsCache = items;
+}
+export function setHigherLowerCache(items: HigherLowerItem[]): void {
+  higherLowerCache = items;
+}
+export function setSpellingBeeCache(items: SpellingBeePuzzle[]): void {
+  spellingBeeCache = items;
+}
 
 // Getters
 export function getNoseyQuestions(): NoseyQuestionPair[] {
@@ -181,4 +196,13 @@ export function getGuessPlaces(): GuessPlaceItem[] {
 }
 export function getFactOrRumorItems(): FactOrRumorItem[] {
   return factOrRumorCache;
+}
+export function getConnectionsPuzzles(): ConnectionsPuzzle[] {
+  return connectionsCache;
+}
+export function getHigherLowerItems(): HigherLowerItem[] {
+  return higherLowerCache;
+}
+export function getSpellingBeePuzzles(): SpellingBeePuzzle[] {
+  return spellingBeeCache;
 }

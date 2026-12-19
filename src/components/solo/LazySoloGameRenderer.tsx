@@ -27,6 +27,15 @@ const GuessPlaceGame = lazy(() =>
 const FactOrRumorGame = lazy(() =>
   import('./games/FactOrRumorGame').then((m) => ({ default: m.FactOrRumorGame }))
 );
+const ConnectionsGame = lazy(() =>
+  import('./games/ConnectionsGame').then((m) => ({ default: m.ConnectionsGame }))
+);
+const HigherLowerGame = lazy(() =>
+  import('./games/HigherLowerGame').then((m) => ({ default: m.HigherLowerGame }))
+);
+const SpellingBeeGame = lazy(() =>
+  import('./games/SpellingBeeGame').then((m) => ({ default: m.SpellingBeeGame }))
+);
 
 interface LazySoloGameRendererProps extends SoloGameComponentProps {
   gameId: SoloGameId;
@@ -74,6 +83,9 @@ export function LazySoloGameRenderer({ gameId, ...props }: LazySoloGameRendererP
       {gameId === 'millionaire' && <MillionaireGame {...props} />}
       {gameId === 'guess_place' && <GuessPlaceGame {...props} />}
       {gameId === 'fact_or_rumor' && <FactOrRumorGame {...props} />}
+      {gameId === 'connections' && <ConnectionsGame {...props} />}
+      {gameId === 'higher_lower' && <HigherLowerGame {...props} />}
+      {gameId === 'spelling_bee' && <SpellingBeeGame {...props} />}
     </Suspense>
   );
 }
