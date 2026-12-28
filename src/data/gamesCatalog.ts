@@ -1,8 +1,14 @@
 import { GAMES_META, type GameId } from '../shared/types.ts';
 import { SOLO_GAMES_META, type SoloGameId } from '../shared/soloTypes.ts';
+import {
+  FAMILY_GAMES_META,
+  FAMILY_GAME_IDS,
+  type FamilyGameId
+} from '../shared/familyTypes.ts';
 import { normalizeArabicWord } from '../utils/arabicNormalize.ts';
 
 export type CatalogCategory =
+  | 'family'
   | 'party_solo'
   | 'party_mystery'
   | 'party_teams'
@@ -14,8 +20,8 @@ export type CatalogFilterTab = 'all' | CatalogCategory;
 export type PlayerCountFilter = 'any' | '1-2' | '3' | '4+';
 
 export interface CatalogGameEntry {
-  id: GameId | SoloGameId;
-  kind: 'party' | 'solo';
+  id: GameId | SoloGameId | FamilyGameId;
+  kind: 'party' | 'solo' | 'family';
   title: string;
   icon: string;
   category: CatalogCategory;
@@ -36,10 +42,11 @@ export const CATALOG_CATEGORIES: Array<{
   shortLabel: string;
 }> = [
   { id: 'all', label: 'الكل', shortLabel: 'الكل' },
-  { id: 'party_solo', label: '👤 مجلس فردي', shortLabel: 'مجلس فردي' },
-  { id: 'party_mystery', label: '🕵️ غموض ومحكمة', shortLabel: 'غموض ومحكمة' },
-  { id: 'party_teams', label: '⚔️ فريق ضد فريق', shortLabel: 'فريق ضد فريق' },
-  { id: 'solo_1v1', label: '🧠 سولو و ١ ضد ١', shortLabel: 'سولو و ١ ضد ١' }
+  { id: 'family', label: 'ألعاب عائلية', shortLabel: 'عائلية' },
+  { id: 'party_solo', label: 'مجلس فردي', shortLabel: 'فردي' },
+  { id: 'party_mystery', label: 'غموض ومحكمة', shortLabel: 'غموض' },
+  { id: 'party_teams', label: 'فريق ضد فريق', shortLabel: 'فريقين' },
+  { id: 'solo_1v1', label: 'سولو و ١ ضد ١', shortLabel: 'سولو' }
 ];
 
 export const PLAYER_COUNT_FILTERS: Array<{
@@ -47,14 +54,13 @@ export const PLAYER_COUNT_FILTERS: Array<{
   label: string;
 }> = [
   { id: 'any', label: 'أي عدد' },
-  { id: '1-2', label: '١–٢ لاعب' },
-  { id: '3', label: '٣ لاعبين' },
-  { id: '4+', label: '٤+ لاعبين' }
+  { id: '1-2', label: '١–٢' },
+  { id: '3', label: '٣' },
+  { id: '4+', label: '٤+' }
 ];
 
 const PARTY_ICONS: Record<GameId, string> = {
   photographer: '📸',
-  convincing_lie: '🤥',
   frequency: '📻',
   time_bomb: '💣',
   herd_mentality: '🐑',
@@ -65,22 +71,15 @@ const PARTY_ICONS: Record<GameId, string> = {
   al_hadhb_court: '⚖️',
   taboo: '🚫',
   codenames: '🗝️',
-  chess_clock: '⏱️',
-  poison_honey: '🍯',
-  safe_crack: '🔐'
+  chess_clock: '⏱️'
 };
 
 const SOLO_ICONS: Record<SoloGameId, string> = {
   wordle: '🟩',
   sudoku: '🔢',
-  chimp_test: '🐒',
-  simon_says: '🎵',
-  stroop: '🎨',
   millionaire: '💰',
   guess_place: '🌍',
   fact_or_rumor: '📰',
-  connections: '🧩',
-  higher_lower: '⚖️',
   spelling_bee: '🐝'
 };
 
@@ -96,7 +95,7 @@ const SOLO_DETAILS: Record<
   wordle: {
     interactionMode: 'phone_only',
     overview:
-      'تحدي كلمات عربية خماسية يعتمد على الاستنتاج الدقيق من ألوان الحروف. في وضع ١ ضد ١ تتنافسان على نفس الكلمة السرية تماماً لكشفها في أقل عدد محاولات.',
+      'تحدي كلمات عربية خماسية يعتمد على الاستنتاج الدقيق من ألوان الحروف. في وضع ١ ضد ١ تتنافسان على نفس الكلمة السرية لكشفها في أقل عدد محاولات.',
     howToPlaySteps: [
       'اكتب كلمة عربية صحيحة من ٥ أحرف عبر لوحة المفاتيح واضغط إدخال.',
       'راقب الألوان: الأخضر يعني حرفاً في مكانه، والأصفر يعني موجوداً بمكان آخر.',
@@ -117,42 +116,6 @@ const SOLO_DETAILS: Record<
     majlisVibe:
       'تحليل منطقي هادئ على الجوال مع متابعة حية لنسبة تقدم خصمك دون حرق الحل.'
   },
-  chimp_test: {
-    interactionMode: 'phone_only',
-    overview:
-      'اختبار الذاكرة البصرية الفوتوغرافية الشهير عبر شبكة ٤٠ خانة متدرجة الصعوبة. تختفي الأرقام بمجرد لمس الرقم ١ أو بعد ٣ ثوانٍ فقط لمنع التردد.',
-    howToPlaySteps: [
-      'ركّز سريعاً في مواضع الأرقام المتناثرة على الشبكة قبل اختفائها.',
-      'اضغط على الرقم ١ لتختفي بقية الأرقام فوراً، ثم أكمل التسلسل تصاعدياً.',
-      'كل مستوى ناجح يزيد رقماً إضافياً؛ حافظ على فرصك لبلوغ أعلى مستوى.'
-    ],
-    majlisVibe:
-      'لحظات صمت وتركيز خاطف تتبعها شهقة مفاجأة عند استرجاع أماكن الأرقام.'
-  },
-  simon_says: {
-    interactionMode: 'phone_only',
-    overview:
-      'لعبة تتابع الإشارات السمعية والبصرية حيث تتسارع النغمات والألوان من جولة لأخرى. يتسلم المتنافسان نفس التسلسل تماماً في تحدي ١ ضد ١.',
-    howToPlaySteps: [
-      'شاهد الإضاءة واستمع لنغمة الأزرار الأربعة بينما يكون الإدخال مقفلاً.',
-      'بعد انتهاء العرض، كرّر نفس التسلسل بنفس الترتيب بدقة.',
-      'يزداد طول التسلسل وسرعته تدريجياً، وأول خطأ ينهي جولتك ويسجل رقمك.'
-    ],
-    majlisVibe:
-      'إيقاع تصاعدي مشوّق يختبر ذاكرتك القصيرة وسرعة استجابتك مع كل نغمة.'
-  },
-  stroop: {
-    interactionMode: 'phone_only',
-    overview:
-      'اختبار خداع العقل وسرعة البديهة خلال ٤٥ ثانية متواصلة من الكلمات والألوان المتضاربة. اضغط لون الحبر الحقيقي وتجاهل ما تقرؤه عيناك.',
-    howToPlaySteps: [
-      'اقرأ الكلمة بعينيك لكن انتبه للون الحبر المكتوبة به فقط.',
-      'اضغط على زر اللون المطابق للون الحبر لا لمعنى الكلمة المكتوبة.',
-      'اجمع +١٠ لكل إجابة صحيحة وتجنّب عقوبة الخطأ والتأخير خلال ٤٥ ثانية.'
-    ],
-    majlisVibe:
-      'تحدي سبرنت خاطف يربك الدماغ ويصنع ضحكات ومنافسة رقمية خلال أقل من دقيقة.'
-  },
   millionaire: {
     interactionMode: 'phone_only',
     overview:
@@ -168,7 +131,7 @@ const SOLO_DETAILS: Record<
   guess_place: {
     interactionMode: 'phone_only',
     overview:
-      'موسوعة تفاعلية من أكثر من ٤٢٠ دولة ومدينة ولاعب كرة قدم ومعالم وتاريخ وسينما بتلميحات متدرجة. اختر فئاتك المفضلة واكتب إجابتك مبكراً أو استسلم لكشف المعلومة.',
+      'موسوعة تفاعلية من أكثر من ٤٣٠ دولة ومدينة ولاعب كرة قدم ومعالم وتاريخ وسينما بتلميحات متدرجة. اختر فئاتك المفضلة واكتب إجابتك مبكراً أو استسلم لكشف المعلومة.',
     howToPlaySteps: [
       'اختر الفئة المناسبة (دول، لاعبين وأندية، معالم سعودية، شخصيات، سينما، أو كوكتيل).',
       'اقرأ التلميحات المتدرجة من ١٠٠ نقطة إلى ٢٠ نقطة واختر من الاقتراحات الذكية.',
@@ -189,30 +152,6 @@ const SOLO_DETAILS: Record<
     majlisVibe:
       'إيقاع سريع ومعلومات صادمة تشعل الدهشة والنقاش حول الحقائق التي ظننتموها خطأ.'
   },
-  connections: {
-    interactionMode: 'phone_only',
-    overview:
-      'لغز ربط كلمات عربية 4×4 يجمع بين الثقافة اليومية والتلاعب اللفظي الذكي. اكتشف أربع مجموعات متدرجة الصعوبة (أصفر، أخضر، أزرق، بنفسجي) خلال ٤ محاولات فقط، مع تحدّي يوم موحّد أو سباق ١ ضد ١.',
-    howToPlaySteps: [
-      'اختر ٤ كلمات تشترك في رابط واحد واضغط تحقّق لتثبيت المجموعة.',
-      'انتبه للكلمات المضللة؛ إذا كان ٣ من ٤ صحيحاً سيظهر تنبيه «باقي كلمة وحدة!».',
-      'لديك ٤ محاولات خاطئة وتلميح واحد في السولو — أو تفوّق على خصمك بأقل أخطاء وأسرع وقت.'
-    ],
-    majlisVibe:
-      'لحظة «آها!» ممتعة عند كشف الرابط الخفي، ونتيجة مربعات ملونة قابلة للمشاركة بلا حرق.'
-  },
-  higher_lower: {
-    interactionMode: 'phone_only',
-    overview:
-      'لعبة مقارنات سريعة بيد واحدة تعتمد على حقائق ثابتة لا تتغير أبداً: مساحات الدول، ارتفاع المعالم والجبال، طول الأنهار، تواريخ الاختراعات، وأقطار الكواكب والأقمار.',
-    howToPlaySteps: [
-      'اقرأ القيمة المرجعية في البطاقة العلوية وقارنها بالبطاقة السفلية.',
-      'اختر «أعلى / أقل» أو «أحدث (بعده) / أقدم (قبله)» في التواريخ بضغطة واحدة.',
-      'حطّم أعلى سلسلة لك في السولو أو نافس صديقك ١ ضد ١ في ٣ أنظمة لعب مختلفة.'
-    ],
-    majlisVibe:
-      'حماس فوري مع عدّاد الكشف السريع، ودهشة حقيقية عندما تكتشف أن التايمز أقصر من دجلة!'
-  },
   spelling_bee: {
     interactionMode: 'phone_only',
     overview:
@@ -227,6 +166,31 @@ const SOLO_DETAILS: Record<
   }
 };
 
+const FAMILY_PHONE_AND_MAJLIS = new Set<FamilyGameId>([
+  'charades',
+  'pictionary',
+  'seen_jeem',
+  'muhaibis',
+  'snakes_ladders',
+  'would_you_rather',
+  'chain_story'
+]);
+
+const FAMILY_VIBES: Record<FamilyGameId, string> = {
+  charades: 'ضحك متواصل وحماس جماعي يشتعل مع كل حركة وتمثيل صامت غير متوقع.',
+  pictionary: 'إبداع وضحك هستيري على الرسومات العفوية والتخمينات السريعة قبل الوقت.',
+  seen_jeem: 'حماس برامج المسابقات التلفزيونية من ٢ إلى ٦ فرق مع فئات الصغار، المزايا التكتيكية، ولوحة ٣٦ سؤالاً.',
+  muhaibis: 'روح التراث الخليجي الأصيل بتشويق الكشف ومناورات الخاتم بين الأيادي.',
+  emoji_decode: 'تعاون وتحدّي فوري على شاشة واحدة يناسب الجدّ والأحفاد معاً.',
+  snakes_ladders: 'نوستالجيا الطفولة وحماس رمية النرد بين صعود السلالم ولدغات الثعابين.',
+  would_you_rather: 'نقاشات خفيفة ومواقف سعودية مضحكة تفتح سواليف ما تنتهي بالمجلس.',
+  chain_story: 'ضحك مضمون عند كشف القصة العشوائية المجنونة بعد تمرير الجوال بينكم.',
+  connect_four: 'تنافس استراتيجي سريع يجمع بين المتعة الكلاسيكية والتخطيط الذكي.',
+  memory_match: 'أجواء هادئة ومرحة لتنشيط الذاكرة فردياً أو بتنافس ثنائي خفيف.',
+  dots_boxes: 'روح ألعاب الدفتر القديمة في تنافس ذكي لإغلاق أكبر عدد من المربعات.',
+  battleship: 'ترقّب بحري مشوّق وتخطيط لإغراق أسطول الخصم قبل أن يكشف أسطولك.'
+};
+
 function mapCategoryGroup(group: 'individual' | 'mystery' | 'teams'): CatalogCategory {
   if (group === 'individual') return 'party_solo';
   if (group === 'mystery') return 'party_mystery';
@@ -234,6 +198,32 @@ function mapCategoryGroup(group: 'individual' | 'mystery' | 'teams'): CatalogCat
 }
 
 export const GAMES_CATALOG: CatalogGameEntry[] = [
+  ...FAMILY_GAME_IDS.map((id): CatalogGameEntry => {
+    const g = FAMILY_GAMES_META[id];
+    const steps: [string, string, string] = [
+      g.rulesSteps[0] ?? 'اختر الفئة أو وضع اللعب المناسب لجلستكم.',
+      g.rulesSteps[1] ?? 'ابدأ الجولة وتابع التعليمات الظاهرة على الشاشة.',
+      g.rulesSteps[2] ?? 'اجمعوا النقاط وأعيدوا اللعب بجولة جديدة فوراً.'
+    ];
+    return {
+      id: g.id,
+      kind: 'family',
+      title: g.name,
+      icon: g.emoji,
+      category: g.categoryGroup,
+      minPlayers: g.minPlayers,
+      maxPlayers: g.maxPlayers,
+      interactionMode: FAMILY_PHONE_AND_MAJLIS.has(g.id)
+        ? 'phone_and_majlis'
+        : 'phone_only',
+      tagline: g.shortTagline,
+      overview: g.description,
+      howToPlaySteps: steps,
+      majlisVibe: FAMILY_VIBES[g.id],
+      scoringNote: `${g.modeBadge} · ${g.durationMinutes}`,
+      ...(g.badge ? { badge: g.badge } : {})
+    };
+  }),
   ...GAMES_META.map((g): CatalogGameEntry => ({
     id: g.id,
     kind: 'party',
@@ -242,7 +232,9 @@ export const GAMES_CATALOG: CatalogGameEntry[] = [
     category: mapCategoryGroup(g.categoryGroup),
     minPlayers: g.minPlayers,
     maxPlayers: g.maxPlayers,
-    interactionMode: g.interactionBadge.includes('نقاش') ? 'phone_and_majlis' : 'phone_only',
+    interactionMode: g.interactionBadge.includes('نقاش')
+      ? 'phone_and_majlis'
+      : 'phone_only',
     tagline: g.subtitle,
     overview: g.goal,
     howToPlaySteps: g.guideBullets,
@@ -264,10 +256,7 @@ export const GAMES_CATALOG: CatalogGameEntry[] = [
       overview: details.overview,
       howToPlaySteps: details.howToPlaySteps,
       majlisVibe: details.majlisVibe,
-      scoringNote: s.duelSummary,
-      ...(s.id === 'connections' || s.id === 'higher_lower' || s.id === 'spelling_bee'
-        ? { badge: 'جديد' }
-        : {})
+      scoringNote: s.duelSummary
     };
   })
 ];
@@ -322,6 +311,8 @@ export function filterCatalogGames(
 
 export function getCatalogCategoryLabel(category: CatalogCategory): string {
   switch (category) {
+    case 'family':
+      return 'ألعاب عائلية';
     case 'party_solo':
       return 'مجلس فردي';
     case 'party_mystery':
@@ -334,5 +325,5 @@ export function getCatalogCategoryLabel(category: CatalogCategory): string {
 }
 
 export function getInteractionModeLabel(mode: InteractionMode): string {
-  return mode === 'phone_only' ? '📱 بالجوال فقط' : '📱+🗣️ جوال + نقاش حي';
+  return mode === 'phone_only' ? 'بالجوال فقط' : 'جوال + نقاش حي';
 }

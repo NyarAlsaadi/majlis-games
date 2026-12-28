@@ -1,4 +1,8 @@
 import { normalizeArabicWord } from '../../utils/arabicNormalize';
+import {
+  EXTRA_ACCEPTED_WORDLE_GUESSES,
+  EXTRA_CLEAN_WORDLE_TARGETS
+} from './wordleWordsExtra';
 
 /**
  * Curated 5-letter Arabic target words (430+ everyday, cultural, nature, and Majlis nouns/verbs/adjectives).
@@ -544,6 +548,27 @@ const EXTRA_5_LETTER_DICTIONARY_SEEDS: string[] = [
   'مرايا', 'بقايا', 'قضايا', 'هدايا', 'وصايا', 'نوايا', 'زوايا', 'خطايا', 'تحايا', 'رعايا'
 ];
 
+const FAKE_PADDED_TARGETS = new Set(
+  [
+    'اولها', 'اخرها', 'عنبها', 'موزها', 'تينها', 'هيلها', 'لوزها', 'جوزها', 'خوخها',
+    'ثوماا', 'جزراا', 'فجلاا', 'قرعها', 'عدسها', 'فولها', 'ذرهها', 'قمحها', 'ارزها',
+    'خبزها', 'عسلاا', 'لبنها', 'سمكها', 'قفلاا', 'قلمها', 'بحثاا', 'رسمها', 'اسدها',
+    'نمراا', 'فهداا', 'دبااا', 'فيلاا', 'جملاا', 'وعلاا', 'فاراا', 'كلباا', 'قطهها',
+    'ثوراا', 'صقراا', 'نسراا', 'عقباا', 'بطهها', 'حوتها', 'يختاا', 'جسرها', 'نفقاا',
+    'فوزاا', 'نردها', 'لغزها', 'صيدها', 'تنسها', 'املها', 'يقراا', 'شاورم', 'فراول',
+    'بقلاو', 'بسبوس', 'موسوع', 'تلسكو', 'خوارز', 'معادل', 'رياضي', 'فيزيا', 'كيميا',
+    'جغراف', 'عنكبو', 'دولفي', 'سلحفا', 'جودوا', 'ميدال', 'مبارا', 'فاصول', 'بقدون',
+    'برتقا', 'مهلبي', 'مربىا', 'تأشير', 'مغادر', 'استقب', 'احتفا', 'مهرجا',
+    'اجتما', 'مسابق', 'مستشا', 'مستكش', 'متفائ', 'متشائ', 'متواض',
+    'متهاو', 'اجتما', 'اقتصا', 'متشاب', 'متقار', 'قوامس', 'تحفاة',
+    'متباي', 'فيلسو', 'سكرتي', 'بطاري', 'دفاي', 'مكاو', 'عصار',
+    'محمص', 'فناجي', 'بيالا', 'صفاي', 'برطما', 'زيتو', 'رمنا',
+    'جيرون', 'مطفئا', 'مباري', 'كرامي', 'عشاءا', 'هضابا', 'تلالا', 'سهولا', 'صخورة',
+    'صباحا', 'نهارا', 'مغربا', 'ربيعا', 'خريفا', 'صيفا', 'شتاءا', 'سباقي', 'مضائقا',
+    'ضبابا', 'شلالا', 'محيطا', 'ثريدا', 'حمصا', 'منديا', 'شمسية'
+  ].map((w) => normalizeArabicWord(w, { stripAl: false }))
+);
+
 const ALL_28_ARABIC_REGEX = /^[ابتثجحخدذرزسشصضطظعغفقكلمنهوي]{5}$/;
 
 function buildNormalized5LetterList(items: string[]): string[] {
@@ -561,18 +586,23 @@ function buildNormalized5LetterList(items: string[]): string[] {
 
 export const WORDLE_TARGETS: string[] = buildNormalized5LetterList([
   ...CURATED_5_LETTER_TARGETS,
+  ...EXTRA_CLEAN_WORDLE_TARGETS,
   ...RAW_WORDLE_TARGETS,
-  // Ensure 420+ clean everyday target words in case some raw items were 4/6 letters
   ...EXTRA_5_LETTER_DICTIONARY_SEEDS.slice(0, 140)
-]);
+]).filter((w) => !FAKE_PADDED_TARGETS.has(w) && !/اا$/.test(w));
 
 export const WORDLE_DICTIONARY: string[] = buildNormalized5LetterList([
   ...WORDLE_TARGETS,
   ...RAW_WORDLE_TARGETS,
-  ...EXTRA_5_LETTER_DICTIONARY_SEEDS
+  ...EXTRA_5_LETTER_DICTIONARY_SEEDS,
+  ...EXTRA_ACCEPTED_WORDLE_GUESSES
 ]);
 
 export const WORDLE_DICTIONARY_SET: Set<string> = new Set(WORDLE_DICTIONARY);
+
+// Clean aliases matching the split dictionary architecture
+export const wordleAnswers: string[] = WORDLE_TARGETS;
+export const wordleAcceptedGuesses: string[] = WORDLE_DICTIONARY;
 
 export const ARABIC_WORDLE_KEYBOARD: string[][] = [
   ['ض', 'ص', 'ث', 'ق', 'ف', 'غ', 'ع', 'ه', 'خ', 'ح'],

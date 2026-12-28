@@ -6,6 +6,7 @@ import {
   Crown,
   DoorOpen,
   Hash,
+  Home,
   RefreshCw,
   Swords,
   Trash2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AVATARS, type GameId } from '../shared/types';
 import type { SoloGameId, SoloStatsMap } from '../shared/soloTypes';
+import type { FamilyGameId } from '../shared/familyTypes';
 import {
   GAMES_CATALOG,
   type CatalogFilterTab,
@@ -48,9 +50,11 @@ interface LandingScreenProps {
   onDismissSession: () => void;
   onSelectCatalogGame: (game: CatalogGameEntry) => void;
   onOpenSolo: (gameId: SoloGameId) => void;
+  onPlayFamily: (gameId: FamilyGameId) => void;
   onOpenDuelCreate: (gameId: SoloGameId) => void;
   onOpenDuelJoin: () => void;
   onExploreSolo: () => void;
+  onExploreFamily: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
   swUpdateReady?: boolean;
@@ -80,9 +84,11 @@ export function LandingScreen({
   onDismissSession,
   onSelectCatalogGame,
   onOpenSolo,
+  onPlayFamily,
   onOpenDuelCreate,
   onOpenDuelJoin,
   onExploreSolo,
+  onExploreFamily,
   canInstallApp = false,
   onInstallApp,
   swUpdateReady = false,
@@ -160,7 +166,7 @@ export function LandingScreen({
             </button>
           ) : (
             <span className="font-bold text-slate-300">
-              📲 ثبّت مجلس الألعاب كتطبيق على جهازك للعب السريع بدون متصفح
+              ثبّت مجلس الألعاب على جهازك للعب السريع بدون متصفح
             </span>
           )}
           {canInstallApp && onInstallApp && (
@@ -169,7 +175,7 @@ export function LandingScreen({
               onClick={onInstallApp}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 px-3.5 font-extrabold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
             >
-              <span>تثبيت التطبيق 📲</span>
+              <span>تثبيت التطبيق</span>
             </button>
           )}
         </section>
@@ -192,10 +198,10 @@ export function LandingScreen({
                 <span dir="ltr" className="font-black text-emerald-300 tabular-nums">
                   {recentSession.roomCode}
                 </span>
-                ) 🔄
+                )
               </p>
               <p className="mt-0.5 text-xs font-semibold text-emerald-200/85">
-                {recentSession.playerName} · {recentSession.isHost ? 'مضيف الغرفة 👑' : 'لاعب متصل'}
+                {recentSession.playerName} · {recentSession.isHost ? 'مضيف الغرفة' : 'لاعب متصل'}
               </p>
             </div>
           </div>
@@ -243,16 +249,16 @@ export function LandingScreen({
         </section>
       )}
 
-      {/* Concise OLED Hero Header */}
+      {/* Calm, Clear Hero Header */}
       <section className="flex flex-col items-center gap-3.5 text-center sm:flex-row sm:items-center sm:gap-5 sm:text-right">
         <MajlisLogo size={56} className="shrink-0 drop-shadow-[0_8px_20px_rgba(212,163,89,0.18)]" />
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold leading-tight text-white sm:text-4xl [text-wrap:balance]">
-            مجلس الألعاب — <span className="text-[#E9C686]">٢٦ لعبة</span> جاهزة للبدء فوراً
+            مجلس الألعاب — <span className="text-[#E9C686]">٣٠ لعبة</span> لجلستك
           </h1>
-          <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            اختر أسلوبك: أنشئ مجلساً جماعياً للأصحاب (٣–١٥ لاعب)، انضم بكود من ٤ أرقام، أو نافس في ألعاب السولو وتحدي{' '}
-            <span className="whitespace-nowrap">١ ضد ١</span> بدون تحميل.
+          <p className="mt-1.5 max-w-4xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            ألعاب عائلية سعودية على جوال واحد، غرف جماعية بكود، وتحديات سولو و
+            <span className="whitespace-nowrap"> ١ ضد ١</span> — كلها جاهزة بدون تحميل.
           </p>
         </div>
       </section>
@@ -266,23 +272,23 @@ export function LandingScreen({
         </div>
       )}
 
-      {/* 3 Primary Entry Cards */}
+      {/* Balanced 2x2 Primary Entry Grid */}
       <section
         aria-label="طرق الدخول واللعب"
-        className="grid items-stretch gap-4 lg:grid-cols-3"
+        className="grid items-stretch gap-4 md:grid-cols-2"
       >
-        {/* Entry Card 1: Create New Majlis */}
+        {/* Entry 1: Create New Majlis */}
         <form
           onSubmit={commitProfileAndCreate}
           data-testid="entry-card-create"
-          className="majlis-card majlis-accent-solo foil-shimmer flex min-w-0 flex-col justify-between rounded-3xl border border-[#D4A359]/45 p-5 sm:p-6"
+          className="majlis-card majlis-accent-solo foil-shimmer flex min-w-0 flex-col justify-between rounded-3xl border border-[#D4A359]/40 p-5 sm:p-6"
         >
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-extrabold text-white">إنشاء مجلس جديد 👑</h2>
+                <h2 className="text-lg font-extrabold text-white">إنشاء مجلس جديد</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  افتح غرفة خاصة بدور المضيف وشارك الكود أو الباركود مع الحضور.
+                  افتح غرفة لـ ١٢ لعبة جماعية وشارك الكود أو الباركود مع الحضور.
                 </p>
               </div>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-2xl">
@@ -291,7 +297,7 @@ export function LandingScreen({
             </div>
 
             {savedProfile.name.trim() && !editingProfileInCreate ? (
-              <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-3.5 py-2.5">
+              <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-[#07080B] px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <span className="text-lg">{savedProfile.avatar}</span>
                   <span>{savedProfile.name}</span>
@@ -315,7 +321,7 @@ export function LandingScreen({
                   onChange={(e) => setName(e.target.value)}
                   data-testid="create-name-input"
                   placeholder="اكتب اسمك في المجلس..."
-                  className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-2xl border border-slate-700 bg-[#07080B] px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                   required
                 />
                 <div className="grid grid-cols-6 gap-1.5">
@@ -329,7 +335,7 @@ export function LandingScreen({
                       className={`flex h-10 items-center justify-center rounded-xl border text-lg transition-transform active:scale-95 ${
                         avatar === emo
                           ? 'border-amber-400 bg-amber-500/20'
-                          : 'border-slate-800 bg-slate-950 hover:border-slate-700'
+                          : 'border-slate-800 bg-[#07080B] hover:border-slate-700'
                       }`}
                     >
                       {emo}
@@ -344,25 +350,25 @@ export function LandingScreen({
             type="submit"
             disabled={loading || !name.trim()}
             data-testid="create-room-btn"
-            className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Crown className="h-4 w-4" />
             <span>{loading ? 'جاري فتح المجلس...' : 'إنشاء المجلس الآن'}</span>
           </button>
         </form>
 
-        {/* Entry Card 2: Join Room by 4-Digit Code */}
+        {/* Entry 2: Join Room by 4-Digit Code */}
         <form
           onSubmit={commitProfileAndJoin}
           data-testid="entry-card-join"
           className="flex min-w-0 flex-col justify-between rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6"
         >
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-extrabold text-white">انضمام لمجلس بكود 🎟️</h2>
+                <h2 className="text-lg font-extrabold text-white">انضمام لمجلس بكود</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  أدخل كود الغرفة المكوّن من ٤ خانات (أرقام عربية أو إنجليزية).
+                  أدخل كود الغرفة المكوّن من ٤ أرقام (عربية أو إنجليزية) للدخول فوراً.
                 </p>
               </div>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
@@ -376,26 +382,22 @@ export function LandingScreen({
               </p>
             )}
 
-            <div>
-              <label htmlFor="join-room-code-input" className="sr-only">
-                كود الغرفة (٤ أرقام)
-              </label>
-              <input
-                ref={joinInputRef}
-                id="join-room-code-input"
-                type="text"
-                inputMode="numeric"
-                enterKeyHint="go"
-                maxLength={4}
-                dir="ltr"
-                value={roomCode}
-                onChange={(e) => setRoomCode(normalizeRoomCodeInput(e.target.value))}
-                data-testid="join-code-input"
-                placeholder="1234"
-                className="w-full rounded-2xl border border-white/12 bg-[#07080B] px-4 py-3 text-center text-2xl font-black tracking-[0.35em] text-emerald-400 tabular-nums placeholder:tracking-normal placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
-                required
-              />
-            </div>
+            <input
+              ref={joinInputRef}
+              id="join-room-code-input"
+              type="text"
+              inputMode="numeric"
+              enterKeyHint="go"
+              maxLength={4}
+              dir="ltr"
+              value={roomCode}
+              onChange={(e) => setRoomCode(normalizeRoomCodeInput(e.target.value))}
+              data-testid="join-code-input"
+              placeholder="1234"
+              aria-label="كود الغرفة"
+              className="w-full rounded-2xl border border-white/12 bg-[#07080B] px-4 py-3 text-center text-2xl font-black tracking-[0.35em] text-emerald-400 tabular-nums placeholder:tracking-normal placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              required
+            />
 
             {!savedProfile.name.trim() && (
               <input
@@ -405,7 +407,7 @@ export function LandingScreen({
                 onChange={(e) => setName(e.target.value)}
                 data-testid="join-name-input"
                 placeholder="اكتب اسمك للانضمام..."
-                className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                className="w-full rounded-2xl border border-slate-700 bg-[#07080B] px-3.5 py-2.5 text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
                 required
               />
             )}
@@ -415,14 +417,49 @@ export function LandingScreen({
             type="submit"
             disabled={loading || !name.trim() || normalizeRoomCodeInput(roomCode).length !== 4}
             data-testid="join-room-btn"
-            className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 px-4 text-sm font-extrabold text-emerald-300 transition-colors hover:bg-emerald-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 px-4 text-sm font-extrabold text-emerald-300 transition-colors hover:bg-emerald-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <DoorOpen className="h-4 w-4" />
             <span>{loading ? 'جاري الدخول...' : 'دخول الغرفة'}</span>
           </button>
         </form>
 
-        {/* Entry Card 3: Solo & 1v1 Duels */}
+        {/* Entry 3: NEW Family Games Spotlight */}
+        <div
+          data-testid="entry-card-family"
+          className="majlis-card majlis-accent-family flex min-w-0 flex-col justify-between rounded-3xl p-5 sm:p-6"
+        >
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-white">
+                  ألعاب عائلية <span className="text-xs font-black text-[#E9C686]">· جديد</span>
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  ٨ ألعاب جلسات سعودية جاهزة على جوال واحد وبدون إنترنت — مناسبة للكبار والصغار.
+                </p>
+              </div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E89456]/15 text-[#E89456]">
+                <Home className="h-5 w-5" />
+              </div>
+            </div>
+
+            <p className="text-xs font-semibold leading-relaxed text-slate-300">
+              بدون كلام، ارسم وخمّن، سين جيم، المحيبس، فك الإيموجي، السلم والثعبان، لو خيروك؟، وقصتنا الجماعية.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExploreFamily}
+            data-testid="explore-family-btn"
+            className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E89456] px-4 text-sm font-extrabold text-[#07080B] transition-colors hover:bg-[#f0a56b]"
+          >
+            <span>استكشف الـ ٨ ألعاب العائلية</span>
+          </button>
+        </div>
+
+        {/* Entry 4: Solo & 1v1 Duels */}
         <div
           data-testid="entry-card-solo"
           className="flex min-w-0 flex-col justify-between rounded-3xl border border-white/10 bg-[#0E1117]/95 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-6"
@@ -431,10 +468,10 @@ export function LandingScreen({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-white">
-                  العب سولو أو تحدي <span className="whitespace-nowrap">١ ضد ١</span> 🧠
+                  سولو وتحدي <span className="whitespace-nowrap">١ ضد ١</span>
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  ١١ لعبة ذكاء وتحديات ثنائية مباشرة بدون الحاجة لجمع مجلس كامل.
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  ١٠ ألعاب ذكاء وتراث وثنائية بدون الحاجة لجمع مجلس كامل.
                 </p>
               </div>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
@@ -442,12 +479,12 @@ export function LandingScreen({
               </div>
             </div>
 
-            <p className="rounded-2xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-slate-300">
-              خلية الحروف، روابط، أعلى ولا أقل؟، ووردل عربي، سودوكو ٩×٩، تحدي المليون، خمن الدولة واللاعب، وحقيقة أم إشاعة — بأرقام قياسية محفوظة.
+            <p className="text-xs font-semibold leading-relaxed text-slate-300">
+              خلية الحروف، ووردل عربي، سودوكو، المليون، خمن الدولة، حقيقة أم إشاعة، أربع في صف، تطابق البطاقات، نقاط ومربعات، ومعركة الخليج.
             </p>
           </div>
 
-          <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <button
               type="button"
               onClick={onExploreSolo}
@@ -455,13 +492,13 @@ export function LandingScreen({
               className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-sky-500 px-3 text-xs font-extrabold text-slate-950 transition-colors hover:bg-sky-400"
             >
               <Swords className="h-4 w-4" />
-              <span>تصفح الـ ١١ لعبة</span>
+              <span>تصفح الـ ١٠ ألعاب</span>
             </button>
             <button
               type="button"
               onClick={onOpenDuelJoin}
               data-testid="quick-duel-join-btn"
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-sky-500/40 bg-sky-500/10 px-3 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
             >
               <Hash className="h-4 w-4" />
               <span>دخول تحدي بكود</span>
@@ -470,7 +507,7 @@ export function LandingScreen({
         </div>
       </section>
 
-      {/* Interactive 26-Game Catalog Browser */}
+      {/* Interactive 30-Game Library Browser */}
       <GameCatalogBrowser
         id="games-catalog-section"
         context="landing"
@@ -484,6 +521,7 @@ export function LandingScreen({
         highlightGameId={highlightedGameId}
         onSelectGame={onSelectCatalogGame}
         onPlaySolo={onOpenSolo}
+        onPlayFamily={onPlayFamily}
         onChallengeDuel={onOpenDuelCreate}
         onOpenDuelJoin={onOpenDuelJoin}
       />

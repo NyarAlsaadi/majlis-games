@@ -35,7 +35,7 @@ export default defineConfig(() => {
               .filter(
                 (name) =>
                   name.endsWith('.js') &&
-                  /(connections|higherlower|higher-lower|spellingbee|spelling-bee)/i.test(name)
+                  /(spellingbee|spelling-bee|family)/i.test(name)
               )
               .map((name) => `./assets/${name}`);
             if (extraChunks.length > 0) {

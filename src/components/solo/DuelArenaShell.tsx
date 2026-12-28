@@ -123,7 +123,7 @@ export function DuelArenaShell({
 
   const graceActive =
     status === 'active' &&
-    (gameId === 'wordle' || gameId === 'sudoku' || gameId === 'connections') &&
+    (gameId === 'wordle' || gameId === 'sudoku') &&
     Boolean(graceEndsAt) &&
     graceSecondsLeft !== null;
 
@@ -229,9 +229,7 @@ export function DuelArenaShell({
                   ? `أتممت دورك! متبقٍ ${graceSecondsLeft} ث لإكمال ${opponentName}`
                   : gameId === 'wordle'
                     ? `الفرصة الأخيرة! حلّها ${opponentName} — معك ${graceSecondsLeft} ثانية لتكمل`
-                    : gameId === 'connections'
-                      ? `أكملها ${opponentName}! معك ${graceSecondsLeft} ثانية لتُكمل`
-                      : `الفرصة الأخيرة! ختمها ${opponentName} — معك ${graceSecondsLeft} ثانية تُكمل`}
+                    : `الفرصة الأخيرة! ختمها ${opponentName} — معك ${graceSecondsLeft} ثانية تُكمل`}
               </span>
             </div>
             {!myProgress.finished && onFinishGraceNow && (
@@ -258,8 +256,8 @@ export function DuelArenaShell({
           </div>
         )}
 
-        {/* Finished Duel Verdict Banner (Connections & Spelling Bee render their own full reveal cards below) */}
-        {status === 'finished' && gameId !== 'connections' && gameId !== 'spelling_bee' && (
+        {/* Finished Duel Verdict Banner (Spelling Bee renders its own full reveal card below) */}
+        {status === 'finished' && gameId !== 'spelling_bee' && (
           <div
             data-testid="duel-verdict-card"
             className={`animate-pop-in my-auto rounded-2xl border p-6 text-center ${
@@ -316,9 +314,8 @@ export function DuelArenaShell({
           </div>
         )}
 
-        {/* Pure Gameplay Board (Connections & Spelling Bee stay mounted on finish for full reveal & tiebreaker) */}
-        {(status === 'active' ||
-          (status === 'finished' && (gameId === 'connections' || gameId === 'spelling_bee'))) && (
+        {/* Pure Gameplay Board (Spelling Bee stays mounted on finish for full reveal & tiebreaker) */}
+        {(status === 'active' || (status === 'finished' && gameId === 'spelling_bee')) && (
           <div className="flex flex-1 min-h-0 flex-col justify-between">
             <LazySoloGameRenderer
               key={`${gameId}-${duelMode}-${matchSeed}-${difficulty}-${totalRounds ?? 'def'}-${(selectedCategories ?? []).join(',')}`}

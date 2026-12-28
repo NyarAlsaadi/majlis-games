@@ -3,7 +3,6 @@ import { CheckCircle2, ChevronDown, HelpCircle, ThumbsUp } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from '../shared/types';
 import {
   CHESS_CLOCK_PACKS,
-  CONVINCING_LIE_PACKS,
   TABOO_PACKS,
   TIME_BOMB_PACKS,
   type CategoryPackOption
@@ -33,8 +32,7 @@ const PARTY_GAME_PACKS: Partial<
 > = {
   taboo: { title: 'فئات الكلمات الممنوعة:', packs: TABOO_PACKS, accent: 'cyan' },
   time_bomb: { title: 'فئات أسئلة القنبلة:', packs: TIME_BOMB_PACKS, accent: 'rose' },
-  chess_clock: { title: 'فئات تحديات الساعة:', packs: CHESS_CLOCK_PACKS, accent: 'amber' },
-  convincing_lie: { title: 'فئات الأكاذيب والمعلومات:', packs: CONVINCING_LIE_PACKS, accent: 'emerald' }
+  chess_clock: { title: 'فئات تحديات الساعة:', packs: CHESS_CLOCK_PACKS, accent: 'amber' }
 };
 
 interface HowToPlayViewProps {

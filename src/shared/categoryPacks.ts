@@ -25,15 +25,6 @@ export const GUESS_PLACE_CATEGORIES: Array<{
   { id: 'cinema', label: 'أفلام ومسلسلات مشهورة', icon: '🎬' }
 ];
 
-export const HIGHER_LOWER_CATEGORIES: CategoryPackOption[] = [
-  { id: 'all', label: 'الكل', icon: '🎲' },
-  { id: 'area_km2', label: 'مساحة الدول', icon: '🗺️' },
-  { id: 'height_m', label: 'ارتفاع المعالم والجبال', icon: '🏔️' },
-  { id: 'river_km', label: 'طول الأنهار', icon: '🌊' },
-  { id: 'year_ce', label: 'تاريخ الاختراعات', icon: '📅' },
-  { id: 'space_diameter_km', label: 'أقطار الكواكب والأقمار', icon: '🪐' }
-];
-
 export const TABOO_PACKS: CategoryPackOption[] = [
   { id: 'تراث وخليج', label: 'تراث وخليج', icon: '🐪' },
   { id: 'طعام ومطبخ', label: 'طعام ومطبخ', icon: '🍽️' },
@@ -73,17 +64,6 @@ export const CHESS_CLOCK_PACKS: CategoryPackOption[] = [
   { id: 'علوم', label: 'علوم وفضاء', icon: '🔬' },
   { id: 'حياة يومية', label: 'أشياء ومنزل', icon: '🛋️' },
   { id: 'ترفيه', label: 'سينما وفنون', icon: '🎬' }
-];
-
-export const CONVINCING_LIE_PACKS: CategoryPackOption[] = [
-  { id: 'معلومة غريبة', label: 'معلومات غريبة', icon: '🤯' },
-  { id: 'مثل شعبي', label: 'أمثال شعبية', icon: '💬' },
-  { id: 'قانون تاريخي', label: 'قوانين تاريخية', icon: '⚖️' },
-  { id: 'اختراع واكتشاف', label: 'اختراعات واكتشافات', icon: '💡' },
-  { id: 'عادات وتقاليد', label: 'عادات الشعوب', icon: '🏮' },
-  { id: 'كلمة نادرة', label: 'كلمات عربية نادرة', icon: '📖' },
-  { id: 'حدث رياضي', label: 'طرائف رياضية', icon: '🏅' },
-  { id: 'أصل التسمية', label: 'أصل التسميات', icon: '🔎' }
 ];
 
 export const MILLIONAIRE_PACKS: CategoryPackOption[] = [

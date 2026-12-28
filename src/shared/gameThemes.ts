@@ -24,7 +24,6 @@ export function getPartyStageTheme(gameId: GameId | null): GameStageTheme {
     // STRICT SAME-ROOM STEALTH: uniform dark slate, zero role/game-revealing color leaks
     case 'nosey':
     case 'crime_scene':
-    case 'poison_honey':
       return STEALTH_DARK_STAGE;
 
     case 'al_hadhb_court':
@@ -61,13 +60,6 @@ export function getPartyStageTheme(gameId: GameId | null): GameStageTheme {
         headerClass: 'border-cyan-800/50 bg-slate-950/95',
         accentTextClass: 'text-cyan-400',
         frameClass: 'border-cyan-900/40 bg-slate-900/95'
-      };
-    case 'safe_crack':
-      return {
-        stageBgClass: 'bg-gradient-to-b from-[#111428] via-[#0f172a] to-[#0b1020]',
-        headerClass: 'border-indigo-700/50 bg-slate-950/95',
-        accentTextClass: 'text-indigo-400',
-        frameClass: 'border-indigo-900/40 bg-slate-900/95'
       };
     case 'categories_stop':
       return {
@@ -117,27 +109,6 @@ export function getSoloStageTheme(gameId: SoloGameId | null): GameStageTheme {
         headerClass: 'border-fuchsia-700/45 bg-slate-950/95',
         accentTextClass: 'text-fuchsia-400',
         frameClass: 'border-fuchsia-900/40 bg-slate-900/95'
-      };
-    case 'stroop':
-      return {
-        stageBgClass: 'bg-gradient-to-b from-[#1e1018] via-[#0f172a] to-[#0b1220]',
-        headerClass: 'border-rose-700/45 bg-slate-950/95',
-        accentTextClass: 'text-rose-400',
-        frameClass: 'border-rose-900/40 bg-slate-900/95'
-      };
-    case 'connections':
-      return {
-        stageBgClass: 'bg-[#07080B]',
-        headerClass: 'border-[#D4A359]/25 bg-[#0A0D13]/95',
-        accentTextClass: 'text-[#E9C686]',
-        frameClass: 'border-white/10 bg-[#0E1117]'
-      };
-    case 'higher_lower':
-      return {
-        stageBgClass: 'bg-[#07080B]',
-        headerClass: 'border-[#D4A359]/25 bg-[#0A0D13]/95',
-        accentTextClass: 'text-[#E9C686]',
-        frameClass: 'border-white/10 bg-[#0E1117]'
       };
     case 'spelling_bee':
       return {

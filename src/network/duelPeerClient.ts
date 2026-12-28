@@ -13,7 +13,6 @@ import { resolveDuelWinner } from '../engine/soloGamesLogic';
 import {
   advanceToNextDuelRound,
   checkDuelRoundTimeout,
-  CONNECTIONS_GRACE_MS,
   createDuelEngineRuntimeState,
   type DuelEngineRuntimeState,
   processDuelSubmission,
@@ -330,11 +329,7 @@ export class DuelPeerClient {
 
   private maybeStartPuzzleGrace(triggeredById: 'host' | 'guest'): void {
     if (!this.state.isHost || !this.hostSyncRuntime) return;
-    if (
-      this.state.gameId !== 'wordle' &&
-      this.state.gameId !== 'sudoku' &&
-      this.state.gameId !== 'connections'
-    ) {
+    if (this.state.gameId !== 'wordle' && this.state.gameId !== 'sudoku') {
       return;
     }
     if (this.state.myProgress.finished && this.state.opponentProgress.finished) return;
@@ -347,12 +342,7 @@ export class DuelPeerClient {
     if (!triggered) return;
     this.hostSyncRuntime = nextState;
     this.broadcastHostSync(now);
-    const graceMs =
-      this.state.gameId === 'wordle'
-        ? WORDLE_GRACE_MS
-        : this.state.gameId === 'connections'
-          ? CONNECTIONS_GRACE_MS
-          : SUDOKU_GRACE_MS;
+    const graceMs = this.state.gameId === 'wordle' ? WORDLE_GRACE_MS : SUDOKU_GRACE_MS;
     if (this.graceTimer) clearTimeout(this.graceTimer);
     this.graceTimer = setTimeout(() => {
       this.forceFinishGraceNow();

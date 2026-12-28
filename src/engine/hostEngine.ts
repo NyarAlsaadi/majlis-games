@@ -15,7 +15,6 @@ import {
   type CodenamesEffectiveDifficulty,
   type CodenamesTeam,
   type ConnectionState,
-  type ConvincingLieClientState,
   type CourtBriefEntry,
   type CourtExhibitItem,
   type CourtObjectionBanner,
@@ -33,14 +32,8 @@ import {
   type PhotographerClientState,
   type PhotographerMode,
   type PlayedHistory,
-  type PoisonHoneyClientState,
-  type PoisonHoneyTeam,
   type RoomClientSnapshot,
   type RoomStatus,
-  type SafeCrackAttemptView,
-  type SafeCrackClientState,
-  type SafeCrackClueView,
-  type SafeCrackTeam,
   type SessionCupAward,
   type SuspectProfile,
   type TabooClientState,
@@ -51,12 +44,10 @@ import {
   getCategoriesStopDataset,
   getChessClockPrompts,
   getCodenamesWords,
-  getConvincingLies,
   getFrequencySpectrums,
   getHerdMentalityPrompts,
   getMindReaderPrompts,
   getNoseyQuestions,
-  getPoisonHoneyItems,
   getTabooCards,
   getTimeBombPrompts
 } from '../shared/datasets/datasetCache.ts';
@@ -76,26 +67,19 @@ import {
   clusterHerdMentalityAnswers,
   computeNoseyStats,
   evaluateCategoriesStopRound,
-  evaluateSafeCrackGuess,
   fisherYatesShuffle,
   generateCodenamesBoard,
   generateCourtCase,
   generateCrimeSceneSetup,
-  generateSafeCrackPuzzle,
   getCodenamesTurnTimers,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
-  isDuplicateLie,
   isTimeBombDuplicateAnswer,
-  isTruthMatch,
   mergeHerdClusters,
   normalizeArabicText,
   pickBalancedRolePlayer,
-  redistributeSafeCrackClues,
   resolveCodenamesDifficulty,
   saveRoleAssignment,
-  scoreConvincingLieFunniest,
-  scoreConvincingLieRound,
   scoreCourtRound,
   scoreCrimeSceneRound,
   scoreFrequencyRound,
@@ -122,7 +106,6 @@ import { resolveDuelWinner } from './soloGamesLogic.ts';
 import {
   advanceToNextDuelRound,
   checkDuelRoundTimeout,
-  CONNECTIONS_GRACE_MS,
   createDuelEngineRuntimeState,
   type DuelEngineRuntimeState,
   processDuelSubmission,
@@ -135,7 +118,6 @@ import {
 import { normalizeDigits, parseNormalizedNumber } from '../utils/digits.ts';
 import {
   CHESS_CLOCK_PACKS,
-  CONVINCING_LIE_PACKS,
   TABOO_PACKS,
   TIME_BOMB_PACKS,
   mapRawCategoryToPack,
@@ -195,21 +177,6 @@ interface NoseyServerState {
   numbers: Record<string, number>;
   votes: Record<string, string[]>;
   roundResult?: NoseyClientState['roundResult'];
-}
-
-interface ConvincingLieServerState {
-  gameId: 'convincing_lie';
-  phase: 'bluff' | 'vote' | 'round_result';
-  itemId: string;
-  category: string;
-  prompt: string;
-  realAnswer: string;
-  lies: Record<string, string>;
-  shuffledEntries: Array<{ id: string; text: string; isTruth: boolean; authorId?: string }>;
-  votes: Record<string, string>;
-  funnyVotes: Record<string, string>;
-  funnyBonusApplied: Record<string, number>;
-  roundResult?: ConvincingLieClientState['roundResult'];
 }
 
 interface FrequencyServerState {
@@ -399,48 +366,9 @@ interface ChessClockServerState {
   roundResult?: ChessClockClientState['roundResult'];
 }
 
-interface PoisonHoneyServerState {
-  gameId: 'poison_honey';
-  phase: 'setup' | 'plant' | 'taste' | 'turn_result' | 'round_result';
-  teams: Record<string, PoisonHoneyTeam>;
-  teamScores: Record<PoisonHoneyTeam, number>;
-  placingTeam: PoisonHoneyTeam;
-  tastingTeam: PoisonHoneyTeam;
-  turnsRemainingInRound: number;
-  itemId: string;
-  prompt: string;
-  category: string;
-  poisonCountRequired: number;
-  cards: Array<{ index: number; text: string; isPoison: boolean; revealed: boolean }>;
-  selectedPoisonIndices: number[];
-  bankedTurnPoints: number;
-  eatenSafeCount: number;
-  hitPoison: boolean;
-  lastActionNotice?: string;
-  turnSummary?: PoisonHoneyClientState['turnSummary'];
-  roundResult?: PoisonHoneyClientState['roundResult'];
-}
-
-interface SafeCrackServerState {
-  gameId: 'safe_crack';
-  phase: 'setup' | 'race' | 'round_result';
-  teams: Record<string, SafeCrackTeam>;
-  redSecretCode: string;
-  blueSecretCode: string;
-  redCluesByPlayer: Record<string, SafeCrackClueView[]>;
-  blueCluesByPlayer: Record<string, SafeCrackClueView[]>;
-  redAttempts: SafeCrackAttemptView[];
-  blueAttempts: SafeCrackAttemptView[];
-  redCracked: boolean;
-  blueCracked: boolean;
-  turnNotice?: string;
-  roundResult?: SafeCrackClientState['roundResult'];
-}
-
 type ServerGameState =
   | PhotographerServerState
   | NoseyServerState
-  | ConvincingLieServerState
   | FrequencyServerState
   | CrimeSceneServerState
   | CourtServerState
@@ -450,9 +378,7 @@ type ServerGameState =
   | HerdMentalityServerState
   | MindReaderServerState
   | CategoriesStopServerState
-  | ChessClockServerState
-  | PoisonHoneyServerState
-  | SafeCrackServerState;
+  | ChessClockServerState;
 
 export interface RoomInternal {
   code: string;
@@ -509,7 +435,6 @@ function genId(): string {
 export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
   const base: PlayedHistory = {
     photographer: [],
-    convincing_lie: [],
     frequency: [],
     time_bomb: [],
     herd_mentality: [],
@@ -520,9 +445,7 @@ export function sanitizePlayedHistory(raw: unknown): PlayedHistory {
     al_hadhb_court: [],
     taboo: [],
     codenames: [],
-    chess_clock: [],
-    poison_honey: [],
-    safe_crack: []
+    chess_clock: []
   };
   if (!raw || typeof raw !== 'object') return base;
   for (const key of Object.keys(base) as GameId[]) {
@@ -1079,38 +1002,6 @@ export class HostGameEngine {
       }
     }
 
-    if (gs.gameId === 'poison_honey') {
-      if (wasKicked) delete gs.teams[removedId];
-      if (gs.phase !== 'round_result') {
-        const honeyTeam = activeIds.filter((id) => gs.teams[id] === 'honey');
-        const waspTeam = activeIds.filter((id) => gs.teams[id] === 'wasp');
-        if (honeyTeam.length < 1 || waspTeam.length < 1) {
-          this.room.systemNotice = 'قل عدد أحد الفريقين، تم إعادة توازن الفرق...';
-          this.startSelectedGameRound(true);
-          return true;
-        }
-      }
-    }
-
-    if (gs.gameId === 'safe_crack') {
-      const teamOfRemoved = gs.teams[removedId];
-      if (wasKicked) delete gs.teams[removedId];
-      if (gs.phase === 'race' && teamOfRemoved) {
-        const remainingTeam = activeIds.filter((id) => gs.teams[id] === teamOfRemoved);
-        if (remainingTeam.length === 0) {
-          this.finishSafeCrackRound(teamOfRemoved === 'red' ? 'blue' : 'red');
-          return true;
-        }
-        const clueMap = teamOfRemoved === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
-        const moved = redistributeSafeCrackClues(clueMap, removedId, removedName, remainingTeam);
-        if (moved) {
-          gs.turnNotice = `تم إعادة توزيع شروط (${removedName}) على زملائه لمتابعة كسر الخزنة!`;
-        }
-        this.broadcastRoom();
-        return true;
-      }
-    }
-
     if (gs.gameId === 'codenames') {
       if (wasKicked) delete gs.teams[removedId];
       for (const tile of gs.board) {
@@ -1247,7 +1138,7 @@ export class HostGameEngine {
       this.clearDuelDisconnectTimer();
       this.clearLobbyDuelSyncTimers();
       this.duelSyncRuntime = null;
-      if (gameId === 'higher_lower' || gameId === 'spelling_bee') {
+      if (gameId === 'spelling_bee') {
         void preloadSoloGameData(gameId);
       }
       this.room.activeDuel = {
@@ -1398,7 +1289,7 @@ export class HostGameEngine {
       }
 
       if (
-        (duel.gameId === 'wordle' || duel.gameId === 'sudoku' || duel.gameId === 'connections') &&
+        (duel.gameId === 'wordle' || duel.gameId === 'sudoku') &&
         cleanProg.finished &&
         cleanProg.won &&
         !(duel.challengerProgress.finished && duel.opponentProgress.finished)
@@ -1511,8 +1402,7 @@ export class HostGameEngine {
       if (
         targetGameId !== 'taboo' &&
         targetGameId !== 'time_bomb' &&
-        targetGameId !== 'chess_clock' &&
-        targetGameId !== 'convincing_lie'
+        targetGameId !== 'chess_clock'
       ) {
         return;
       }
@@ -1742,21 +1632,6 @@ export class HostGameEngine {
       });
       this.transport.onKickPeer?.(target.peerId);
 
-      // Call midgame removal BEFORE removing player name if safe_crack needs name
-      const preRemovalName = target.name;
-      if (this.room.status === 'playing' && gs?.gameId === 'safe_crack' && gs.phase === 'race') {
-        const team = gs.teams[targetId];
-        if (team) {
-          const clueMap = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
-          const remaining = this.getConnectedPlayers()
-            .filter((p) => p.id !== targetId && gs.teams[p.id] === team)
-            .map((p) => p.id);
-          if (remaining.length > 0 && redistributeSafeCrackClues(clueMap, targetId, preRemovalName, remaining)) {
-            gs.turnNotice = `تم إعادة توزيع شروط (${preRemovalName}) على زملائه تلقائياً!`;
-          }
-        }
-      }
-
       if (this.room.activeDuel && (this.room.activeDuel.challengerId === targetId || this.room.activeDuel.opponentId === targetId)) {
         this.forfeitLobbyDuelParticipant(targetId);
       }
@@ -1975,25 +1850,6 @@ export class HostGameEngine {
 
       this.touch();
       if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'host:share_safe_clues') {
-      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'race') return;
-      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
-      if (!targetId) return;
-      const target = this.room.players.find((p) => p.id === targetId);
-      const team = gs.teams[targetId];
-      if (!team) return;
-      const clueMap = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
-      const remaining = this.getConnectedPlayers()
-        .filter((p) => p.id !== targetId && gs.teams[p.id] === team && p.connectionState !== 'AWAY')
-        .map((p) => p.id);
-      if (remaining.length > 0 && redistributeSafeCrackClues(clueMap, targetId, target?.name ?? 'زميلك', remaining)) {
-        gs.turnNotice = `تمت مشاركة شروط (${target?.name ?? 'اللاعب'}) مع فريقه لمتابعة كسر الخزنة!`;
-        this.touch();
         this.broadcastRoom();
       }
       return;
@@ -2231,78 +2087,6 @@ export class HostGameEngine {
       if (!this.checkAutoAdvance()) {
         this.broadcastRoom();
       }
-      return;
-    }
-
-    // === CONVINCING LIE ===
-    if (event === 'lie:submit') {
-      if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'bluff') return;
-      const rawText = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 80) : '';
-      const cleaned = cleanBluffFormatting(rawText);
-      if (!cleaned) {
-        cb?.({ ok: false, error: 'اكتب كذبة مقنعة أولاً' });
-        return;
-      }
-      if (isTruthMatch(cleaned, gs.realAnswer)) {
-        cb?.({ ok: false, error: 'جبت الإجابة الصح! اكتب كذبة عشان تخدعهم' });
-        return;
-      }
-      if (isDuplicateLie(cleaned, gs.lies, playerId)) {
-        cb?.({ ok: false, error: 'تم استخدام هذه الإجابة، اكتب كذبة مختلفة!' });
-        return;
-      }
-      gs.lies[playerId] = cleaned;
-      this.touch();
-      cb?.({ ok: true });
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'lie:vote') {
-      if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'vote') return;
-      const entry = gs.shuffledEntries.find((e) => e.id === payload?.choiceId);
-      if (!entry || entry.authorId === playerId) return;
-      gs.votes[playerId] = entry.id;
-      this.touch();
-      if (!this.checkAutoAdvance()) {
-        this.broadcastRoom();
-      }
-      return;
-    }
-
-    if (event === 'lie:funny_vote') {
-      if (!gs || gs.gameId !== 'convincing_lie' || gs.phase !== 'round_result' || !gs.roundResult) return;
-      const entry = gs.shuffledEntries.find((e) => e.id === payload?.choiceId);
-      if (!entry || entry.isTruth || entry.authorId === playerId) return;
-
-      gs.funnyVotes[playerId] = entry.id;
-      const funnyScored = scoreConvincingLieFunniest({
-        entries: gs.shuffledEntries,
-        funnyVotes: gs.funnyVotes
-      });
-
-      for (const p of this.room.players) {
-        const prevBonus = gs.funnyBonusApplied[p.id] ?? 0;
-        const nextBonus = funnyScored.bonusByPlayer[p.id] ?? 0;
-        const delta = nextBonus - prevBonus;
-        if (delta !== 0) {
-          p.score += delta;
-          gs.roundResult.pointsEarned[p.id] = (gs.roundResult.pointsEarned[p.id] ?? 0) + delta;
-          gs.funnyBonusApplied[p.id] = nextBonus;
-        }
-      }
-
-      const funniestSet = new Set(funnyScored.funniestEntryIds);
-      gs.roundResult.entries = gs.roundResult.entries.map((e) => ({
-        ...e,
-        funnyVotes: funnyScored.funnyCounts[e.id] ?? 0,
-        isFunniest: funniestSet.has(e.id)
-      }));
-
-      this.touch();
-      this.broadcastRoom();
       return;
     }
 
@@ -3240,181 +3024,6 @@ export class HostGameEngine {
       return;
     }
 
-    // === NEW GAME: POISON HONEY ===
-    if (event === 'poison:shuffle_teams') {
-      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
-      gs.teams = balanceTwoTeams(this.getConnectedPlayers().map((p) => p.id), 'honey', 'wasp');
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'poison:swap_team') {
-      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
-      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
-      if (!gs.teams[targetId]) return;
-      const activeIds = this.getConnectedPlayers().map((p) => p.id);
-      const currentTeam = gs.teams[targetId];
-      if (activeIds.filter((id) => gs.teams[id] === currentTeam).length <= 2) {
-        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
-        return;
-      }
-      gs.teams[targetId] = currentTeam === 'honey' ? 'wasp' : 'honey';
-      cb?.({ ok: true });
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'poison:start_round') {
-      if (!isHost || !gs || gs.gameId !== 'poison_honey' || gs.phase !== 'setup') return;
-      this.beginPoisonPlant('honey');
-      return;
-    }
-
-    if (event === 'poison:toggle_card') {
-      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'plant') return;
-      if (gs.teams[playerId] !== gs.placingTeam) return;
-      const idx = Math.floor(Number(payload?.index));
-      if (idx < 0 || idx >= gs.cards.length) return;
-      if (gs.selectedPoisonIndices.includes(idx)) {
-        gs.selectedPoisonIndices = gs.selectedPoisonIndices.filter((i) => i !== idx);
-      } else {
-        if (gs.selectedPoisonIndices.length >= gs.poisonCountRequired) {
-          gs.selectedPoisonIndices = [...gs.selectedPoisonIndices.slice(1), idx];
-        } else {
-          gs.selectedPoisonIndices.push(idx);
-        }
-      }
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'poison:lock_trap') {
-      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'plant') return;
-      if (gs.teams[playerId] !== gs.placingTeam) return;
-      if (gs.selectedPoisonIndices.length !== gs.poisonCountRequired) {
-        cb?.({ ok: false, error: `اختر ${gs.poisonCountRequired} بطاقة لزرع السمّ أولاً` });
-        return;
-      }
-      gs.cards.forEach((c, idx) => {
-        c.isPoison = gs.selectedPoisonIndices.includes(idx);
-      });
-      cb?.({ ok: true });
-      this.beginPoisonTaste();
-      return;
-    }
-
-    if (event === 'poison:taste_card') {
-      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'taste') return;
-      if (gs.teams[playerId] !== gs.tastingTeam) return;
-      const idx = Math.floor(Number(payload?.index));
-      const card = gs.cards[idx];
-      if (!card || card.revealed) return;
-      card.revealed = true;
-
-      if (card.isPoison) {
-        gs.hitPoison = true;
-        gs.bankedTurnPoints = 0;
-        gs.teamScores[gs.placingTeam] += 40;
-        gs.lastActionNotice = '☠️ تذوقوا السمّ! كسب الفريق الزارع +٤٠ نقطة';
-        this.finishPoisonTurn(0, 40);
-        return;
-      }
-
-      gs.eatenSafeCount += 1;
-      gs.bankedTurnPoints += 30;
-      const totalSafe = gs.cards.length - gs.poisonCountRequired;
-      if (gs.eatenSafeCount >= totalSafe) {
-        const finalPts = gs.bankedTurnPoints + 40;
-        gs.teamScores[gs.tastingTeam] += finalPts;
-        gs.lastActionNotice = `🍯 اكتمل العسل الصافي! +${finalPts} نقطة (شاملة +٤٠ بونص!)`;
-        this.finishPoisonTurn(finalPts, 0);
-        return;
-      }
-
-      gs.lastActionNotice = `🍯 بطاقة عسل آمنة! الرصيد الحالي: +${gs.bankedTurnPoints}`;
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'poison:bank_points') {
-      if (!gs || gs.gameId !== 'poison_honey' || gs.phase !== 'taste') return;
-      if (gs.teams[playerId] !== gs.tastingTeam) return;
-      if (gs.eatenSafeCount < 1) {
-        cb?.({ ok: false, error: 'تذوق بطاقة واحدة على الأقل قبل حفظ النقاط' });
-        return;
-      }
-      const earned = gs.bankedTurnPoints;
-      gs.teamScores[gs.tastingTeam] += earned;
-      gs.lastActionNotice = `🏦 حفظ الفريق +${earned} نقطة قبل ملامسة السمّ!`;
-      cb?.({ ok: true });
-      this.finishPoisonTurn(earned, 0);
-      return;
-    }
-
-    // === NEW GAME: SAFE CRACK ===
-    if (event === 'safe:shuffle_teams') {
-      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
-      gs.teams = balanceTwoTeams(this.getConnectedPlayers().map((p) => p.id), 'red', 'blue');
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'safe:swap_team') {
-      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
-      const targetId = typeof payload?.targetPlayerId === 'string' ? payload.targetPlayerId : '';
-      if (!gs.teams[targetId]) return;
-      const activeIds = this.getConnectedPlayers().map((p) => p.id);
-      const currentTeam = gs.teams[targetId];
-      if (activeIds.filter((id) => gs.teams[id] === currentTeam).length <= 2) {
-        cb?.({ ok: false, error: 'يجب أن يضم كل فريق لاعبين اثنين على الأقل' });
-        return;
-      }
-      gs.teams[targetId] = currentTeam === 'red' ? 'blue' : 'red';
-      cb?.({ ok: true });
-      this.touch();
-      this.broadcastRoom();
-      return;
-    }
-
-    if (event === 'safe:start_round') {
-      if (!isHost || !gs || gs.gameId !== 'safe_crack' || gs.phase !== 'setup') return;
-      this.beginSafeCrackRace();
-      return;
-    }
-
-    if (event === 'safe:submit_guess') {
-      if (!gs || gs.gameId !== 'safe_crack' || gs.phase !== 'race') return;
-      const team = gs.teams[playerId];
-      if (!team) return;
-      const code = normalizeFourDigitCode(payload?.code);
-      if (!code) {
-        cb?.({ ok: false, error: 'أدخل ٤ أرقام مختلفة (مثال: ٣٨١٤)' });
-        return;
-      }
-      const secret = team === 'red' ? gs.redSecretCode : gs.blueSecretCode;
-      const { bulls, cows } = evaluateSafeCrackGuess(secret, code);
-      const attempt: SafeCrackAttemptView = { code, bulls, cows, byName: player.name };
-      if (team === 'red') {
-        gs.redAttempts.unshift(attempt);
-      } else {
-        gs.blueAttempts.unshift(attempt);
-      }
-      cb?.({ ok: true });
-      this.touch();
-
-      if (bulls === 4) {
-        if (team === 'red') gs.redCracked = true;
-        else gs.blueCracked = true;
-        this.finishSafeCrackRound(team);
-        return;
-      }
-      this.broadcastRoom();
-    }
   }
 
   private getCourtRole(gs: CourtServerState, playerId: string): CourtRole {
@@ -3434,8 +3043,6 @@ export class HostGameEngine {
         if (gs.phase === 'input') return true;
         if (gs.phase === 'vote') return !gs.outsiderIds.includes(playerId);
         return false;
-      case 'convincing_lie':
-        return gs.phase === 'bluff' || gs.phase === 'vote';
       case 'frequency':
         if (gs.phase === 'clue') return playerId === gs.transmitterId;
         if (gs.phase === 'guess') return playerId !== gs.transmitterId;
@@ -3488,10 +3095,6 @@ export class HostGameEngine {
         if (gs.phase === 'vote') {
           return gs.outsiderIds.includes(playerId) || (gs.votes[playerId]?.length ?? 0) === gs.outsiderIds.length;
         }
-        return false;
-      case 'convincing_lie':
-        if (gs.phase === 'bluff') return gs.lies[playerId] !== undefined;
-        if (gs.phase === 'vote') return Boolean(gs.votes[playerId]);
         return false;
       case 'frequency':
         if (gs.phase === 'clue') return playerId !== gs.transmitterId || gs.clue.length > 0;
@@ -3607,37 +3210,6 @@ export class HostGameEngine {
         stats: gs.phase !== 'input' ? computeNoseyStats(submissionValues) : undefined,
         myVoteTargetIds: gs.votes[viewerId],
         roundResult: gs.roundResult
-      };
-    }
-
-    if (gs.gameId === 'convincing_lie') {
-      const viewerRoundResult = gs.roundResult
-        ? {
-            ...gs.roundResult,
-            entries: gs.roundResult.entries.map((e) => ({
-              ...e,
-              isMine: e.authorId === viewerId
-            }))
-          }
-        : undefined;
-
-      return {
-        gameId: 'convincing_lie',
-        phase: gs.phase,
-        prompt: gs.prompt,
-        category: gs.category,
-        myLie: gs.lies[viewerId],
-        choices:
-          gs.phase === 'vote'
-            ? gs.shuffledEntries.map((e) => ({
-                id: e.id,
-                text: e.text,
-                isMine: e.authorId === viewerId
-              }))
-            : undefined,
-        myVoteChoiceId: gs.votes[viewerId],
-        myFunnyChoiceId: gs.funnyVotes[viewerId],
-        roundResult: viewerRoundResult
       };
     }
 
@@ -3936,59 +3508,6 @@ export class HostGameEngine {
       };
     }
 
-    if (gs.gameId === 'poison_honey') {
-      const myTeam = gs.teams[viewerId] ?? 'honey';
-      const isPlacingTeam = myTeam === gs.placingTeam;
-      const isTastingTeam = myTeam === gs.tastingTeam;
-      const showSecrets = isPlacingTeam || gs.phase === 'turn_result' || gs.phase === 'round_result';
-      return {
-        gameId: 'poison_honey',
-        phase: gs.phase,
-        teams: gs.teams,
-        myTeam,
-        teamScores: gs.teamScores,
-        placingTeam: gs.placingTeam,
-        tastingTeam: gs.tastingTeam,
-        isPlacingTeam,
-        isTastingTeam,
-        prompt: gs.prompt,
-        category: gs.category,
-        poisonCountRequired: gs.poisonCountRequired,
-        cards: gs.cards.map((c, idx) => ({
-          index: c.index,
-          text: c.text,
-          revealed: c.revealed,
-          isPoison: showSecrets || c.revealed ? c.isPoison : undefined,
-          selectedPoison: isPlacingTeam ? gs.selectedPoisonIndices.includes(idx) : undefined
-        })),
-        bankedTurnPoints: gs.bankedTurnPoints,
-        eatenSafeCount: gs.eatenSafeCount,
-        totalSafeCount: gs.cards.length - gs.poisonCountRequired,
-        hitPoison: gs.hitPoison,
-        lastActionNotice: gs.lastActionNotice,
-        turnSummary: gs.turnSummary,
-        roundResult: gs.roundResult
-      };
-    }
-
-    if (gs.gameId === 'safe_crack') {
-      const myTeam = gs.teams[viewerId] ?? 'red';
-      const myClues = myTeam === 'red' ? gs.redCluesByPlayer[viewerId] ?? [] : gs.blueCluesByPlayer[viewerId] ?? [];
-      return {
-        gameId: 'safe_crack',
-        phase: gs.phase,
-        teams: gs.teams,
-        myTeam,
-        myClues,
-        redAttempts: gs.redAttempts,
-        blueAttempts: gs.blueAttempts,
-        redCracked: gs.redCracked,
-        blueCracked: gs.blueCracked,
-        turnNotice: gs.turnNotice,
-        roundResult: gs.roundResult
-      };
-    }
-
     return null;
   }
 
@@ -4017,24 +3536,6 @@ export class HostGameEngine {
     const actions: BottleneckRecoveryAction[] = [];
     const isAway = (p: PlayerInternal) => p.connectionState === 'AWAY' || !p.connected;
     const findPlayer = (id?: string) => this.room.players.find((p) => p.id === id);
-
-    if (gs.gameId === 'safe_crack' && gs.phase === 'race') {
-      for (const p of this.room.players) {
-        if (!isAway(p)) continue;
-        const team = gs.teams[p.id];
-        if (!team) continue;
-        const map = team === 'red' ? gs.redCluesByPlayer : gs.blueCluesByPlayer;
-        if ((map[p.id]?.length ?? 0) > 0) {
-          actions.push({
-            id: `share_safe_${p.id}`,
-            type: 'share_safe_clues',
-            label: `مشاركة شروط ${p.name} مع فريقه`,
-            targetPlayerId: p.id,
-            targetName: p.name
-          });
-        }
-      }
-    }
 
     if (gs.gameId === 'taboo' && gs.phase === 'turn') {
       const desc = findPlayer(gs.describerId);
@@ -4434,12 +3935,7 @@ export class HostGameEngine {
     if (!triggered) return;
     this.duelSyncRuntime = nextState;
     duel.syncState = toDuelSyncSnapshot(nextState, now);
-    const graceMs =
-      duel.gameId === 'wordle'
-        ? WORDLE_GRACE_MS
-        : duel.gameId === 'connections'
-          ? CONNECTIONS_GRACE_MS
-          : SUDOKU_GRACE_MS;
+    const graceMs = duel.gameId === 'wordle' ? WORDLE_GRACE_MS : SUDOKU_GRACE_MS;
     if (this.duelGraceTimer) clearTimeout(this.duelGraceTimer);
     this.duelGraceTimer = setTimeout(() => {
       this.forceFinishLobbyDuelGrace();
@@ -4733,31 +4229,6 @@ export class HostGameEngine {
         outsiderIds,
         numbers: {},
         votes: {}
-      };
-      this.enterTimerlessPhase(preserveNotice);
-      this.broadcastRoom();
-      return;
-    }
-
-    if (gid === 'convincing_lie') {
-      const { item } = this.selectUnseenCategorizedItem(
-        'convincing_lie',
-        getConvincingLies(),
-        CONVINCING_LIE_PACKS
-      );
-
-      this.room.gameState = {
-        gameId: 'convincing_lie',
-        phase: 'bluff',
-        itemId: item.id,
-        category: item.category,
-        prompt: item.prompt,
-        realAnswer: cleanBluffFormatting(item.answer),
-        lies: {},
-        shuffledEntries: [],
-        votes: {},
-        funnyVotes: {},
-        funnyBonusApplied: {}
       };
       this.enterTimerlessPhase(preserveNotice);
       this.broadcastRoom();
@@ -5118,93 +4589,6 @@ export class HostGameEngine {
       } else {
         this.beginChessClockDuel(preserveNotice);
       }
-      return;
-    }
-
-    if (gid === 'poison_honey') {
-      const prevTeams =
-        this.room.currentRound > 1 && this.room.gameState?.gameId === 'poison_honey'
-          ? this.room.gameState.teams
-          : balanceTwoTeams(playerIds, 'honey', 'wasp');
-      const prevScores =
-        this.room.currentRound > 1 && this.room.gameState?.gameId === 'poison_honey'
-          ? { ...this.room.gameState.teamScores }
-          : { honey: 0, wasp: 0 };
-      const teams: Record<string, PoisonHoneyTeam> = {};
-      for (const pid of playerIds) {
-        teams[pid] =
-          prevTeams[pid] ??
-          (Object.values(teams).filter((t) => t === 'honey').length <=
-          Object.values(teams).filter((t) => t === 'wasp').length
-            ? 'honey'
-            : 'wasp');
-      }
-
-      const startingPoisonTeam: PoisonHoneyTeam = this.room.currentRound % 2 === 1 ? 'honey' : 'wasp';
-      const secondPoisonTeam: PoisonHoneyTeam = startingPoisonTeam === 'honey' ? 'wasp' : 'honey';
-      this.room.gameState = {
-        gameId: 'poison_honey',
-        phase: this.room.currentRound === 1 ? 'setup' : 'plant',
-        teams,
-        teamScores: prevScores,
-        placingTeam: startingPoisonTeam,
-        tastingTeam: secondPoisonTeam,
-        turnsRemainingInRound: 2,
-        itemId: '',
-        prompt: '',
-        category: '',
-        poisonCountRequired: activePlayers.length >= 8 ? 2 : 1,
-        cards: [],
-        selectedPoisonIndices: [],
-        bankedTurnPoints: 0,
-        eatenSafeCount: 0,
-        hitPoison: false
-      };
-
-      if (this.room.currentRound === 1) {
-        this.enterTimerlessPhase(preserveNotice);
-        this.broadcastRoom();
-      } else {
-        this.beginPoisonPlant(startingPoisonTeam, preserveNotice);
-      }
-      return;
-    }
-
-    if (gid === 'safe_crack') {
-      const prevTeams =
-        this.room.currentRound > 1 && this.room.gameState?.gameId === 'safe_crack'
-          ? this.room.gameState.teams
-          : balanceTwoTeams(playerIds, 'red', 'blue');
-      const teams: Record<string, SafeCrackTeam> = {};
-      for (const pid of playerIds) {
-        teams[pid] =
-          prevTeams[pid] ??
-          (Object.values(teams).filter((t) => t === 'red').length <=
-          Object.values(teams).filter((t) => t === 'blue').length
-            ? 'red'
-            : 'blue');
-      }
-
-      this.room.gameState = {
-        gameId: 'safe_crack',
-        phase: this.room.currentRound === 1 ? 'setup' : 'race',
-        teams,
-        redSecretCode: '',
-        blueSecretCode: '',
-        redCluesByPlayer: {},
-        blueCluesByPlayer: {},
-        redAttempts: [],
-        blueAttempts: [],
-        redCracked: false,
-        blueCracked: false
-      };
-
-      if (this.room.currentRound === 1) {
-        this.enterTimerlessPhase(preserveNotice);
-        this.broadcastRoom();
-      } else {
-        this.beginSafeCrackRace(preserveNotice);
-      }
     }
   }
 
@@ -5281,12 +4665,6 @@ export class HostGameEngine {
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
       return;
     }
-    if (gs.gameId === 'convincing_lie') {
-      if (gs.phase === 'bluff') this.beginLieVote();
-      else if (gs.phase === 'vote') this.finishLieRound();
-      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
-      return;
-    }
     if (gs.gameId === 'frequency') {
       if (gs.phase === 'clue') this.beginFrequencyGuessPhase();
       else if (gs.phase === 'guess') this.finishFrequencyRound();
@@ -5350,34 +4728,6 @@ export class HostGameEngine {
     if (gs.gameId === 'chess_clock') {
       if (gs.phase === 'setup') this.beginChessClockDuel();
       else if (gs.phase === 'duel') this.finishChessClockRound(gs.activeTeam);
-      else if (gs.phase === 'round_result') this.nextRoundOrPodium();
-      return;
-    }
-    if (gs.gameId === 'poison_honey') {
-      if (gs.phase === 'setup') this.beginPoisonPlant('honey');
-      else if (gs.phase === 'plant') {
-        // Auto-pick required random poisons if host skips
-        while (gs.selectedPoisonIndices.length < gs.poisonCountRequired) {
-          const unused = gs.cards.map((_, i) => i).filter((i) => !gs.selectedPoisonIndices.includes(i));
-          if (unused.length === 0) break;
-          gs.selectedPoisonIndices.push(unused[0]);
-        }
-        gs.cards.forEach((c, idx) => {
-          c.isPoison = gs.selectedPoisonIndices.includes(idx);
-        });
-        this.beginPoisonTaste();
-      } else if (gs.phase === 'taste') {
-        this.finishPoisonTurn(gs.bankedTurnPoints, 0);
-      } else if (gs.phase === 'turn_result') {
-        this.advanceAfterPoisonTurn();
-      } else if (gs.phase === 'round_result') {
-        this.nextRoundOrPodium();
-      }
-      return;
-    }
-    if (gs.gameId === 'safe_crack') {
-      if (gs.phase === 'setup') this.beginSafeCrackRace();
-      else if (gs.phase === 'race') this.finishSafeCrackRound('none');
       else if (gs.phase === 'round_result') this.nextRoundOrPodium();
     }
   }
@@ -5497,61 +4847,6 @@ export class HostGameEngine {
       decoyQuestion: gs.decoyQuestion,
       votes: voteEntries,
       pointsEarned: scored.pointsEarned
-    };
-    gs.phase = 'round_result';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  // === CONVINCING LIE HELPERS ===
-  private beginLieVote(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'convincing_lie') return;
-    const entries: Array<{ id: string; text: string; isTruth: boolean; authorId?: string }> = [
-      { id: 'truth', text: cleanBluffFormatting(gs.realAnswer), isTruth: true }
-    ];
-    for (const p of this.room.players) {
-      const lie = gs.lies[p.id];
-      if (lie) {
-        entries.push({
-          id: `lie_${p.id}`,
-          text: cleanBluffFormatting(lie),
-          isTruth: false,
-          authorId: p.id
-        });
-      }
-    }
-    gs.shuffledEntries = fisherYatesShuffle(entries);
-    gs.phase = 'vote';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  private finishLieRound(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'convincing_lie') return;
-    const voteEntries = Object.entries(gs.votes).map(([voterId, choiceId]) => ({ voterId, choiceId }));
-    const pointsEarned = scoreConvincingLieRound({
-      playerIds: this.room.players.map((p) => p.id),
-      entries: gs.shuffledEntries,
-      votes: voteEntries
-    });
-    for (const p of this.room.players) p.score += pointsEarned[p.id] ?? 0;
-    const findName = (id: string) => this.room.players.find((p) => p.id === id)?.name ?? '';
-    gs.roundResult = {
-      realAnswer: gs.realAnswer,
-      entries: gs.shuffledEntries.map((e) => ({
-        id: e.id,
-        text: e.text,
-        isTruth: e.isTruth,
-        authorId: e.authorId,
-        authorName: e.authorId ? findName(e.authorId) : undefined,
-        isMine: false,
-        voterNames: voteEntries.filter((v) => v.choiceId === e.id).map((v) => findName(v.voterId)),
-        funnyVotes: 0,
-        isFunniest: false
-      })),
-      pointsEarned
     };
     gs.phase = 'round_result';
     this.enterTimerlessPhase();
@@ -6200,141 +5495,6 @@ export class HostGameEngine {
       winnerTeam,
       loserTeam,
       finalClocksMs: { ...gs.clocksMs },
-      pointsEarned
-    };
-    gs.phase = 'round_result';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  // === POISON HONEY HELPERS ===
-  private beginPoisonPlant(placingTeam: PoisonHoneyTeam, preserveNotice = false): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'poison_honey') return;
-    const { item, resetPool } = selectUnseenItem(getPoisonHoneyItems(), this.room.playedHistory.poison_honey);
-    this.emitHistoryUpdate('poison_honey', item.id, resetPool);
-
-    const connectedCount = this.getConnectedPlayers().length || this.room.players.length;
-    gs.placingTeam = placingTeam;
-    gs.tastingTeam = placingTeam === 'honey' ? 'wasp' : 'honey';
-    gs.itemId = item.id;
-    gs.prompt = item.prompt;
-    gs.category = item.category;
-    gs.poisonCountRequired = connectedCount >= 8 ? 2 : 1;
-    gs.cards = fisherYatesShuffle([...item.realAnswers]).slice(0, 6).map((text, index) => ({
-      index,
-      text,
-      isPoison: false,
-      revealed: false
-    }));
-    gs.selectedPoisonIndices = [];
-    gs.bankedTurnPoints = 0;
-    gs.eatenSafeCount = 0;
-    gs.hitPoison = false;
-    gs.lastActionNotice = undefined;
-    gs.phase = 'plant';
-    this.enterTimerlessPhase(preserveNotice);
-    this.broadcastRoom();
-  }
-
-  private beginPoisonTaste(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'poison_honey') return;
-    gs.phase = 'taste';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  private finishPoisonTurn(tastingPointsEarned: number, placingPointsEarned: number): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'poison_honey') return;
-    gs.turnSummary = {
-      placingTeam: gs.placingTeam,
-      tastingTeam: gs.tastingTeam,
-      hitPoison: gs.hitPoison,
-      tastingPointsEarned,
-      placingPointsEarned
-    };
-    gs.phase = 'turn_result';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  private advanceAfterPoisonTurn(): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'poison_honey') return;
-    gs.turnsRemainingInRound -= 1;
-    if (gs.turnsRemainingInRound > 0) {
-      this.beginPoisonPlant(gs.tastingTeam);
-      return;
-    }
-
-    const winnerTeam: PoisonHoneyTeam | 'tie' =
-      gs.teamScores.honey > gs.teamScores.wasp
-        ? 'honey'
-        : gs.teamScores.wasp > gs.teamScores.honey
-          ? 'wasp'
-          : 'tie';
-    for (const p of this.room.players) {
-      const t = gs.teams[p.id];
-      if (t) {
-        p.score += gs.teamScores[t] + (winnerTeam === t ? 30 : 0);
-      }
-    }
-    gs.roundResult = {
-      teamScores: { ...gs.teamScores },
-      winnerTeam
-    };
-    gs.phase = 'round_result';
-    this.enterTimerlessPhase();
-    this.broadcastRoom();
-  }
-
-  // === SAFE CRACK HELPERS ===
-  private beginSafeCrackRace(preserveNotice = false): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'safe_crack') return;
-    const activeIds = this.getConnectedPlayers().map((p) => p.id);
-    const redIds = activeIds.filter((id) => gs.teams[id] === 'red');
-    const blueIds = activeIds.filter((id) => gs.teams[id] === 'blue');
-
-    const redPuzzle = generateSafeCrackPuzzle(redIds);
-    const bluePuzzle = generateSafeCrackPuzzle(blueIds);
-
-    gs.redSecretCode = redPuzzle.secretCode;
-    gs.blueSecretCode = bluePuzzle.secretCode;
-    gs.redCluesByPlayer = redPuzzle.cluesByPlayer;
-    gs.blueCluesByPlayer = bluePuzzle.cluesByPlayer;
-    gs.redAttempts = [];
-    gs.blueAttempts = [];
-    gs.redCracked = false;
-    gs.blueCracked = false;
-    gs.turnNotice = undefined;
-    gs.phase = 'race';
-    this.schedulePhaseTimer(100, () => this.finishSafeCrackRound('none'), preserveNotice);
-    this.broadcastRoom();
-  }
-
-  private finishSafeCrackRound(winnerTeam: SafeCrackTeam | 'none'): void {
-    const gs = this.room.gameState;
-    if (!gs || gs.gameId !== 'safe_crack') return;
-    const pointsEarned: Record<string, number> = {};
-    for (const p of this.room.players) {
-      if (winnerTeam !== 'none' && gs.teams[p.id] === winnerTeam) {
-        pointsEarned[p.id] = 100;
-        p.score += 100;
-      } else {
-        pointsEarned[p.id] = 0;
-      }
-    }
-    gs.roundResult = {
-      winnerTeam,
-      secretCode:
-        winnerTeam === 'blue'
-          ? gs.blueSecretCode
-          : gs.redSecretCode,
-      redAttemptsCount: gs.redAttempts.length,
-      blueAttemptsCount: gs.blueAttempts.length,
       pointsEarned
     };
     gs.phase = 'round_result';

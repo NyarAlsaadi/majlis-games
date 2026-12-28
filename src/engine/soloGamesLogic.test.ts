@@ -301,7 +301,7 @@ test('resolveDuelWinner enforces fair win, surrender defeat, tiebreakers, draw, 
 
   // Disconnect forfeit overrides progress
   const forfeitRes = resolveDuelWinner(
-    'stroop',
+    'millionaire',
     'p1',
     { stageLabel: '50', score: 50, finished: false },
     'p2',
@@ -691,32 +691,32 @@ test('HostGameEngine coordinates dual-client BUZZ_RACE (Host-first & Guest-first
   assert.equal(snap.activeDuel?.winnerId, 'h1');
 });
 
-test('resolveDuelWinner handles gaveUp forfeits cleanly in ChimpTest, SimonSays, and StroopEffect', () => {
-  const chimpForfeit = resolveDuelWinner(
-    'chimp_test',
+test('resolveDuelWinner handles gaveUp forfeits cleanly in Millionaire, FactOrRumor, and GuessPlace', () => {
+  const milForfeit = resolveDuelWinner(
+    'millionaire',
     'p1',
     { stageLabel: 'انسحب 🏳️', score: 9, finished: true, won: false, gaveUp: true },
     'p2',
-    { stageLabel: 'المستوى 6', score: 6, finished: true, won: false, gaveUp: false }
+    { stageLabel: 'السؤال 6', score: 6, finished: true, won: false, gaveUp: false }
   );
-  assert.deepEqual(chimpForfeit, { winnerId: 'p2', reason: 'forfeit' });
+  assert.deepEqual(milForfeit, { winnerId: 'p2', reason: 'forfeit' });
 
-  const simonBothGiveUp = resolveDuelWinner(
-    'simon_says',
+  const factBothGiveUp = resolveDuelWinner(
+    'fact_or_rumor',
     'p1',
     { stageLabel: 'انسحب 🏳️', score: 5, finished: true, won: false, gaveUp: true },
     'p2',
     { stageLabel: 'انسحب 🏳️', score: 8, finished: true, won: false, gaveUp: true }
   );
-  assert.deepEqual(simonBothGiveUp, { winnerId: 'p2', reason: 'normal' });
+  assert.deepEqual(factBothGiveUp, { winnerId: 'p2', reason: 'normal' });
 
-  const stroopForfeit = resolveDuelWinner(
-    'stroop',
+  const placeForfeit = resolveDuelWinner(
+    'guess_place',
     'p1',
     { stageLabel: '١٠ إجابة صحيحة', score: 100, finished: true },
     'p2',
     { stageLabel: 'انسحب 🏳️', score: 140, finished: true, gaveUp: true }
   );
-  assert.deepEqual(stroopForfeit, { winnerId: 'p1', reason: 'forfeit' });
+  assert.deepEqual(placeForfeit, { winnerId: 'p1', reason: 'forfeit' });
 });
 

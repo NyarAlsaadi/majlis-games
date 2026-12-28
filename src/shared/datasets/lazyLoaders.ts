@@ -4,19 +4,15 @@ import {
   setCategoriesStopCache,
   setChessClockCache,
   setCodenamesWordsCache,
-  setConnectionsCache,
-  setConvincingLiesCache,
   setCourtCasesCache,
   setCrimeSceneCache,
   setFactOrRumorCache,
   setFrequencySpectrumsCache,
   setGuessPlacesCache,
   setHerdMentalityCache,
-  setHigherLowerCache,
   setMillionaireCache,
   setMindReaderCache,
   setNoseyQuestionsCache,
-  setPoisonHoneyCache,
   setSpellingBeeCache,
   setTabooCardsCache,
   setTimeBombPromptsCache,
@@ -30,17 +26,12 @@ const loadedSolo = new Set<SoloGameId>();
 const pendingSolo = new Map<SoloGameId, Promise<void>>();
 
 export function isPartyDatasetLoaded(gameId: GameId): boolean {
-  if (gameId === 'photographer' || gameId === 'safe_crack') return true;
+  if (gameId === 'photographer') return true;
   return loadedParty.has(gameId);
 }
 
 export function isSoloDatasetLoaded(gameId: SoloGameId): boolean {
-  if (
-    gameId === 'sudoku' ||
-    gameId === 'chimp_test' ||
-    gameId === 'simon_says' ||
-    gameId === 'stroop'
-  ) {
+  if (gameId === 'sudoku') {
     return true;
   }
   return loadedSolo.has(gameId);
@@ -56,11 +47,6 @@ export async function preloadPartyGameData(gameId: GameId): Promise<void> {
       case 'nosey': {
         const mod = await import('./noseyQuestions');
         setNoseyQuestionsCache(mod.NOSEY_QUESTIONS);
-        break;
-      }
-      case 'convincing_lie': {
-        const mod = await import('./convincingLies');
-        setConvincingLiesCache(mod.CONVINCING_LIES);
         break;
       }
       case 'frequency': {
@@ -123,13 +109,7 @@ export async function preloadPartyGameData(gameId: GameId): Promise<void> {
         setChessClockCache(mod.CHESS_CLOCK_PROMPTS);
         break;
       }
-      case 'poison_honey': {
-        const mod = await import('./poisonHoney');
-        setPoisonHoneyCache(mod.POISON_HONEY_ITEMS);
-        break;
-      }
       case 'photographer':
-      case 'safe_crack':
         break;
     }
     loadedParty.add(gameId);
@@ -171,25 +151,12 @@ export async function preloadSoloGameData(gameId: SoloGameId): Promise<void> {
         setFactOrRumorCache(mod.FACT_OR_RUMOR_ITEMS);
         break;
       }
-      case 'connections': {
-        const mod = await import('../../data/connectionsData');
-        setConnectionsCache([...mod.CONNECTIONS_PUZZLES]);
-        break;
-      }
-      case 'higher_lower': {
-        const mod = await import('../../data/higherLowerData');
-        setHigherLowerCache([...mod.HIGHER_LOWER_ITEMS]);
-        break;
-      }
       case 'spelling_bee': {
         const mod = await import('../../data/spellingBeeData');
         setSpellingBeeCache([...mod.SPELLING_BEE_PUZZLES]);
         break;
       }
       case 'sudoku':
-      case 'chimp_test':
-      case 'simon_says':
-      case 'stroop':
         break;
     }
     loadedSolo.add(gameId);
@@ -204,7 +171,6 @@ export async function preloadSoloGameData(gameId: SoloGameId): Promise<void> {
 export async function preloadAllDatasetsForTests(): Promise<void> {
   const partyIds: GameId[] = [
     'nosey',
-    'convincing_lie',
     'frequency',
     'crime_scene',
     'al_hadhb_court',
@@ -214,16 +180,13 @@ export async function preloadAllDatasetsForTests(): Promise<void> {
     'herd_mentality',
     'mind_reader',
     'categories_stop',
-    'chess_clock',
-    'poison_honey'
+    'chess_clock'
   ];
   const soloIds: SoloGameId[] = [
     'wordle',
     'millionaire',
     'guess_place',
     'fact_or_rumor',
-    'connections',
-    'higher_lower',
     'spelling_bee'
   ];
   await Promise.all([

@@ -694,24 +694,6 @@ export function resolveDuelWinner(
     }
   }
 
-  if (gameId === 'higher_lower') {
-    if (challenger.score !== opponent.score) {
-      return {
-        winnerId: challenger.score > opponent.score ? challengerId : opponentId,
-        reason: 'normal'
-      };
-    }
-    const cTime = challenger.elapsedMs ?? 0;
-    const oTime = opponent.elapsedMs ?? 0;
-    if (cTime > 0 && oTime > 0 && cTime !== oTime) {
-      return {
-        winnerId: cTime < oTime ? challengerId : opponentId,
-        reason: 'normal'
-      };
-    }
-    return { winnerId: 'draw', reason: 'draw' };
-  }
-
   if (gameId === 'spelling_bee') {
     if (challenger.score !== opponent.score) {
       return {
@@ -742,30 +724,6 @@ export function resolveDuelWinner(
         winnerId: cLast < oLast ? challengerId : opponentId,
         reason: 'normal'
       };
-    }
-    return { winnerId: 'draw', reason: 'draw' };
-  }
-
-  if (gameId === 'connections') {
-    const cGroups = challenger.tieValue ?? challenger.score;
-    const oGroups = opponent.tieValue ?? opponent.score;
-    if (cGroups !== oGroups) {
-      return { winnerId: cGroups > oGroups ? challengerId : opponentId, reason: 'normal' };
-    }
-    const cGaveUp = Boolean(challenger.gaveUp);
-    const oGaveUp = Boolean(opponent.gaveUp);
-    if (cGaveUp !== oGaveUp) {
-      return { winnerId: !cGaveUp ? challengerId : opponentId, reason: 'normal' };
-    }
-    const cMistakes = challenger.mistakes ?? 0;
-    const oMistakes = opponent.mistakes ?? 0;
-    if (cMistakes !== oMistakes) {
-      return { winnerId: cMistakes < oMistakes ? challengerId : opponentId, reason: 'normal' };
-    }
-    const cTime = challenger.elapsedMs ?? Number.MAX_SAFE_INTEGER;
-    const oTime = opponent.elapsedMs ?? Number.MAX_SAFE_INTEGER;
-    if (cTime > 0 && oTime > 0 && cTime !== oTime) {
-      return { winnerId: cTime < oTime ? challengerId : opponentId, reason: 'normal' };
     }
     return { winnerId: 'draw', reason: 'draw' };
   }
@@ -821,17 +779,13 @@ export function resolveDuelWinner(
     return { winnerId: 'draw', reason: 'draw' };
   }
 
-  // Reflex / Memory games: 2-tap confirmed 1v1 forfeit yields clean defeat
-  if (gameId === 'chimp_test' || gameId === 'simon_says' || gameId === 'stroop') {
-    if (challenger.gaveUp && !opponent.gaveUp) {
-      return { winnerId: opponentId, reason: 'forfeit' };
-    }
-    if (opponent.gaveUp && !challenger.gaveUp) {
-      return { winnerId: challengerId, reason: 'forfeit' };
-    }
+  // Score-based games (Millionaire, GuessPlace, FactOrRumor)
+  if (challenger.gaveUp && !opponent.gaveUp) {
+    return { winnerId: opponentId, reason: 'forfeit' };
   }
-
-  // Score-based games (Chimp, Simon, Stroop, Millionaire, GuessPlace, FactOrRumor)
+  if (opponent.gaveUp && !challenger.gaveUp) {
+    return { winnerId: challengerId, reason: 'forfeit' };
+  }
   if (challenger.score > opponent.score) return { winnerId: challengerId, reason: 'normal' };
   if (opponent.score > challenger.score) return { winnerId: opponentId, reason: 'normal' };
 

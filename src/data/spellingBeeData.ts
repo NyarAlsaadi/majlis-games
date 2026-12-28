@@ -1,4 +1,8 @@
 import { normalizeArabicWord } from '../utils/arabicNormalize';
+import {
+  SPELLING_BEE_EXTRA_WORDS,
+  SPELLING_BEE_NEW_PUZZLES
+} from './spellingBeeDataExtra';
 
 export interface SpellingBeeWord {
   word: string; // Clean canonical display spelling (e.g., "مدرسة", "إشارة")
@@ -847,4 +851,17 @@ const RAW_PUZZLES: readonly RawPuzzle[] = [
   }
 ];
 
-export const SPELLING_BEE_PUZZLES: readonly SpellingBeePuzzle[] = RAW_PUZZLES.map(buildPuzzle);
+const MERGED_RAW_PUZZLES: readonly RawPuzzle[] = [
+  ...RAW_PUZZLES.map((raw) => {
+    const extras = SPELLING_BEE_EXTRA_WORDS[raw.id];
+    if (!extras || extras.length === 0) return raw;
+    return {
+      ...raw,
+      words: [...raw.words, ...extras.map((w) => ({ w }))]
+    };
+  }),
+  ...SPELLING_BEE_NEW_PUZZLES
+];
+
+export const SPELLING_BEE_PUZZLES: readonly SpellingBeePuzzle[] =
+  MERGED_RAW_PUZZLES.map(buildPuzzle);

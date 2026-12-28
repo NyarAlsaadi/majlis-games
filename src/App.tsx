@@ -3,6 +3,7 @@ import { HelpCircle, Settings, X } from 'lucide-react';
 import { GAMES_META, type GameId, type RoomClientSnapshot } from './shared/types';
 import { getPartyStageTheme } from './shared/gameThemes';
 import type { SoloGameId, SoloStatsMap } from './shared/soloTypes';
+import type { FamilyGameId } from './shared/familyTypes';
 import { MajlisPeerClient } from './network/peerClient';
 import { normalizeRoomCodeInput } from './utils/arabicNormalize';
 import {
@@ -46,9 +47,6 @@ const PhotographerGame = lazy(() =>
 const NoseyGame = lazy(() =>
   import('./components/games/NoseyGame').then((m) => ({ default: m.NoseyGame }))
 );
-const ConvincingLieGame = lazy(() =>
-  import('./components/games/ConvincingLieGame').then((m) => ({ default: m.ConvincingLieGame }))
-);
 const FrequencyGame = lazy(() =>
   import('./components/games/FrequencyGame').then((m) => ({ default: m.FrequencyGame }))
 );
@@ -79,11 +77,8 @@ const CategoriesStopGame = lazy(() =>
 const ChessClockGame = lazy(() =>
   import('./components/games/ChessClockGame').then((m) => ({ default: m.ChessClockGame }))
 );
-const PoisonHoneyGame = lazy(() =>
-  import('./components/games/PoisonHoneyGame').then((m) => ({ default: m.PoisonHoneyGame }))
-);
-const SafeCrackGame = lazy(() =>
-  import('./components/games/SafeCrackGame').then((m) => ({ default: m.SafeCrackGame }))
+const FamilyGameShell = lazy(() =>
+  import('./components/family/FamilyGameShell').then((m) => ({ default: m.FamilyGameShell }))
 );
 
 export default function App() {
@@ -173,6 +168,7 @@ export default function App() {
       ? { view: 'duel_join', gameId: 'wordle', code: initialDuelCode }
       : null
   );
+  const [familyOverlay, setFamilyOverlay] = useState<FamilyGameId | null>(null);
   const recordedLobbyDuelRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -386,14 +382,15 @@ export default function App() {
   }, [room?.selectedGameId]);
 
   const wakeLockActive = Boolean(
-    room &&
-      (room.status === 'playing' ||
-        room.status === 'how_to_play' ||
-        (room.status === 'lobby' &&
-          room.activeDuel &&
-          (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
-          (room.activeDuel.challengerId === room.myPlayerId ||
-            room.activeDuel.opponentId === room.myPlayerId)))
+    familyOverlay ||
+      (room &&
+        (room.status === 'playing' ||
+          room.status === 'how_to_play' ||
+          (room.status === 'lobby' &&
+            room.activeDuel &&
+            (room.activeDuel.status === 'active' || room.activeDuel.status === 'finished') &&
+            (room.activeDuel.challengerId === room.myPlayerId ||
+              room.activeDuel.opponentId === room.myPlayerId))))
   );
   useWakeLock(wakeLockActive);
 
@@ -406,7 +403,7 @@ export default function App() {
 
   // Smart view-transition scroll & filter restoration (Home Catalog & Lobby)
   const currentView: 'home' | 'solo' | 'lobby' | 'party_stage' | 'podium' = !room
-    ? soloOverlay
+    ? soloOverlay || familyOverlay
       ? 'solo'
       : 'home'
     : room.status === 'lobby'
@@ -777,13 +774,6 @@ export default function App() {
             ? 'التصويت على الملاقيف'
             : 'نتيجة الجولة';
     }
-    if (gs.gameId === 'convincing_lie') {
-      return gs.phase === 'bluff'
-        ? 'تأليف الكذبة المقنعة'
-        : gs.phase === 'vote'
-          ? 'اختر الإجابة الصحيحة'
-          : 'كشف الأكاذيب والحقيقة';
-    }
     if (gs.gameId === 'frequency') {
       return gs.phase === 'clue'
         ? 'كتابة التلميح'
@@ -864,24 +854,6 @@ export default function App() {
           ? 'مواجهة ساعة الشطرنج ⏱️'
           : 'نتيجة المواجهة';
     }
-    if (gs.gameId === 'poison_honey') {
-      return gs.phase === 'setup'
-        ? 'توزيع الفرق'
-        : gs.phase === 'plant'
-          ? 'زرع السمّ سراً ☠️'
-          : gs.phase === 'taste'
-            ? 'تذوق العسل 🍯'
-            : gs.phase === 'turn_result'
-              ? 'نتيجة الشوط'
-              : 'نتيجة الجولة';
-    }
-    if (gs.gameId === 'safe_crack') {
-      return gs.phase === 'setup'
-        ? 'توزيع الفرق'
-        : gs.phase === 'race'
-          ? 'سباق كسر الخزنة 🔐'
-          : 'نتيجة السباق';
-    }
     return '';
   })();
 
@@ -905,7 +877,9 @@ export default function App() {
         room.gameState.phase === 'reveal' ||
         room.gameState.phase === 'exploded')
   );
-  const isDedicatedStage = Boolean((!room && soloOverlay) || isLobbyDuelParticipant || isPartyActiveStage);
+  const isDedicatedStage = Boolean(
+    familyOverlay || (!room && soloOverlay) || isLobbyDuelParticipant || isPartyActiveStage
+  );
   const partyTheme = getPartyStageTheme(room?.selectedGameId ?? null);
   const myScore = room?.players.find((p) => p.id === room.myPlayerId)?.score ?? 0;
 
@@ -981,7 +955,19 @@ export default function App() {
         </div>
       )}
 
-      {!room && soloOverlay && (
+      {familyOverlay && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080B] text-sm font-bold text-[#E9C686]">
+              جاري تجهيز اللعبة…
+            </div>
+          }
+        >
+          <FamilyGameShell gameId={familyOverlay} onExit={() => setFamilyOverlay(null)} />
+        </Suspense>
+      )}
+
+      {!room && soloOverlay && !familyOverlay && (
         <SoloSuiteOverlay
           initialView={soloOverlay.view}
           initialGameId={soloOverlay.gameId}
@@ -996,7 +982,7 @@ export default function App() {
         />
       )}
 
-      {!room && !soloOverlay && (
+      {!room && !soloOverlay && !familyOverlay && (
         <LandingScreen
           initialRoomCode={initialRoomCode}
           loading={loading}
@@ -1023,6 +1009,10 @@ export default function App() {
             captureHomeMemory(gameId);
             setSoloOverlay({ view: 'solo', gameId });
           }}
+          onPlayFamily={(gameId) => {
+            captureHomeMemory(gameId);
+            setFamilyOverlay(gameId);
+          }}
           onOpenDuelCreate={(gameId) => {
             captureHomeMemory(gameId);
             setSoloOverlay({ view: 'duel_create', gameId });
@@ -1032,6 +1022,7 @@ export default function App() {
             setSoloOverlay({ view: 'duel_join', gameId: 'wordle' });
           }}
           onExploreSolo={() => scrollToCatalog('solo_1v1')}
+          onExploreFamily={() => scrollToCatalog('family')}
           canInstallApp={pwaState.canInstallApp}
           onInstallApp={() => {
             void promptInstallApp();
@@ -1334,17 +1325,6 @@ export default function App() {
               />
             )}
 
-            {room.gameState.gameId === 'convincing_lie' && (
-              <ConvincingLieGame
-                room={room}
-                state={room.gameState}
-                onSubmitLie={(text) => emitPromise('lie:submit', { text })}
-                onVote={(choiceId) => peerClientRef.current?.emit('lie:vote', { choiceId })}
-                onFunnyVote={(choiceId) => peerClientRef.current?.emit('lie:funny_vote', { choiceId })}
-                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
-              />
-            )}
-
             {room.gameState.gameId === 'frequency' && (
               <FrequencyGame
                 room={room}
@@ -1512,36 +1492,6 @@ export default function App() {
               />
             )}
 
-            {room.gameState.gameId === 'poison_honey' && (
-              <PoisonHoneyGame
-                room={room}
-                state={room.gameState}
-                onShuffleTeams={() => peerClientRef.current?.emit('poison:shuffle_teams')}
-                onSwapTeam={(targetPlayerId) => emitPromise('poison:swap_team', { targetPlayerId })}
-                onStartRound={() => peerClientRef.current?.emit('poison:start_round')}
-                onToggleCard={(index) =>
-                  peerClientRef.current?.emit('poison:toggle_card', { index })
-                }
-                onLockTrap={() => emitPromise('poison:lock_trap', {})}
-                onTasteCard={(index) =>
-                  peerClientRef.current?.emit('poison:taste_card', { index })
-                }
-                onBankPoints={() => emitPromise('poison:bank_points', {})}
-                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
-              />
-            )}
-
-            {room.gameState.gameId === 'safe_crack' && (
-              <SafeCrackGame
-                room={room}
-                state={room.gameState}
-                onShuffleTeams={() => peerClientRef.current?.emit('safe:shuffle_teams')}
-                onSwapTeam={(targetPlayerId) => emitPromise('safe:swap_team', { targetPlayerId })}
-                onStartRound={() => peerClientRef.current?.emit('safe:start_round')}
-                onSubmitGuess={(code) => emitPromise('safe:submit_guess', { code })}
-                onNextPhase={() => peerClientRef.current?.emit('host:skip_phase')}
-              />
-            )}
           </Suspense>
 
           {isRoundEndPhase && room.hostId === room.myPlayerId && (
@@ -1653,6 +1603,9 @@ export default function App() {
               isHost={room.hostId === room.myPlayerId}
               roomPlayerCount={room.players.length}
               onSelectGame={(entry) => setPreviewGame(entry)}
+              onPlayFamily={(gameId) => {
+                setFamilyOverlay(gameId);
+              }}
               onQuickStartInLobby={(gameId) => {
                 void handleStartGame(gameId);
               }}
@@ -1673,6 +1626,11 @@ export default function App() {
         roomPlayerCount={room ? room.players.length : 0}
         onClose={() => setPreviewGame(null)}
         onSaveProfile={handleSaveProfile}
+        onPlayFamily={(gameId) => {
+          if (!room) captureHomeMemory(gameId);
+          setPreviewGame(null);
+          setFamilyOverlay(gameId);
+        }}
         onPlaySolo={
           !room
             ? (gameId) => {

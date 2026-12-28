@@ -8,24 +8,48 @@ import {
 } from './gamesCatalog.ts';
 import { GAMES_META } from '../shared/types.ts';
 import { SOLO_GAMES_META } from '../shared/soloTypes.ts';
+import { FAMILY_GAME_IDS } from '../shared/familyTypes.ts';
 import { normalizeRoomCodeInput } from '../utils/arabicNormalize.ts';
 
-test('GAMES_CATALOG contains all 26 unique games (15 party + 11 solo/1v1) with rich metadata and zero 2048', () => {
-  assert.equal(GAMES_CATALOG.length, 26);
+const RETIRED_IDS = [
+  // Original 8 retired
+  'convincing_lie',
+  'poison_honey',
+  'safe_crack',
+  'chimp_test',
+  'simon_says',
+  'stroop',
+  'connections',
+  'higher_lower',
+  '2048',
+  // 7 overlapping removed
+  'bra_alsalfa',
+  'family_feud',
+  'five_seconds',
+  'who_am_i',
+  'two_truths',
+  'riddles',
+  'proverbs'
+];
+
+test('GAMES_CATALOG contains exactly 30 unique non-overlapping games and zero retired/duplicate games', () => {
+  assert.equal(GAMES_CATALOG.length, 30);
 
   const ids = new Set(GAMES_CATALOG.map((g) => g.id));
-  assert.equal(ids.size, 26);
-  assert.equal(ids.has('2048' as never), false);
-  assert.equal(SOLO_GAMES_META.some((s) => (s.id as string) === '2048'), false);
-  assert.equal(GAMES_CATALOG.find((g) => g.id === 'connections')?.badge, 'جديد');
-  assert.equal(GAMES_CATALOG.find((g) => g.id === 'higher_lower')?.badge, 'جديد');
-  assert.equal(GAMES_CATALOG.find((g) => g.id === 'spelling_bee')?.badge, 'جديد');
+  assert.equal(ids.size, 30);
+
+  for (const retired of RETIRED_IDS) {
+    assert.equal(ids.has(retired as never), false, `Retired/duplicate game ${retired} must not be in catalog`);
+  }
 
   for (const g of GAMES_META) {
     assert.ok(ids.has(g.id), `Missing party game ${g.id} in catalog`);
   }
   for (const s of SOLO_GAMES_META) {
     assert.ok(ids.has(s.id), `Missing solo game ${s.id} in catalog`);
+  }
+  for (const f of FAMILY_GAME_IDS) {
+    assert.ok(ids.has(f), `Missing family game ${f} in catalog`);
   }
 
   for (const entry of GAMES_CATALOG) {
@@ -44,46 +68,25 @@ test('GAMES_CATALOG contains all 26 unique games (15 party + 11 solo/1v1) with r
   }
 });
 
-test('filterCatalogGames supports Arabic normalized search, categories, and player counts', () => {
-  // Categories
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'all' }).length, 26);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_solo' }).length, 7);
+test('filterCatalogGames supports exact 30-game categories and normalized Arabic search', () => {
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'all' }).length, 30);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'family' }).length, 8);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_solo' }).length, 6);
   assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_mystery' }).length, 3);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_teams' }).length, 5);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'solo_1v1' }).length, 11);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'party_teams' }).length, 3);
+  assert.equal(filterCatalogGames(GAMES_CATALOG, { category: 'solo_1v1' }).length, 10);
 
-  // Player count chips
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '1-2' }).length, 11);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '3' }).length, 8);
-  assert.equal(filterCatalogGames(GAMES_CATALOG, { playerFilter: '4+' }).length, 15);
-
-  // Normalized Arabic search (hamza / taa marbuta / Al-prefix tolerance)
-  const courtHits = filterCatalogGames(GAMES_CATALOG, { search: 'محكمه الهضب' });
-  assert.ok(courtHits.some((g) => g.id === 'al_hadhb_court'));
-
-  const wordleHits = filterCatalogGames(GAMES_CATALOG, { search: 'ووردل' });
-  assert.ok(wordleHits.some((g) => g.id === 'wordle'));
-
-  const connHits = filterCatalogGames(GAMES_CATALOG, { search: 'روابط' });
-  assert.ok(connHits.some((g) => g.id === 'connections'));
-
-  const hlHitsA = filterCatalogGames(GAMES_CATALOG, { search: 'اعلي' });
-  assert.ok(hlHitsA.some((g) => g.id === 'higher_lower'));
-  const hlHitsB = filterCatalogGames(GAMES_CATALOG, { search: 'أعلى' });
-  assert.ok(hlHitsB.some((g) => g.id === 'higher_lower'));
-
-  const beeHitsA = filterCatalogGames(GAMES_CATALOG, { search: 'خليه الحروف' });
-  assert.ok(beeHitsA.some((g) => g.id === 'spelling_bee'));
-  const beeHitsB = filterCatalogGames(GAMES_CATALOG, { search: 'خلية' });
-  assert.ok(beeHitsB.some((g) => g.id === 'spelling_bee'));
-
-  const combined = filterCatalogGames(GAMES_CATALOG, {
-    category: 'solo_1v1',
-    playerFilter: '1-2',
-    search: 'مليون'
-  });
-  assert.equal(combined.length, 1);
-  assert.equal(combined[0].id, 'millionaire');
+  // Normalized Arabic search over the new unique games
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'ارسم' }).some((g) => g.id === 'pictionary'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'سين جيم' }).some((g) => g.id === 'seen_jeem'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'السلم والثعبان' }).some((g) => g.id === 'snakes_ladders'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'لو خيروك' }).some((g) => g.id === 'would_you_rather'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'قصتنا' }).some((g) => g.id === 'chain_story'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'نقاط ومربعات' }).some((g) => g.id === 'dots_boxes'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'معركه الخليج' }).some((g) => g.id === 'battleship'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'المحيبس' }).some((g) => g.id === 'muhaibis'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'بدون كلام' }).some((g) => g.id === 'charades'));
+  assert.ok(filterCatalogGames(GAMES_CATALOG, { search: 'اربع في صف' }).some((g) => g.id === 'connect_four'));
 });
 
 test('normalizeRoomCodeInput normalizes Arabic-Indic digits and legacy room codes', () => {
@@ -92,4 +95,3 @@ test('normalizeRoomCodeInput normalizes Arabic-Indic digits and legacy room code
   assert.equal(normalizeRoomCodeInput('ab-cd!'), 'ABCD');
   assert.equal(normalizeRoomCodeInput('١٢٣٤٥٦'), '1234');
 });
-

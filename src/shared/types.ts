@@ -1,6 +1,5 @@
 export type GameId =
   | 'photographer'
-  | 'convincing_lie'
   | 'frequency'
   | 'time_bomb'
   | 'herd_mentality'
@@ -11,9 +10,7 @@ export type GameId =
   | 'al_hadhb_court'
   | 'taboo'
   | 'codenames'
-  | 'chess_clock'
-  | 'poison_honey'
-  | 'safe_crack';
+  | 'chess_clock';
 
 export type LobbyCategoryGroup = 'individual' | 'mystery' | 'teams';
 
@@ -113,7 +110,7 @@ export const AVATARS: string[] = [
 ];
 
 export const GAMES_META: GameMeta[] = [
-  // === SECTION 1: INDIVIDUAL (7) ===
+  // === SECTION 1: INDIVIDUAL (6) ===
   {
     id: 'photographer',
     categoryGroup: 'individual',
@@ -132,26 +129,6 @@ export const GAMES_META: GameMeta[] = [
       'يرفع أو يكتب كل لاعب بطاقاته (صور / سواليف / كوكتيل) بأمان وبدون ضغط وقت.',
       'تُعرض البطاقات واحدة تلو الأخرى للنقاش ثم يطلق المضيف التصويت.',
       'صاحب البطاقة الحقيقي يستخدم تصويت التمويه ليخدع الباقين ويجمع النقاط.'
-    ]
-  },
-  {
-    id: 'convincing_lie',
-    categoryGroup: 'individual',
-    title: 'كذبة مقنعة',
-    subtitle: 'ألّف كذبة تشبه الحقيقة واخدع المجلس',
-    minPlayers: 3,
-    maxPlayers: 15,
-    accent: 'emerald',
-    competitionBadge: '👤 فردي',
-    interactionBadge: '📱 بالكامل على الجوال',
-    sessionGuide: 'كل اللعب والكتابة والتصويت يتم سراً على شاشاتكم — ركّزوا في صياغة كذبة تبدو حقيقية تماماً!',
-    goal: 'اكتشف الإجابة الحقيقية الصحيحة وسط أكاذيب أصدقائك، واقنع أكبر عدد منهم أن كذبتك هي الصح.',
-    howToPlay: 'تظهر معلومة غريبة أو مثل شعبي ناقص، يبدع كل لاعب في صياغة كذبة مقنعة براحته، ثم تُخلط مع الحقيقة ليصوّت الجميع على الصح وأذكى كذبة 🤣.',
-    scoring: '+60 نقطة لاكتشاف الحقيقة، +50 نقطة عن كل لاعب يصدّق كذبتك، و+15 نقطة بونص لأذكى كذبة 🤣!',
-    guideBullets: [
-      'صياغة الكذبة والتصويت كلاهما بدون مؤقت لإعطاء مساحة للإبداع.',
-      'تُخلط الأكاذيب مع الإجابة الصحيحة بنفس التنسيق لاكتشاف الحقيقة.',
-      'اكسب نقاطاً باكتشاف الصح (+60)، وعن كل من صدّق كذبتك (+50)، وبونص +15!'
     ]
   },
   {
@@ -377,46 +354,6 @@ export const GAMES_META: GameMeta[] = [
       'فقط ساعة الفريق النشط تنقص، وبضغطة زر ينتقل السؤال والساعة للفريق الآخر.',
       'يمكن للخصوم رفض الإجابة المكررة أو الفارغة خلال ثوانٍ لإعادة الساعة للمخطئ!'
     ]
-  },
-  {
-    id: 'poison_honey',
-    categoryGroup: 'teams',
-    title: 'دسّ السمّ في العسل',
-    subtitle: 'اخفِ السمّ وسط ٦ خيارات وخدع خصمك يتذوق الفخ!',
-    minPlayers: 4,
-    maxPlayers: 15,
-    accent: 'yellow',
-    competitionBadge: '⚔️ فريقين (٤+)',
-    interactionBadge: '📱+🗣️ جوال + نقاش وتفاعل حي',
-    sessionGuide: 'يتشاور الفريق الزارع لوضع السم سراً على الجوال، ثم يتناقش الفريق المتذوق بصوتهم لاختيار البطاقات الآمنة أو التوقف لحفظ النقاط!',
-    goal: 'تذوق أكبر عدد من بطاقات العسل الآمنة دون أن تلمس البطاقة المسمومة التي أخفاها الخصم!',
-    howToPlay: 'تظهر ٦ إجابات حقيقية ومغرية لموضوع واحد. يزرع الفريق الأول السمّ سراً في خيار واحد (أو خيارين في ٨+ لاعبين)، ثم يفتح الفريق الخصم البطاقات واحدة تلو الأخرى أو يكتفي ويحفظ نقاطه!',
-    scoring: '+30 نقطة لكل بطاقة عسل آمنة (+40 بونص لو كُشفت كلها!)، بينما لمس السم يمنح الفريق الزارع +40 نقطة ويصفر رصيد الدور غير المحفوظ!',
-    guideBullets: [
-      'جميع الخيارات الـ ٦ صحيحة ومضمونة (حتى في ٢ ضد ٢) فاللعبة نفسية بحتة!',
-      'اختر "تذوق بطاقة" لربح +30 نقطة أو اضغط "اكتفينا واحفظوا النقاط 🏦" قبل الكارثة.',
-      'في كل جولة يزرع كل فريق مرة ويتذوق مرة لتكافؤ الفرص التام.'
-    ]
-  },
-  {
-    id: 'safe_crack',
-    categoryGroup: 'teams',
-    title: 'كسر الخزنة',
-    subtitle: 'كل زميل يملك طرف الخيط — تعاونوا لفك رمز الخزنة في ١٠٠ ثانية!',
-    minPlayers: 4,
-    maxPlayers: 15,
-    accent: 'indigo',
-    competitionBadge: '⚔️ فريقين (٤+)',
-    interactionBadge: '📱 بالكامل على الجوال',
-    sessionGuide: 'سباق ذكاء وتجميع أدلة موزع! كل عضو بالفريق يرى على جواله دليلاً منطقياً خاصاً به؛ اجمعوا الشروط لتخمين الرمز الرباعي أولاً.',
-    goal: 'كن الفريق الأسرع في استنتاج الرمز السري المكوّن من ٤ أرقام مختلفة وكسر الخزنة قبل الفريق الخصم وانتهاء الـ ١٠٠ ثانية.',
-    howToPlay: 'يحصل كل فريق على لغز خزنة من ٤ أرقام مختلفة له حل رياضي وحيد، وتتوزع الشروط بالتساوي على هواتف أعضاء الفريق. جربوا التخمينات وشاهدوا التلميحات الحية حتى ينكسر القفل!',
-    scoring: '+100 نقطة لكل عضو في الفريق الذي يكسر الخزنة أولاً!',
-    guideBullets: [
-      'الأرقام الأربعة في الرمز مختلفة دائماً، ومجموعة الشروط تضمن حلاً وحيداً.',
-      'يُعاد توزيع شروط أي عضو يغادر أو يُطرد تلقائياً على زملائه كي لا ينقطع الحل.',
-      'كل محاولة تخمين تعطيكم عدد الأرقام الصحيحة بمكانها وبغير مكانها فوراً.'
-    ]
   }
 ];
 
@@ -472,33 +409,6 @@ export interface NoseyClientState {
     realQuestion: string;
     decoyQuestion: string;
     votes: Array<{ voterId: string; targetIds: string[] }>;
-    pointsEarned: Record<string, number>;
-  };
-}
-
-export interface ConvincingLieClientState {
-  gameId: 'convincing_lie';
-  phase: 'bluff' | 'vote' | 'round_result';
-  prompt: string;
-  category: string;
-  myLie?: string;
-  bluffError?: string;
-  choices?: Array<{ id: string; text: string; isMine: boolean }>;
-  myVoteChoiceId?: string;
-  myFunnyChoiceId?: string;
-  roundResult?: {
-    realAnswer: string;
-    entries: Array<{
-      id: string;
-      text: string;
-      isTruth: boolean;
-      authorId?: string;
-      authorName?: string;
-      isMine: boolean;
-      voterNames: string[];
-      funnyVotes: number;
-      isFunniest?: boolean;
-    }>;
     pointsEarned: Record<string, number>;
   };
 }
@@ -890,85 +800,9 @@ export interface ChessClockClientState {
   };
 }
 
-export type PoisonHoneyTeam = 'honey' | 'wasp';
-
-export interface PoisonHoneyClientState {
-  gameId: 'poison_honey';
-  phase: 'setup' | 'plant' | 'taste' | 'turn_result' | 'round_result';
-  teams: Record<string, PoisonHoneyTeam>;
-  myTeam: PoisonHoneyTeam;
-  teamScores: Record<PoisonHoneyTeam, number>;
-  placingTeam: PoisonHoneyTeam;
-  tastingTeam: PoisonHoneyTeam;
-  isPlacingTeam: boolean;
-  isTastingTeam: boolean;
-  prompt: string;
-  category: string;
-  poisonCountRequired: number;
-  cards: Array<{
-    index: number;
-    text: string;
-    revealed: boolean;
-    isPoison?: boolean;
-    selectedPoison?: boolean;
-  }>;
-  bankedTurnPoints: number;
-  eatenSafeCount: number;
-  totalSafeCount: number;
-  hitPoison: boolean;
-  lastActionNotice?: string;
-  turnSummary?: {
-    placingTeam: PoisonHoneyTeam;
-    tastingTeam: PoisonHoneyTeam;
-    hitPoison: boolean;
-    tastingPointsEarned: number;
-    placingPointsEarned: number;
-  };
-  roundResult?: {
-    teamScores: Record<PoisonHoneyTeam, number>;
-    winnerTeam: PoisonHoneyTeam | 'tie';
-  };
-}
-
-export type SafeCrackTeam = 'red' | 'blue';
-
-export interface SafeCrackClueView {
-  id: string;
-  text: string;
-  redistributedFromName?: string;
-}
-
-export interface SafeCrackAttemptView {
-  code: string;
-  bulls: number;
-  cows: number;
-  byName: string;
-}
-
-export interface SafeCrackClientState {
-  gameId: 'safe_crack';
-  phase: 'setup' | 'race' | 'round_result';
-  teams: Record<string, SafeCrackTeam>;
-  myTeam: SafeCrackTeam;
-  myClues: SafeCrackClueView[];
-  redAttempts: SafeCrackAttemptView[];
-  blueAttempts: SafeCrackAttemptView[];
-  redCracked: boolean;
-  blueCracked: boolean;
-  turnNotice?: string;
-  roundResult?: {
-    winnerTeam: SafeCrackTeam | 'none';
-    secretCode: string;
-    redAttemptsCount: number;
-    blueAttemptsCount: number;
-    pointsEarned: Record<string, number>;
-  };
-}
-
 export type ActiveGameClientState =
   | PhotographerClientState
   | NoseyClientState
-  | ConvincingLieClientState
   | FrequencyClientState
   | CrimeSceneClientState
   | AlHadhbCourtClientState
@@ -978,9 +812,7 @@ export type ActiveGameClientState =
   | HerdMentalityClientState
   | MindReaderClientState
   | CategoriesStopClientState
-  | ChessClockClientState
-  | PoisonHoneyClientState
-  | SafeCrackClientState;
+  | ChessClockClientState;
 
 import type { LobbyDuelState } from './soloTypes';
 

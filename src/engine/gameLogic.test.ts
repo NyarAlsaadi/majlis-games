@@ -21,26 +21,19 @@ import {
   clusterHerdMentalityAnswers,
   computeNoseyStats,
   evaluateCategoriesStopRound,
-  evaluateSafeCrackGuess,
   generateCodenamesBoard,
   generateCourtCase,
   generateCrimeSceneSetup,
-  generateSafeCrackPuzzle,
   getCodenamesTurnTimers,
   getCourtTeamSize,
   resolveCodenamesDifficulty,
   getNoseyOutsiderCount,
   getTimeBombVetoThreshold,
-  isDuplicateLie,
   isTimeBombDuplicateAnswer,
-  isTruthMatch,
   mergeHerdClusters,
   normalizeArabicText,
   pickFairRolePlayer,
   recordRoleAssignment,
-  redistributeSafeCrackClues,
-  scoreConvincingLieFunniest,
-  scoreConvincingLieRound,
   scoreCourtRound,
   scoreCrimeSceneRound,
   scoreFrequencyGuess,
@@ -72,7 +65,6 @@ import {
   startsWithNormalizedArabicLetter
 } from '../utils/arabicNormalize.ts';
 import { NOSEY_QUESTIONS } from '../shared/datasets/noseyQuestions.ts';
-import { CONVINCING_LIES } from '../shared/datasets/convincingLies.ts';
 import { FREQUENCY_SPECTRUMS } from '../shared/datasets/frequencySpectrums.ts';
 import { TABOO_CARDS } from '../shared/datasets/tabooCards.ts';
 import { TIME_BOMB_PROMPTS } from '../shared/datasets/timeBombPrompts.ts';
@@ -82,11 +74,9 @@ import { HERD_MENTALITY_PROMPTS } from '../shared/datasets/herdMentality.ts';
 import { MIND_READER_PROMPTS } from '../shared/datasets/mindReader.ts';
 import { CATEGORIES_LETTERS, CATEGORIES_STOP_LIST } from '../shared/datasets/categoriesStop.ts';
 import { CHESS_CLOCK_PROMPTS } from '../shared/datasets/chessClock.ts';
-import { POISON_HONEY_ITEMS } from '../shared/datasets/poisonHoney.ts';
 import { normalizeNumericInput, parseNormalizedNumber, sanitizeNumericField } from '../utils/digits.ts';
 import {
   CHESS_CLOCK_PACKS,
-  CONVINCING_LIE_PACKS,
   TABOO_PACKS,
   TIME_BOMB_PACKS,
   mapRawCategoryToPack
@@ -102,17 +92,17 @@ test.before(async () => {
   await preloadAllDatasetsForTests();
 });
 
-test('all 15 games metadata, 3 lobby categories, and all datasets meet uniqueness and size requirements', () => {
-  assert.equal(GAMES_META.length, 15);
-  assert.equal(new Set(GAMES_META.map((g) => g.id)).size, 15);
-  assert.equal(GAMES_META.filter((g) => g.categoryGroup === 'individual').length, 7);
+test('all 12 kept party games metadata, 3 lobby categories, and all datasets meet uniqueness and size requirements', () => {
+  assert.equal(GAMES_META.length, 12);
+  assert.equal(new Set(GAMES_META.map((g) => g.id)).size, 12);
+  assert.equal(GAMES_META.filter((g) => g.categoryGroup === 'individual').length, 6);
   assert.equal(GAMES_META.filter((g) => g.categoryGroup === 'mystery').length, 3);
-  assert.equal(GAMES_META.filter((g) => g.categoryGroup === 'teams').length, 5);
-  assert.equal(GAMES_META.some((g) => (g.id as string) === 'trading_market'), false);
-  assert.equal(GAMES_META.some((g) => (g.id as string) === 'whisper_chain'), false);
+  assert.equal(GAMES_META.filter((g) => g.categoryGroup === 'teams').length, 3);
+  assert.equal(GAMES_META.some((g) => (g.id as string) === 'convincing_lie'), false);
+  assert.equal(GAMES_META.some((g) => (g.id as string) === 'poison_honey'), false);
+  assert.equal(GAMES_META.some((g) => (g.id as string) === 'safe_crack'), false);
 
   assert.ok(NOSEY_QUESTIONS.length >= 125);
-  assert.ok(CONVINCING_LIES.length >= 165, `Expected >=165 convincing lies, got ${CONVINCING_LIES.length}`);
   assert.ok(FREQUENCY_SPECTRUMS.length >= 170, `Expected >=170 frequency spectrums, got ${FREQUENCY_SPECTRUMS.length}`);
   assert.ok(TABOO_CARDS.length >= 170, `Expected >=170 taboo cards, got ${TABOO_CARDS.length}`);
   assert.ok(TIME_BOMB_PROMPTS.length >= 170, `Expected >=170 time bomb prompts, got ${TIME_BOMB_PROMPTS.length}`);
@@ -122,7 +112,6 @@ test('all 15 games metadata, 3 lobby categories, and all datasets meet uniquenes
   assert.equal(CATEGORIES_STOP_LIST.length, 14);
   assert.ok(CATEGORIES_LETTERS.length >= 20);
   assert.ok(CHESS_CLOCK_PROMPTS.length >= 170, `Expected >=170 chess clock prompts, got ${CHESS_CLOCK_PROMPTS.length}`);
-  assert.ok(POISON_HONEY_ITEMS.length >= 125);
   assert.equal(COURT_CASES_POOL.length, 105);
 
   for (const pack of TABOO_PACKS) {
@@ -143,15 +132,8 @@ test('all 15 games metadata, 3 lobby categories, and all datasets meet uniquenes
       `ChessClock pack ${pack.id} has fewer than 10 prompts`
     );
   }
-  for (const pack of CONVINCING_LIE_PACKS) {
-    assert.ok(
-      CONVINCING_LIES.filter((c) => mapRawCategoryToPack(c.category, CONVINCING_LIE_PACKS) === pack.id).length >= 10,
-      `ConvincingLie pack ${pack.id} has fewer than 10 items`
-    );
-  }
 
   assert.equal(new Set(NOSEY_QUESTIONS.map((q) => q.id)).size, NOSEY_QUESTIONS.length);
-  assert.equal(new Set(CONVINCING_LIES.map((q) => q.id)).size, CONVINCING_LIES.length);
   assert.equal(new Set(FREQUENCY_SPECTRUMS.map((q) => q.id)).size, FREQUENCY_SPECTRUMS.length);
   assert.equal(new Set(TABOO_CARDS.map((q) => q.id)).size, TABOO_CARDS.length);
   assert.equal(new Set(TIME_BOMB_PROMPTS.map((q) => q.id)).size, TIME_BOMB_PROMPTS.length);
@@ -160,15 +142,10 @@ test('all 15 games metadata, 3 lobby categories, and all datasets meet uniquenes
   assert.equal(new Set(HERD_MENTALITY_PROMPTS.map((q) => q.id)).size, HERD_MENTALITY_PROMPTS.length);
   assert.equal(new Set(MIND_READER_PROMPTS.map((q) => q.id)).size, MIND_READER_PROMPTS.length);
   assert.equal(new Set(CHESS_CLOCK_PROMPTS.map((q) => q.id)).size, CHESS_CLOCK_PROMPTS.length);
-  assert.equal(new Set(POISON_HONEY_ITEMS.map((q) => q.id)).size, POISON_HONEY_ITEMS.length);
 
   for (const mr of MIND_READER_PROMPTS) {
     assert.equal(mr.options.length, 4);
     assert.equal(new Set(mr.options).size, 4);
-  }
-  for (const ph of POISON_HONEY_ITEMS) {
-    assert.equal(ph.realAnswers.length, 6, `Poison Honey topic ${ph.id} must have 6 options`);
-    assert.equal(new Set(ph.realAnswers).size, 6);
   }
   for (const cn of CODENAMES_WORDS) {
     assert.equal(/\s/.test(cn.word.trim()), false, `Codenames word should be single-word: ${cn.word}`);
@@ -191,10 +168,6 @@ test('Shared Arabic normalization engine handles diacritics, hamza, taa marbuta,
   assert.equal(startsWithNormalizedArabicLetter('إبراهيم', 'أ'), true);
   assert.equal(startsWithNormalizedArabicLetter('السعودية', 'س'), true);
   assert.equal(startsWithNormalizedArabicLetter('تفاحة', 'س'), false);
-
-  assert.equal(isTruthMatch('أوراق اللعب', 'اوراق اللعب'), true);
-  assert.equal(isTruthMatch('السرقة', 'سرقة'), true);
-  assert.equal(isTruthMatch('سيارة سباق', 'الفراعنة'), false);
 });
 
 test('smartRandom deck exhaustion, multi-draw, role weights, and no-streak queue work accurately', () => {
@@ -337,61 +310,7 @@ test('Mind Reader and Categories Stop pure scoring/validation handle duplicates,
   assert.equal(catEval.roundTotals['p3'], 60);
 });
 
-test('Safe Crack generates 4-digit distinct puzzles with guaranteed unique solutions and redistributes clues on disconnect/kick', () => {
-  const allCodes: string[] = [];
-  for (let a = 0; a <= 9; a++) {
-    for (let b = 0; b <= 9; b++) {
-      if (b === a) continue;
-      for (let c = 0; c <= 9; c++) {
-        if (c === a || c === b) continue;
-        for (let d = 0; d <= 9; d++) {
-          if (d === a || d === b || d === c) continue;
-          allCodes.push(`${a}${b}${c}${d}`);
-        }
-      }
-    }
-  }
-  assert.equal(allCodes.length, 5040);
-
-  let s = 1337;
-  const seededRand = () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-
-  for (let run = 0; run < 20; run++) {
-    const puzzle = generateSafeCrackPuzzle(['p1', 'p2', 'p3'], seededRand);
-    assert.equal(puzzle.secretCode.length, 4);
-    assert.equal(new Set(puzzle.secretCode.split('')).size, 4);
-    assert.ok(puzzle.allClues.length >= 3);
-    assert.equal(
-      puzzle.cluesByPlayer['p1'].length +
-        puzzle.cluesByPlayer['p2'].length +
-        puzzle.cluesByPlayer['p3'].length,
-      puzzle.allClues.length
-    );
-  }
-
-  const guessCheck = evaluateSafeCrackGuess('3814', '3189');
-  assert.equal(guessCheck.bulls, 1); // '3' in place
-  assert.equal(guessCheck.cows, 2); // '1' and '8' misplaced
-
-  // Clue redistribution when p2 leaves/gets kicked
-  const puz = generateSafeCrackPuzzle(['p1', 'p2', 'p3'], seededRand);
-  const totalBefore =
-    puz.cluesByPlayer['p1'].length + puz.cluesByPlayer['p2'].length + puz.cluesByPlayer['p3'].length;
-  const didMove = redistributeSafeCrackClues(puz.cluesByPlayer, 'p2', 'فهد', ['p1', 'p3']);
-  assert.equal(didMove, true);
-  assert.equal(puz.cluesByPlayer['p2'], undefined);
-  assert.equal(puz.cluesByPlayer['p1'].length + puz.cluesByPlayer['p3'].length, totalBefore);
-  assert.ok(
-    [...puz.cluesByPlayer['p1'], ...puz.cluesByPlayer['p3']].some(
-      (c) => c.redistributedFromName === 'فهد'
-    )
-  );
-});
-
-test('Photographer, Nosey, Convincing Lie, Frequency, Crime Scene (4+4 options), Court, Taboo, TimeBomb dedup, and Codenames helpers work accurately', () => {
+test('Photographer, Nosey, Frequency, Crime Scene (4+4 options), Court, Taboo, TimeBomb dedup, and Codenames helpers work accurately', () => {
   const resStealth = scorePhotographerRound({
     photographerId: 'p1',
     playerIds: ['p1', 'p2', 'p3', 'p4'],
@@ -421,23 +340,6 @@ test('Photographer, Nosey, Convincing Lie, Frequency, Crime Scene (4+4 options),
   });
   assert.equal(noseyScored.pointsEarned['p3'], 80);
   assert.equal(noseyScored.pointsEarned['p6'], 75);
-
-  const lieEntries = [
-    { id: 'truth', isTruth: true },
-    { id: 'l1', isTruth: false, authorId: 'p1' },
-    { id: 'l2', isTruth: false, authorId: 'p2' }
-  ];
-  const liePts = scoreConvincingLieRound({
-    playerIds: ['p1', 'p2', 'p3'],
-    entries: lieEntries,
-    votes: [
-      { voterId: 'p1', choiceId: 'truth' },
-      { voterId: 'p2', choiceId: 'l1' }
-    ]
-  });
-  assert.equal(liePts['p1'], 110);
-  const funniest = scoreConvincingLieFunniest({ entries: lieEntries, funnyVotes: { p1: 'l2', p3: 'l2' } });
-  assert.equal(funniest.bonusByPlayer['p2'], 15);
 
   assert.equal(scoreFrequencyGuess(50, 56), 100);
   assert.equal(scoreFrequencyGuess(50, 64), 60);
@@ -734,71 +636,6 @@ test('4-player (2v2) and 12-player (6v6) simulations complete Poison Honey (6-op
     const hostId = ids[0];
     engine.handleAction(hostId, 'room:set_rounds', { totalRounds: 1 });
 
-    // Poison Honey: guaranteed 6 real options even at 4p (2v2), 1 poison at <8p and 2 poisons at >=8p
-    engine.handleAction(hostId, 'game:start', { gameId: 'poison_honey' });
-    engine.handleAction(hostId, 'how_to_play:skip', {});
-    engine.handleAction(hostId, 'poison:start_round', {});
-    const ph = engine.getRoom().gameState;
-    assert.equal(ph?.gameId, 'poison_honey');
-    if (ph?.gameId === 'poison_honey') {
-      assert.equal(ph.phase, 'plant');
-      assert.equal(engine.getRoom().phaseEndsAt, null);
-      assert.equal(ph.cards.length, 6);
-      const expectedPoisons = playerCount >= 8 ? 2 : 1;
-      assert.equal(ph.poisonCountRequired, expectedPoisons);
-
-      const placerId = ids.find((id) => ph.teams[id] === ph.placingTeam)!;
-      for (let idx = 0; idx < expectedPoisons; idx++) {
-        engine.handleAction(placerId, 'poison:toggle_card', { index: idx });
-      }
-      engine.handleAction(placerId, 'poison:lock_trap', {});
-      assert.equal(ph.phase, 'taste');
-
-      const tasterId = ids.find((id) => ph.teams[id] === ph.tastingTeam)!;
-      // Pick safe card (last index 5) and bank +30
-      engine.handleAction(tasterId, 'poison:taste_card', { index: 5 });
-      assert.equal(ph.bankedTurnPoints, 30);
-      engine.handleAction(tasterId, 'poison:bank_points', {});
-      assert.equal(ph.phase, 'turn_result');
-      assert.equal(ph.turnSummary?.tastingPointsEarned, 30);
-    }
-
-    // Safe Crack: 100s team race + kick clue redistribution + crack win
-    engine.handleAction(hostId, 'host:end_game', {});
-    engine.handleAction(hostId, 'game:start', { gameId: 'safe_crack' });
-    engine.handleAction(hostId, 'how_to_play:skip', {});
-    engine.handleAction(hostId, 'safe:start_round', {});
-    const sc = engine.getRoom().gameState;
-    assert.equal(sc?.gameId, 'safe_crack');
-    if (sc?.gameId === 'safe_crack') {
-      assert.equal(sc.phase, 'race');
-      assert.equal(engine.getRoom().phaseTotalSeconds, 100);
-      assert.ok(engine.getRoom().phaseEndsAt !== null);
-
-      if (playerCount > 4) {
-        const allBlueIds = ids.filter((id) => sc.teams[id] === 'blue');
-        const totalBlueCluesBefore = allBlueIds.reduce(
-          (sum, id) => sum + (sc.blueCluesByPlayer[id]?.length ?? 0),
-          0
-        );
-        const kickCandidate = allBlueIds.find((id) => id !== hostId && (sc.blueCluesByPlayer[id]?.length ?? 0) > 0);
-        if (kickCandidate) {
-          engine.handleAction(hostId, 'host:kick_player', { targetPlayerId: kickCandidate });
-          assert.equal(sc.blueCluesByPlayer[kickCandidate], undefined);
-          const remainingBlueIds = allBlueIds.filter((id) => id !== kickCandidate);
-          const totalBlueCluesAfter = remainingBlueIds.reduce(
-            (sum, id) => sum + (sc.blueCluesByPlayer[id]?.length ?? 0),
-            0
-          );
-          assert.equal(totalBlueCluesAfter, totalBlueCluesBefore);
-        }
-      }
-
-      const redPlayer = engine.getRoom().players.find((p) => sc.teams[p.id] === 'red')!.id;
-      engine.handleAction(redPlayer, 'safe:submit_guess', { code: sc.redSecretCode });
-      assert.equal(sc.phase, 'round_result');
-      assert.equal(sc.roundResult?.winnerTeam, 'red');
-    }
   }
 });
 
@@ -810,9 +647,6 @@ test('digit utilities and photo no-streak queue work reliably', () => {
   assert.equal(sanitizeNumericField('−٤٢٫٥', true, true), '-42.5');
   assert.equal(parseNormalizedNumber('١٥'), 15);
   assert.equal(parseNormalizedNumber(''), null);
-
-  assert.equal(isDuplicateLie('القطة الكبيرة', { p1: 'القطه الكبيره' }), true);
-  assert.equal(isDuplicateLie('إجابة جديدة', { p1: 'القطة الكبيرة' }), false);
 
   const photos = [
     { id: 'a1', ownerId: 'p1', ownerName: '1', dataUrl: 'x' },
@@ -829,7 +663,7 @@ test('digit utilities and photo no-streak queue work reliably', () => {
   }
 });
 
-test('HostGameEngine room:set_game_categories filters drawn Taboo, TimeBomb, ChessClock, and ConvincingLie items accurately', (t) => {
+test('HostGameEngine room:set_game_categories filters drawn Taboo, TimeBomb, and ChessClock items accurately', (t) => {
   const engine = new HostGameEngine(
     { roomCode: 'CATS', hostPeerId: 'h0', hostName: 'الهوست', hostAvatar: '🦁', flashDelayMs: 0 },
     { sendToPlayer: () => {}, onHistorySync: () => {} }
@@ -890,22 +724,6 @@ test('HostGameEngine room:set_game_categories filters drawn Taboo, TimeBomb, Che
     const promptItem = CHESS_CLOCK_PROMPTS.find((p) => p.text === ccState.prompt);
     assert.ok(promptItem);
     assert.equal(mapRawCategoryToPack(promptItem.category, CHESS_CLOCK_PACKS), 'علوم');
-  }
-
-  // 4. Convincing Lie category selection
-  engine.handleAction(hostId, 'host:end_game', {});
-  engine.handleAction(hostId, 'game:start', { gameId: 'convincing_lie' });
-  engine.handleAction(hostId, 'room:set_game_categories', {
-    gameId: 'convincing_lie',
-    categories: ['مثل شعبي']
-  });
-  engine.handleAction(hostId, 'how_to_play:skip', {});
-  const clState = engine.getRoom().gameState;
-  assert.equal(clState?.gameId, 'convincing_lie');
-  if (clState?.gameId === 'convincing_lie') {
-    const lieItem = CONVINCING_LIES.find((c) => c.prompt === clState.prompt);
-    assert.ok(lieItem);
-    assert.equal(mapRawCategoryToPack(lieItem.category, CONVINCING_LIE_PACKS), 'مثل شعبي');
   }
 });
 
@@ -1636,7 +1454,12 @@ test('Codenames progressive difficulty, forbidden Arabic normalization clues, N+
   assert.equal(blockedMsg, 'هذا التلميح يطابق كلمة ظاهرة على اللوحة — اختر تلميحاً آخر');
 
   // Valid clue of 2 grants 2 + 1 = 3 guesses + 60s Guesser timer in EASY
-  engine.handleAction(spy, 'codenames:submit_clue', { word: 'سحابة', number: 2 }, (res) => {
+  const clueCandidates = ['سحابة', 'مجرة', 'بركان', 'كوكب', 'محيط', 'شلال'];
+  const boardTiles = gs?.gameId === 'codenames' ? gs.board : [];
+  const validClue = clueCandidates.find(
+    (c) => !boardTiles.some((t) => !t.revealed && (t.word.includes(c.slice(0, 3)) || c.includes(t.word.slice(0, 3))))
+  ) ?? 'اختبارمضمون';
+  engine.handleAction(spy, 'codenames:submit_clue', { word: validClue, number: 2 }, (res) => {
     assert.equal(res.ok, true);
   });
   assert.equal(gs.phase, 'guess');

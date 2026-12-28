@@ -2,7 +2,6 @@ import type { CodenamesWordItem } from './codenamesWords';
 import type { CourtCaseDef } from './alHadhbCourt';
 import type { CategoryStopDef } from './categoriesStop';
 import type { ChessClockPrompt } from './chessClock';
-import type { ConvincingLiePrompt } from './convincingLies';
 import type { ForensicTaggedEntry } from './crimeScene';
 import type { FactOrRumorItem } from './factOrRumor';
 import type { FrequencySpectrum } from './frequencySpectrums';
@@ -11,11 +10,8 @@ import type { HerdMentalityPrompt } from './herdMentality';
 import type { MillionaireQuestion } from './millionaireQuestions';
 import type { MindReaderPrompt } from './mindReader';
 import type { NoseyQuestionPair } from './noseyQuestions';
-import type { PoisonHoneyPrompt } from './poisonHoney';
 import type { TabooCard } from './tabooCards';
 import type { TimeBombPrompt } from './timeBombPrompts';
-import type { ConnectionsPuzzle } from '../../data/connectionsData';
-import type { HigherLowerItem } from '../../data/higherLowerData';
 import type { SpellingBeePuzzle } from '../../data/spellingBeeData';
 
 export interface CrimeSceneDataset {
@@ -41,7 +37,6 @@ export interface WordleDataset {
 // PARTY DATASETS CACHE
 // ============================================================================
 let noseyQuestionsCache: NoseyQuestionPair[] = [];
-let convincingLiesCache: ConvincingLiePrompt[] = [];
 let frequencySpectrumsCache: FrequencySpectrum[] = [];
 let tabooCardsCache: TabooCard[] = [];
 let timeBombPromptsCache: TimeBombPrompt[] = [];
@@ -49,7 +44,6 @@ let codenamesWordsCache: CodenamesWordItem[] = [];
 let herdMentalityCache: HerdMentalityPrompt[] = [];
 let mindReaderCache: MindReaderPrompt[] = [];
 let chessClockCache: ChessClockPrompt[] = [];
-let poisonHoneyCache: PoisonHoneyPrompt[] = [];
 let courtCasesCache: CourtCaseDef[] = [];
 let crimeSceneCache: CrimeSceneDataset = {
   forensicClueTiles: [],
@@ -79,16 +73,11 @@ let wordleCache: WordleDataset = {
 let millionaireCache: MillionaireQuestion[] = [];
 let guessPlacesCache: GuessPlaceItem[] = [];
 let factOrRumorCache: FactOrRumorItem[] = [];
-let connectionsCache: ConnectionsPuzzle[] = [];
-let higherLowerCache: HigherLowerItem[] = [];
 let spellingBeeCache: SpellingBeePuzzle[] = [];
 
 // Setters
 export function setNoseyQuestionsCache(items: NoseyQuestionPair[]): void {
   noseyQuestionsCache = items;
-}
-export function setConvincingLiesCache(items: ConvincingLiePrompt[]): void {
-  convincingLiesCache = items;
 }
 export function setFrequencySpectrumsCache(items: FrequencySpectrum[]): void {
   frequencySpectrumsCache = items;
@@ -111,9 +100,6 @@ export function setMindReaderCache(items: MindReaderPrompt[]): void {
 export function setChessClockCache(items: ChessClockPrompt[]): void {
   chessClockCache = items;
 }
-export function setPoisonHoneyCache(items: PoisonHoneyPrompt[]): void {
-  poisonHoneyCache = items;
-}
 export function setCourtCasesCache(items: CourtCaseDef[]): void {
   courtCasesCache = items;
 }
@@ -135,12 +121,6 @@ export function setGuessPlacesCache(items: GuessPlaceItem[]): void {
 export function setFactOrRumorCache(items: FactOrRumorItem[]): void {
   factOrRumorCache = items;
 }
-export function setConnectionsCache(items: ConnectionsPuzzle[]): void {
-  connectionsCache = items;
-}
-export function setHigherLowerCache(items: HigherLowerItem[]): void {
-  higherLowerCache = items;
-}
 export function setSpellingBeeCache(items: SpellingBeePuzzle[]): void {
   spellingBeeCache = items;
 }
@@ -148,9 +128,6 @@ export function setSpellingBeeCache(items: SpellingBeePuzzle[]): void {
 // Getters
 export function getNoseyQuestions(): NoseyQuestionPair[] {
   return noseyQuestionsCache;
-}
-export function getConvincingLies(): ConvincingLiePrompt[] {
-  return convincingLiesCache;
 }
 export function getFrequencySpectrums(): FrequencySpectrum[] {
   return frequencySpectrumsCache;
@@ -173,9 +150,6 @@ export function getMindReaderPrompts(): MindReaderPrompt[] {
 export function getChessClockPrompts(): ChessClockPrompt[] {
   return chessClockCache;
 }
-export function getPoisonHoneyItems(): PoisonHoneyPrompt[] {
-  return poisonHoneyCache;
-}
 export function getCourtCasesPool(): CourtCaseDef[] {
   return courtCasesCache;
 }
@@ -196,12 +170,6 @@ export function getGuessPlaces(): GuessPlaceItem[] {
 }
 export function getFactOrRumorItems(): FactOrRumorItem[] {
   return factOrRumorCache;
-}
-export function getConnectionsPuzzles(): ConnectionsPuzzle[] {
-  return connectionsCache;
-}
-export function getHigherLowerItems(): HigherLowerItem[] {
-  return higherLowerCache;
 }
 export function getSpellingBeePuzzles(): SpellingBeePuzzle[] {
   return spellingBeeCache;

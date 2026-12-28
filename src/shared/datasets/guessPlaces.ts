@@ -3,6 +3,7 @@ import { GUESS_PLACES_FOOTBALL } from './guessPlacesFootball';
 import { GUESS_PLACES_GULF } from './guessPlacesGulf';
 import { GUESS_PLACES_HISTORY } from './guessPlacesHistory';
 import { GUESS_PLACES_CINEMA } from './guessPlacesCinema';
+import { EXTRA_GUESS_ALIASES, EXTRA_GUESS_PLACES } from './guessPlacesExtra';
 
 export interface GuessPlaceItem {
   id: string;
@@ -2572,7 +2573,7 @@ const BASE_GUESS_PLACES: Array<Omit<GuessPlaceItem, 'category'>> = [
   }
 ];
 
-export const GUESS_PLACES: GuessPlaceItem[] = [
+const RAW_COMBINED_GUESS_PLACES: GuessPlaceItem[] = [
   ...BASE_GUESS_PLACES.map((item) => ({
     ...item,
     category: (GULF_PLACE_IDS.has(item.id)
@@ -2582,5 +2583,13 @@ export const GUESS_PLACES: GuessPlaceItem[] = [
   ...GUESS_PLACES_FOOTBALL,
   ...GUESS_PLACES_GULF,
   ...GUESS_PLACES_HISTORY,
-  ...GUESS_PLACES_CINEMA
+  ...GUESS_PLACES_CINEMA,
+  ...EXTRA_GUESS_PLACES
 ];
+
+export const GUESS_PLACES: GuessPlaceItem[] = RAW_COMBINED_GUESS_PLACES.map((item) => {
+  const extraAliases = EXTRA_GUESS_ALIASES[item.id];
+  if (!extraAliases || extraAliases.length === 0) return item;
+  const merged = Array.from(new Set([...item.acceptedAliases, ...extraAliases]));
+  return { ...item, acceptedAliases: merged };
+});

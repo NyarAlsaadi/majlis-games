@@ -1,14 +1,9 @@
 export type SoloGameId =
   | 'wordle'
   | 'sudoku'
-  | 'chimp_test'
-  | 'simon_says'
-  | 'stroop'
   | 'millionaire'
   | 'guess_place'
   | 'fact_or_rumor'
-  | 'connections'
-  | 'higher_lower'
   | 'spelling_bee';
 
 export interface SoloGameMeta {
@@ -41,33 +36,6 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
     accent: 'sky'
   },
   {
-    id: 'chimp_test',
-    title: 'ذاكرة الشمبانزي',
-    subtitle: 'احفظ مواضع الأرقام التصاعدية قبل اختفائها الفوري',
-    categoryLabel: 'ذاكرة بصرية',
-    modeNote: 'إخفاء خلال ٣ ثوانٍ',
-    duelSummary: 'نفس الإحداثيات وبفرصتين — الأعلى مستوى يفوز',
-    accent: 'violet'
-  },
-  {
-    id: 'simon_says',
-    title: 'تتابع الإشارات',
-    subtitle: 'كرر سلسلة الألوان والنغمات المتسارعة بدون خطأ',
-    categoryLabel: 'ذاكرة سمعية وبصرية',
-    modeNote: 'سرعة متصاعدة',
-    duelSummary: 'نفس التسلسل المرقم — صاحب أطول سلسلة يفوز',
-    accent: 'cyan'
-  },
-  {
-    id: 'stroop',
-    title: 'تحدي الألوان المخادعة',
-    subtitle: 'اضغط لون الحبر الحقيقي وتجاهل معنى الكلمة المكتوبة!',
-    categoryLabel: 'سرعة بديهة',
-    modeNote: 'تحدي ٤٥ ثانية',
-    duelSummary: 'سباق ٤٥ ثانية بنفس البطاقات — أعلى نقاط يفوز',
-    accent: 'rose'
-  },
-  {
     id: 'millionaire',
     title: 'تحدي المليون',
     subtitle: '١٥ سؤالاً متدرجاً مع ٣ وسائل مساعدة وملاذات أمان',
@@ -95,24 +63,6 @@ export const SOLO_GAMES_META: SoloGameMeta[] = [
     accent: 'fuchsia'
   },
   {
-    id: 'connections',
-    title: 'روابط',
-    subtitle: 'قسّم ١٦ كلمة عربية إلى ٤ مجموعات ذكية قبل تخلص محاولاتك',
-    categoryLabel: 'روابط واستنتاج',
-    modeNote: 'تحدّي اليوم · ١ ضد ١',
-    duelSummary: 'نفس اللغز — الأكثر مجموعات ثم الأقل أخطاءً ثم الأسرع يفوز',
-    accent: 'amber'
-  },
-  {
-    id: 'higher_lower',
-    title: 'أعلى ولا أقل؟',
-    subtitle: 'قارن بين المساحات والارتفاعات والتواريخ بضغطة واحدة',
-    categoryLabel: 'مقارنات ومعرفة',
-    modeNote: 'سلسلة · ١ ضد ١ (٣ أنظمة)',
-    duelSummary: 'نفس المقارنات — أعلى نقاط ثم الأسرع وقتاً يفوز',
-    accent: 'amber'
-  },
-  {
     id: 'spelling_bee',
     title: 'خلية الحروف',
     subtitle: 'كوّن أكبر عدد كلمات عربية من ٧ حروف مع الحرف الذهبي',
@@ -130,16 +80,14 @@ export type DuelPacingMode = 'INDEPENDENT' | 'BUZZ_RACE' | 'SYNC_ROUND';
 export const DUEL_PACING_SUPPORTED_GAMES: readonly SoloGameId[] = [
   'guess_place',
   'millionaire',
-  'fact_or_rumor',
-  'higher_lower'
+  'fact_or_rumor'
 ];
 
 export function isDuelPacingSupported(gameId: SoloGameId): boolean {
   return (
     gameId === 'guess_place' ||
     gameId === 'millionaire' ||
-    gameId === 'fact_or_rumor' ||
-    gameId === 'higher_lower'
+    gameId === 'fact_or_rumor'
   );
 }
 

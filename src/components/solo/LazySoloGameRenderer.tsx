@@ -9,15 +9,6 @@ const ArabicWordleGame = lazy(() =>
 const SudokuGame = lazy(() =>
   import('./games/SudokuGame').then((m) => ({ default: m.SudokuGame }))
 );
-const ChimpTestGame = lazy(() =>
-  import('./games/ChimpTestGame').then((m) => ({ default: m.ChimpTestGame }))
-);
-const SimonSaysGame = lazy(() =>
-  import('./games/SimonSaysGame').then((m) => ({ default: m.SimonSaysGame }))
-);
-const StroopEffectGame = lazy(() =>
-  import('./games/StroopEffectGame').then((m) => ({ default: m.StroopEffectGame }))
-);
 const MillionaireGame = lazy(() =>
   import('./games/MillionaireGame').then((m) => ({ default: m.MillionaireGame }))
 );
@@ -26,12 +17,6 @@ const GuessPlaceGame = lazy(() =>
 );
 const FactOrRumorGame = lazy(() =>
   import('./games/FactOrRumorGame').then((m) => ({ default: m.FactOrRumorGame }))
-);
-const ConnectionsGame = lazy(() =>
-  import('./games/ConnectionsGame').then((m) => ({ default: m.ConnectionsGame }))
-);
-const HigherLowerGame = lazy(() =>
-  import('./games/HigherLowerGame').then((m) => ({ default: m.HigherLowerGame }))
 );
 const SpellingBeeGame = lazy(() =>
   import('./games/SpellingBeeGame').then((m) => ({ default: m.SpellingBeeGame }))
@@ -77,14 +62,9 @@ export function LazySoloGameRenderer({ gameId, ...props }: LazySoloGameRendererP
     >
       {gameId === 'wordle' && <ArabicWordleGame {...props} />}
       {gameId === 'sudoku' && <SudokuGame {...props} />}
-      {gameId === 'chimp_test' && <ChimpTestGame {...props} />}
-      {gameId === 'simon_says' && <SimonSaysGame {...props} />}
-      {gameId === 'stroop' && <StroopEffectGame {...props} />}
       {gameId === 'millionaire' && <MillionaireGame {...props} />}
       {gameId === 'guess_place' && <GuessPlaceGame {...props} />}
       {gameId === 'fact_or_rumor' && <FactOrRumorGame {...props} />}
-      {gameId === 'connections' && <ConnectionsGame {...props} />}
-      {gameId === 'higher_lower' && <HigherLowerGame {...props} />}
       {gameId === 'spelling_bee' && <SpellingBeeGame {...props} />}
     </Suspense>
   );

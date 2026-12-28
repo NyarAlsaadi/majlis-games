@@ -11,11 +11,8 @@ import {
   Crown,
   Eye,
   HelpCircle,
-  Hexagon,
   KeyRound,
   ListChecks,
-  Lock,
-  MessageSquareQuote,
   Play,
   Radio,
   Scale,
@@ -90,7 +87,6 @@ interface LobbyViewProps {
 
 const GAME_ICONS: Record<GameId, React.ReactNode> = {
   photographer: <Camera className="h-6 w-6 text-sky-400" />,
-  convincing_lie: <MessageSquareQuote className="h-6 w-6 text-emerald-400" />,
   frequency: <Radio className="h-6 w-6 text-violet-400" />,
   time_bomb: <Bomb className="h-6 w-6 text-rose-400" />,
   herd_mentality: <Users className="h-6 w-6 text-lime-400" />,
@@ -101,9 +97,7 @@ const GAME_ICONS: Record<GameId, React.ReactNode> = {
   al_hadhb_court: <Scale className="h-6 w-6 text-teal-400" />,
   taboo: <Ban className="h-6 w-6 text-cyan-400" />,
   codenames: <KeyRound className="h-6 w-6 text-blue-400" />,
-  chess_clock: <Clock className="h-6 w-6 text-amber-400" />,
-  poison_honey: <Hexagon className="h-6 w-6 text-yellow-400" />,
-  safe_crack: <Lock className="h-6 w-6 text-indigo-400" />
+  chess_clock: <Clock className="h-6 w-6 text-amber-400" />
 };
 
 const PHOTOGRAPHER_MODES: Array<{ id: PhotographerMode; label: string }> = [
@@ -115,10 +109,10 @@ const PHOTOGRAPHER_MODES: Array<{ id: PhotographerMode; label: string }> = [
 type FilterTab = 'all' | LobbyCategoryGroup;
 
 const FILTER_TABS: Array<{ id: FilterTab; label: string }> = [
-  { id: 'all', label: 'الكل (١٥)' },
-  { id: 'individual', label: '👤 فردي — كل واحد لحاله (٧)' },
-  { id: 'mystery', label: '🕵️ غموض ومحكمة (٣)' },
-  { id: 'teams', label: '⚔️ فريق ضد فريق (٥)' }
+  { id: 'all', label: 'الكل (١٢)' },
+  { id: 'individual', label: 'فردي (٦)' },
+  { id: 'mystery', label: 'غموض ومحكمة (٣)' },
+  { id: 'teams', label: 'فريق ضد فريق (٣)' }
 ];
 
 const LOBBY_ACCENT_CLASS: Record<LobbyCategoryGroup, string> = {
@@ -595,7 +589,7 @@ export function LobbyView({
                 <div className="flex items-center gap-2">
                   <Swords className="h-4 w-4 text-sky-400" />
                   <span className="text-sm font-extrabold text-white">
-                    تحدي ١ ضد ١ داخل المجلس (١١ لعبة)
+                    تحدي ١ ضد ١ داخل المجلس (٦ ألعاب)
                   </span>
                 </div>
                 <button
@@ -623,7 +617,7 @@ export function LobbyView({
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-slate-400">
-                            اختر اللعبة (١١ لعبة)
+                            اختر اللعبة (٦ ألعاب)
                           </label>
                           <select
                             value={duelGameId}
@@ -777,7 +771,7 @@ export function LobbyView({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-2xl font-extrabold text-white">مكتبة ألعاب المجلس (١٥ لعبة)</h1>
+              <h1 className="text-2xl font-extrabold text-white">مكتبة ألعاب المجلس (١٢ لعبة)</h1>
               <p className="text-sm text-slate-400">
                 {isHost
                   ? 'اختر التصنيف أو اضغط على أي لعبة جاهزة — واضبط الجولات من شاشة التجهيز'

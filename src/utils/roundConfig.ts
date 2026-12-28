@@ -17,14 +17,13 @@ const PREF_STORAGE_PREFIX = 'majlis_rounds_pref_';
 
 export const ROUND_CONFIG_SUPPORTED_SOLO_GAMES: readonly SoloGameId[] = [
   'guess_place',
-  'fact_or_rumor',
-  'higher_lower'
+  'fact_or_rumor'
 ];
 
-export type RoundConfigurableGameId = GameId | 'guess_place' | 'fact_or_rumor' | 'higher_lower';
+export type RoundConfigurableGameId = GameId | 'guess_place' | 'fact_or_rumor';
 
 export function isRoundConfigSupportedForSolo(gameId: SoloGameId): boolean {
-  return gameId === 'guess_place' || gameId === 'fact_or_rumor' || gameId === 'higher_lower';
+  return gameId === 'guess_place' || gameId === 'fact_or_rumor';
 }
 
 export function clampCustomRounds(raw: unknown, fallback = 3): number {
@@ -52,9 +51,6 @@ export function getSmartAutoRounds(
   if (gameId === 'fact_or_rumor') {
     return mode === 'duel' ? 10 : null; // Solo fact_or_rumor runs until 3 lives / endless deck
   }
-  if (gameId === 'higher_lower') {
-    return 10;
-  }
 
   // Long, deep multi-phase party games
   if (
@@ -71,7 +67,6 @@ export function getSmartAutoRounds(
     gameId === 'frequency' ||
     gameId === 'mind_reader' ||
     gameId === 'nosey' ||
-    gameId === 'convincing_lie' ||
     gameId === 'herd_mentality' ||
     gameId === 'categories_stop' ||
     gameId === 'time_bomb'
@@ -80,12 +75,7 @@ export function getSmartAutoRounds(
   }
 
   // Balanced team / alternating duel party games
-  if (
-    gameId === 'poison_honey' ||
-    gameId === 'taboo' ||
-    gameId === 'chess_clock' ||
-    gameId === 'safe_crack'
-  ) {
+  if (gameId === 'taboo' || gameId === 'chess_clock') {
     return 2;
   }
 
@@ -108,11 +98,6 @@ export function getAutoRoundCoverageHint(
       ? 'الوضع التلقائي يضبط التحدي على ١٠ عبارات متطابقة (١٢ث لكل عبارة)'
       : 'الوضع التلقائي مفتوح حتى نفاد الأرواح (٣ أرواح)';
   }
-  if (gameId === 'higher_lower') {
-    return mode === 'duel'
-      ? 'الوضع التلقائي يضبط التحدي على ١٠ مقارنات متطابقة لكلا اللاعبين'
-      : 'الوضع التلقائي يضبط الجولة على ١٠ مقارنات متنوعة';
-  }
   if (
     gameId === 'al_hadhb_court' ||
     gameId === 'crime_scene' ||
@@ -129,7 +114,6 @@ export function getAutoRoundCoverageHint(
   }
   if (
     gameId === 'nosey' ||
-    gameId === 'convincing_lie' ||
     gameId === 'herd_mentality' ||
     gameId === 'categories_stop' ||
     gameId === 'time_bomb'

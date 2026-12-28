@@ -11,9 +11,6 @@ export interface SoloGameComponentProps {
   matchSeed: number;
   difficulty?: SudokuDifficulty;
   wordleDailyMode?: boolean;
-  connectionsDailyMode?: boolean;
-  higherLowerEndlessMode?: boolean;
-  higherLowerTimerEnabled?: boolean;
   spellingBeeMode?: 'daily' | 'open' | 'timed';
   spellingBeeTimerMinutes?: 3 | 5 | 10;
   selectedCategories?: string[];

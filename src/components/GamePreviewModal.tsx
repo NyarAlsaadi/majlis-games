@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Crown, Trophy, X } from 'lucide-react';
+import { Crown, Play, Trophy, X } from 'lucide-react';
 import { AVATARS, type GameId } from '../shared/types';
 import type { SoloGameId, SoloStatsMap } from '../shared/soloTypes';
+import type { FamilyGameId } from '../shared/familyTypes';
 import {
   getCatalogCategoryLabel,
   getInteractionModeLabel,
@@ -23,6 +24,7 @@ interface GamePreviewModalProps {
   onClose: () => void;
   onSaveProfile?: (profile: SavedPlayerProfile) => void;
   onPlaySolo?: (gameId: SoloGameId) => void;
+  onPlayFamily?: (gameId: FamilyGameId) => void;
   onChallengeDuel?: (gameId: SoloGameId) => void;
   onCreateRoomForGame?: (gameId: GameId, name: string, avatar: string) => void;
   onFocusJoinWithGame?: (gameId: GameId) => void;
@@ -41,6 +43,7 @@ export function GamePreviewModal({
   onClose,
   onSaveProfile,
   onPlaySolo,
+  onPlayFamily,
   onChallengeDuel,
   onCreateRoomForGame,
   onFocusJoinWithGame,
@@ -165,14 +168,14 @@ export function GamePreviewModal({
 
           {/* 1. Idea / Overview */}
           <div className="rounded-2xl border border-white/10 bg-[#07080B]/85 p-4">
-            <h3 className="mb-1.5 text-xs font-extrabold text-[#E9C686]">🎯 فكرة اللعبة</h3>
+            <h3 className="mb-1.5 text-xs font-extrabold text-[#E9C686]">فكرة اللعبة</h3>
             <p className="text-slate-200">{game.overview}</p>
           </div>
 
           {/* 2. How to play in 3 steps */}
           <div className="rounded-2xl border border-white/10 bg-[#07080B]/85 p-4">
             <h3 className="mb-2.5 text-xs font-extrabold text-sky-400">
-              🕹️ طريقة اللعب في ٣ خطوات
+              طريقة اللعب في ٣ خطوات
             </h3>
             <ol className="space-y-2.5">
               {game.howToPlaySteps.map((step, idx) => (
@@ -188,7 +191,7 @@ export function GamePreviewModal({
 
           {/* 3. Majlis Vibe */}
           <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
-            <h3 className="mb-1.5 text-xs font-extrabold text-amber-300">💡 أجواء الجلسة</h3>
+            <h3 className="mb-1.5 text-xs font-extrabold text-amber-300">أجواء الجلسة</h3>
             <p className="font-medium text-amber-100">{game.majlisVibe}</p>
             <p className="mt-2 border-t border-amber-500/20 pt-2 text-xs font-bold text-amber-200/85">
               {game.scoringNote}
@@ -244,7 +247,20 @@ export function GamePreviewModal({
 
         {/* Sticky Contextual Footer CTAs */}
         <div className="border-t border-white/10 bg-[#0E1117]/95 px-5 py-3.5 pb-safe sm:px-6">
-          {game.kind === 'solo' ? (
+          {game.kind === 'family' ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onPlayFamily?.(game.id as FamilyGameId);
+              }}
+              data-testid="modal-play-family-btn"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E89456] px-4 text-sm font-extrabold text-[#07080B] transition-colors hover:bg-[#f0a56b]"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>العب الآن بدون إنترنت</span>
+            </button>
+          ) : game.kind === 'solo' ? (
             context === 'landing' && onPlaySolo && onChallengeDuel ? (
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <button
@@ -255,7 +271,7 @@ export function GamePreviewModal({
                   }}
                   className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
                 >
-                  <span>👤 العب سولو الآن</span>
+                  <span>العب سولو الآن</span>
                 </button>
                 <button
                   type="button"
@@ -265,7 +281,7 @@ export function GamePreviewModal({
                   }}
                   className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-sky-500/50 bg-sky-500/15 px-4 text-xs font-extrabold text-sky-300 transition-colors hover:bg-sky-500 hover:text-slate-950"
                 >
-                  <span>⚔️ تحدي ١ ضد ١</span>
+                  <span>تحدي ١ ضد ١</span>
                 </button>
               </div>
             ) : (
@@ -291,9 +307,7 @@ export function GamePreviewModal({
                 data-testid="modal-create-room-btn"
                 className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-50 sm:col-span-7"
               >
-                <span>
-                  {loading ? 'جاري الإنشاء...' : '👑 أنشئ مجلساً لهذه اللعبة'}
-                </span>
+                <span>{loading ? 'جاري الإنشاء...' : 'أنشئ مجلساً لهذه اللعبة'}</span>
               </button>
               <button
                 type="button"
@@ -303,7 +317,7 @@ export function GamePreviewModal({
                 }}
                 className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-4 text-xs font-extrabold text-slate-200 transition-colors hover:bg-slate-700 sm:col-span-5"
               >
-                <span>🎟️ لدي كود غرفة</span>
+                <span>لدي كود غرفة</span>
               </button>
             </div>
           ) : isHost && enoughPlayers ? (
@@ -316,7 +330,7 @@ export function GamePreviewModal({
               data-testid="modal-select-lobby-game-btn"
               className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 transition-colors hover:bg-amber-400"
             >
-              <span>🚀 اختر هذه اللعبة للمجلس</span>
+              <span>اختر هذه اللعبة للمجلس</span>
             </button>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">

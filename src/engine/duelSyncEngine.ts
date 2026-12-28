@@ -7,13 +7,6 @@ import {
   GUESS_PLACE_CLUE_POINTS,
   MILLIONAIRE_PRIZE_LADDER
 } from './soloGamesLogic';
-import {
-  buildHigherLowerDeck,
-  formatMetricValue,
-  getMetricGroupMeta,
-  HIGHER_LOWER_BASE_PTS
-} from './higherLowerLogic';
-import { getHigherLowerItems } from '../shared/datasets/datasetCache';
 import type {
   DuelPacingMode,
   DuelPlayerRoundSubmission,
@@ -25,14 +18,10 @@ import type {
 
 export const WORDLE_GRACE_MS = 30_000;
 export const SUDOKU_GRACE_MS = 60_000;
-export const CONNECTIONS_GRACE_MS = 45_000;
 export const GUESS_PLACE_CLUE_INTERVAL_MS = 9_000;
 export const GUESS_PLACE_ROUND_MS = 45_000;
 export const MILLIONAIRE_ROUND_MS = 25_000;
 export const FACT_OR_RUMOR_ROUND_MS = 12_000;
-export const HIGHER_LOWER_ROUND_MS = 10_000;
-export const HIGHER_LOWER_BUZZ_HOLD_MS = 2_200;
-export const HIGHER_LOWER_SYNC_HOLD_MS = 2_500;
 export const ROUND_RESULT_HOLD_MS = 2_600;
 
 export interface DuelQuestionMeta {
@@ -79,7 +68,6 @@ export function getRoundDurationMsForGame(
   if (gameId === 'guess_place') return GUESS_PLACE_ROUND_MS;
   if (gameId === 'millionaire') return MILLIONAIRE_ROUND_MS;
   if (gameId === 'fact_or_rumor') return FACT_OR_RUMOR_ROUND_MS;
-  if (gameId === 'higher_lower') return HIGHER_LOWER_ROUND_MS;
   return null;
 }
 
@@ -138,28 +126,6 @@ export function buildDuelQuestionMetaList(params: {
       correctBool: item.isFact,
       fact: item.explanation
     }));
-  }
-
-  if (gameId === 'higher_lower') {
-    const count = typeof totalRounds === 'number' && totalRounds > 0 ? totalRounds : 10;
-    const deck = buildHigherLowerDeck({
-      items: getHigherLowerItems(),
-      rng,
-      count,
-      selectedCategories,
-      usePersistentBag: false
-    });
-    return deck.map((pair, idx) => {
-      const meta = getMetricGroupMeta(pair.metricGroup);
-      const dirText =
-        pair.correctDirection === 'higher' ? meta.higherShort : meta.lowerShort;
-      return {
-        roundSeq: idx,
-        correctAnswer: `${dirText} (${formatMetricValue(pair.itemB.numericValue, pair.itemB.unitDisplay)})`,
-        correctBool: pair.correctDirection === 'higher',
-        fact: pair.itemB.shortFact
-      };
-    });
   }
 
   return [];
@@ -279,10 +245,6 @@ function computePointsAwarded(
     return currentStreak >= 1 ? FACT_OR_RUMOR_BASE_PTS + 5 : FACT_OR_RUMOR_BASE_PTS;
   }
 
-  if (state.gameId === 'higher_lower') {
-    return HIGHER_LOWER_BASE_PTS;
-  }
-
   return typeof payload.scoreDelta === 'number' ? Math.max(0, payload.scoreDelta) : 10;
 }
 
@@ -293,12 +255,7 @@ function resolveRound(
   now: number
 ): DuelEngineRuntimeState {
   const meta = state.questionMetaList[state.roundSeq];
-  const holdMs =
-    state.gameId === 'higher_lower'
-      ? state.duelMode === 'BUZZ_RACE'
-        ? HIGHER_LOWER_BUZZ_HOLD_MS
-        : HIGHER_LOWER_SYNC_HOLD_MS
-      : ROUND_RESULT_HOLD_MS;
+  const holdMs = ROUND_RESULT_HOLD_MS;
   const resolved: DuelRoundResolvedPayload = {
     roundSeq: state.roundSeq,
     winnerPlayerId,
@@ -355,7 +312,7 @@ export function processDuelSubmission(
   } else if (state.gameId === 'millionaire' && typeof payload.answer === 'number' && meta?.correctIndex !== undefined) {
     authoritativeCorrect = payload.answer === meta.correctIndex;
   } else if (
-    (state.gameId === 'fact_or_rumor' || state.gameId === 'higher_lower') &&
+    state.gameId === 'fact_or_rumor' &&
     typeof payload.answer === 'boolean' &&
     meta?.correctBool !== undefined
   ) {
@@ -532,18 +489,13 @@ export function triggerPuzzleGraceCountdown(
   triggeredByPlayerId: string,
   now = Date.now()
 ): { nextState: DuelEngineRuntimeState; triggered: boolean } {
-  if (state.gameId !== 'wordle' && state.gameId !== 'sudoku' && state.gameId !== 'connections') {
+  if (state.gameId !== 'wordle' && state.gameId !== 'sudoku') {
     return { nextState: state, triggered: false };
   }
   if (state.graceEndsAt || state.phase === 'finished') {
     return { nextState: state, triggered: false };
   }
-  const graceMs =
-    state.gameId === 'wordle'
-      ? WORDLE_GRACE_MS
-      : state.gameId === 'connections'
-        ? CONNECTIONS_GRACE_MS
-        : SUDOKU_GRACE_MS;
+  const graceMs = state.gameId === 'wordle' ? WORDLE_GRACE_MS : SUDOKU_GRACE_MS;
   return {
     nextState: {
       ...state,
